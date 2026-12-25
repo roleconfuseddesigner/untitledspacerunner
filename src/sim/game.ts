@@ -10,7 +10,7 @@ export const SHIELDS = 3;
 /** Time to recover after a hit. */
 const RECOVER_SECONDS = 1.2;
 
-export type Phase = 'ready' | 'running' | 'paused' | 'crashed';
+export type Phase = 'ready' | 'running' | 'choosing' | 'paused' | 'crashed';
 
 export type HurtBy = 'wall' | 'swarm' | 'shot' | 'beam';
 
@@ -41,7 +41,6 @@ export class Game {
   phase: Phase = 'ready';
   course: Course;
   combat: Combat;
-  readonly maxShields = SHIELDS;
   shields = SHIELDS;
   /** Times hurt this run. */
   hits = 0;
@@ -74,6 +73,10 @@ export class Game {
     this.mode = mode;
     this.course = new Course(seed, { ...tuning });
     this.combat = new Combat(seed, options.combat);
+  }
+
+  get maxShields(): number {
+    return SHIELDS + this.combat.levels.plating + this.combat.tier('tank');
   }
 
   /** Whole metres flown. This is the score. */
@@ -118,7 +121,22 @@ export class Game {
 
   /** Carry on, with every obstacle in the next second removed. */
   resume(): void {
-    if (this.phase !== 'paused') return;
+    if (this.phase === 'paused') this.carryOn();
+  }
+
+  /** Pick one of the three level-up cards and fly on. */
+  choose(index: number): void {
+    if (this.phase !== 'choosing' || !this.combat.choice?.offers[index]) return;
+    this.combat.choose(index, this);
+    this.carryOn();
+  }
+
+  /** Pay gold for three new cards. False if there isn't enough. */
+  reroll(): boolean {
+    return this.phase === 'choosing' && this.combat.reroll();
+  }
+
+  private carryOn(): void {
     const fastest = this.course.speedAt(this.s + 200) * this.course.boostAmount;
     const reach = ROW_DEPTH / 2 + SHIP_HALF.z;
     const until = this.s + fastest * RESUME_CLEAR_SECONDS + reach;
@@ -156,8 +174,14 @@ export class Game {
     if (this.phase !== 'running') return;
     const sideways = Math.abs(dx) >= Math.abs(dy);
     if (sideways && dx !== 0) this.lastSideFlick = dx > 0 ? 1 : -1;
-    if (this.mode === 'drag') return this.startDash(dx, dy);
-    if (this.mode === 'combo') return this.snap(dx, dy, sideways, quick);
+    if (this.mode === 'drag') this.startDash(dx, dy);
+    else if (this.mode === 'combo') this.snap(dx, dy, sideways, quick);
+    else this.hop(dx, dy, sideways);
+    // After the move is set, so a flick shot fires at the new track.
+    this.combat.flicked(this);
+  }
+
+  private hop(dx: number, dy: number, sideways: boolean): void {
     // A second flick mid-move simply extends the slide, so none are lost.
     const lane = sideways ? LANE_X : LANE_Y;
     const old = sideways ? this.slideX : this.slideY;
@@ -224,10 +248,10 @@ export class Game {
 
   /** Lose a shield, or the run if it was the last one. */
   hurt(by: HurtBy): void {
-    if (this.invulnerable > 0 || this.phase !== 'running') return;
+    if (this.invulnerable > 0 || this.combat.safe || this.phase !== 'running') return;
     this.hits++;
     this.lastHurt = by;
-    this.shields--;
+    if (!this.combat.covered()) this.shields--;
     this.invulnerable = RECOVER_SECONDS;
     this.combat.effects.push({ kind: 'hurt', d: 0, x: this.x, y: this.y, size: 1 });
     if (this.shields <= 0) this.phase = 'crashed';
@@ -262,7 +286,7 @@ export class Game {
     this.time += dt;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
 
-    const target = this.combat.boostTime > 0 || this.course.boostAt(this.s) ? 1 : 0;
+    const target = this.course.boostAt(this.s) ? 1 : 0;
     this.boost += (target - this.boost) * approach(dt, target ? 0.3 : 0.5);
     this.s += this.speed * dt;
 
@@ -275,6 +299,10 @@ export class Game {
     this.combat.step(dt, this);
     this.collide();
     this.invulnerable = Math.max(0, this.invulnerable - dt);
+    if (this.phase === 'running' && this.combat.readyToChoose(this)) {
+      this.combat.openChoice();
+      this.phase = 'choosing';
+    }
   }
 
   private move(dt: number): void {
@@ -327,7 +355,8 @@ export class Game {
       const row = rows[i]!;
       if (row.route !== 0 && row.route !== this.route) continue;
       const block = hitsRow(row, this.previous.s, this.s, this.x, this.y);
-      if (!block || this.invulnerable > 0) continue;
+      if (!block && !row.cleared && this.previous.s < row.s && this.s >= row.s) this.combat.passedRow(row, this);
+      if (!block || this.invulnerable > 0 || this.combat.phasing > 0) continue;
       if (this.combat.smash(this, Number.isFinite(block.hp))) this.combat.breakShape(block, row.s - this.s, true);
       else this.hurt('wall');
     }
