@@ -49,7 +49,7 @@ const hulk = (): Carver => {
 
 /** One of four pale petals that close around a capsule's green heart. */
 const petal = (): Carver => new Carver()
-  .crystal([[-2.3, 0, 0, 0, -0.75], [-1, 0.62, 0.2, 0, 0], [0, 0.86, 0.24, 0, 0.2], [1, 0.62, 0.2, 0, 0], [2.3, 0, 0, 0, -0.75]], {
+  .crystal([[-2.3, 0, 0, 0, -0.75], [-1, 0.5, 0.2, 0, 0], [0, 0.68, 0.24, 0, 0.2], [1, 0.5, 0.2, 0, 0], [2.3, 0, 0, 0, -0.75]], {
     colour: 0x9a8cc8, rim: 0.09, rimColour: 0xc9ffe9, place: ([x, y, z]) => [x, z, y],
   })
   .crystal([[-0.9, 0, 0], [0, 0.13, 0.1], [0.9, 0, 0]], { colour: PRIZE, glow: true, rim: 0, place: ([x, y, z]) => [x, z, y + 0.42] });
@@ -106,14 +106,15 @@ export class Enemies {
     joint(body, stage.at(body, e.d, e.x, e.y + 0.25 * Math.sin(e.age * 2)), 0, 0, 0, m.roll * 0.6);
     stage.quads.add(body, origin, 4.4, 4.4, 1, PRIZE, 0.5 + 0.35 * hurt, QUAD.glow);
     // Petals open wider with every hit, so you can see it giving way.
-    const wide = 0.55 + 0.95 * hurt + flash * 0.12;
+    const wide = 0.85 + 0.85 * hurt + flash * 0.12;
     for (let i = 0; i < 4; i++) {
       const a = e.age * 0.9 + (i * Math.PI) / 2;
       joint(limb, body, Math.sin(a) * wide, 0, Math.cos(a) * wide, 0, 0, a);
+      joint(limb, limb, 0, 0, 0, 0, -0.3 * hurt);
       this.petals.add(limb, origin, 1, 0.95, 1, 0xffffff, flash);
     }
     joint(limb, body, 0, 0, 0, 0, 0, e.age * 3);
-    const heart = 1.25 + 0.4 * hurt + 0.08 * Math.sin(e.age * 9);
+    const heart = 1.45 + 0.35 * hurt + 0.08 * Math.sin(e.age * 9);
     stage.gems.add(limb, origin, heart, heart * 1.1, heart, PRIZE);
     const left = clamp(1 - e.age / CARGO_SECONDS, 0, 1);
     // It blinks for the last two seconds.

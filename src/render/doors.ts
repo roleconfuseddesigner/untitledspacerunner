@@ -67,16 +67,17 @@ export class Doors {
     // The light rises inside it as your shots land.
     if (this.level > 0.01) {
       const tall = HALF_Y * this.level;
-      stage.quads.add(joint(part, pose, 0, tall - HALF_Y, 0), origin, HALF_X, tall, 1, colour, 0.34, QUAD.solid);
+      stage.quads.add(joint(part, pose, 0, tall - HALF_Y, 0), origin, HALF_X, tall, 1, colour, 0.26, QUAD.solid);
       if (!best) stage.line(pose, -HALF_X, 2 * tall - HALF_Y, HALF_X, 2 * tall - HALF_Y, 0.2, colour);
     }
 
     // Far away the number outgrows the gate, so it can be read in good time.
     const beat = 1 + 0.04 * Math.sin(time * 6) + 0.5 * kick;
-    const size = 1.12 * (1 + clamp(d - 25, 0, 200) / 62) * beat;
-    joint(part, pose, 0, 0.9, 0.5);
-    stage.quads.add(part, origin, 2.9 * size, 2.5 * size, 1, PLUM, 0.72, QUAD.glow);
-    const pen = 0.42 * size;
+    const size = 1.5 * (1 + clamp(d - 25, 0, 200) / 58) * beat;
+    joint(part, pose, 0, 1.1, 0.5);
+    stage.quads.add(part, origin, 2.5 * size, 2.3 * size, 1, PLUM, 1, QUAD.glow);
+    stage.quads.add(part, origin, 1.9 * size, 1.7 * size, 1, PLUM, 0.6, QUAD.glow);
+    const pen = 0.52 * size;
     const stroke = (points: readonly (readonly [number, number])[], x: number, y: number): void => {
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1]!, b = points[i]!;
@@ -93,7 +94,7 @@ export class Doors {
     const { stage, pose, part } = this;
     const { origin } = stage;
     const size = lerp(1, 1.5, clamp(d / 120, 0, 1));
-    const y = -3.4 + 0.12 * Math.sin(time * 4);
+    const y = -3.5 + 0.12 * Math.sin(time * 4);
     if (door.kind === 'missiles') {
       joint(part, pose, 0, y, 0.4, 0, -Math.PI / 2);
       stage.bolts.add(part, origin, 1.05 * size, 0.8 * size, 2.5 * size, colour);
