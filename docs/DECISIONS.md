@@ -17,7 +17,7 @@ Newest last. Each entry says what was chosen and why.
   are not used by the game. They guide Stage 4.
 
 ## Stage 1, set by the owner
-- **Name:** "Untitled Flight" in the game. "SpaceJam" is the repo only.
+- **Name:** "Untitled Flight" in the game. The repo name is separate.
 - **Repo stays public**, so it must never hold keys, passwords or tokens.
 - **Publishing:** tested Stage 1 builds go straight to `main`.
 - **Boosts are automatic:** on dives and just after the fork. A third gesture
@@ -51,3 +51,7 @@ Newest last. Each entry says what was chosen and why.
   graphics are lost later, it asks for a tap to reload.
 - **Updates download in the background** and apply at the next launch, so
   opening the game never waits for a signal.
+
+## New repo
+- **Moved to `untitledspacerunner`** with a clean history. The game's address
+  changed with it, so Home Screen icons made before the move need replacing.

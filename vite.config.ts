@@ -3,8 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 
-// Must match the repo name exactly, capitals included, for GitHub Pages.
-const BASE = '/SpaceJam/';
+// Must match the repo name exactly, for GitHub Pages.
+const BASE = '/untitledspacerunner/';
 
 /** Lists every built file in the offline worker, with a version from their contents. */
 function offline(): Plugin {

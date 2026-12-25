@@ -1,7 +1,7 @@
 # Untitled Flight
 
-A portrait, one-handed, offline flying game for iPhone. "SpaceJam" is only
-the name of this repo.
+A portrait, one-handed, offline flying game for iPhone. "untitledspacerunner"
+is only the name of this repo.
 
 Play it: https://roleconfuseddesigner.github.io/untitledspacerunner/
 

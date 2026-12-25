@@ -23,7 +23,7 @@ if (!part) {
 mkdirSync('artifacts', { recursive: true });
 const port = 4180 + PARTS.indexOf(part);
 let server = await preview({ preview: { port, strictPort: true } });
-const url = `http://localhost:${port}/SpaceJam/`;
+const url = `http://localhost:${port}/untitledspacerunner/`;
 // WebGPU needs these flags to survive without a screen. The offline part runs
 // without them on purpose: WebGPU then breaks, which tests the switch to WebGL2.
 const SOFTWARE_GPU = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'];

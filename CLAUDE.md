@@ -1,7 +1,7 @@
 # Untitled Flight
 
-"SpaceJam" is the repo name only. The game is called "Untitled Flight"
-everywhere a player can see.
+"untitledspacerunner" is the repo name only. The game is called
+"Untitled Flight" everywhere a player can see.
 
 **Read `docs/GAME_BRIEF.md` first.** Then `docs/DECISIONS.md`.
 Mood images are in `reference/` (for Stage 4, not before).
@@ -51,7 +51,8 @@ pictures from the browser check instead.
   problems. Test loading with the network off.
 - Bundle everything. No analytics, remote fonts or runtime network calls.
 - The repo is public. Never commit API keys, passwords, tokens or personal
-  details, in code, docs, tests or screenshots.
+  details, in code, docs, tests, screenshots or commit authors. The owner wants
+  to stay anonymous: use only their GitHub username and no-reply address.
 - Push to `main` only for Stage 1 builds, and only after the tests and the
   production build pass. `main` publishes to GitHub Pages.
 - Never claim a frame rate for the iPhone. The owner measures it.
