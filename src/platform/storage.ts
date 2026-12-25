@@ -8,6 +8,10 @@ export interface Save {
   tuning: Tuning;
   showFps: boolean;
   showAim: boolean;
+  sounds: boolean;
+  music: boolean;
+  /** Has levelled up at least once, so needs no hint about shards. */
+  taught: boolean;
 }
 
 export interface StorageLike {
@@ -48,6 +52,10 @@ export function parseSave(text: string | null): Save {
     tuning,
     showFps: raw.showFps !== false,
     showAim: raw.showAim !== false,
+    sounds: raw.sounds !== false,
+    // Off until asked for, as many people play with an audiobook on.
+    music: raw.music === true,
+    taught: raw.taught === true,
   };
 }
 

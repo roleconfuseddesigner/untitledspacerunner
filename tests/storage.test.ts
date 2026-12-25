@@ -46,6 +46,16 @@ describe('saving', () => {
     expect(new SaveStore(() => m).data.mode).toBe('drag');
   });
 
+  it('starts with sounds on and music off, and remembers changes', () => {
+    expect(parseSave(null)).toMatchObject({ sounds: true, music: false });
+    expect(parseSave('{"sounds":"x","music":"yes"}')).toMatchObject({ sounds: true, music: false });
+    const m = memory();
+    const store = new SaveStore(() => m);
+    Object.assign(store.data, { sounds: false, music: true });
+    store.write();
+    expect(new SaveStore(() => m).data).toMatchObject({ sounds: false, music: true });
+  });
+
   it('keeps settings in range', () => {
     const t = sanitiseTuning({ topSpeed: 1e9, startSpeed: 'fast', fov: NaN, extra: 1 });
     expect(t).toEqual({ ...defaultTuning(), topSpeed: 160 });
