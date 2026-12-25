@@ -38,7 +38,7 @@ class Heap {
         const dy = y - cy;
         const d2 = dx * dx + dy * dy;
         if (d2 > reach * reach) continue;
-        const i = row + (((x % w) + w) % w);
+        const i = row + (x < 0 ? x + w : x >= w ? x - w : x);
         const d = Math.sqrt(d2);
         const nearest = r - d > this.inside[i]!;
         if (nearest) this.inside[i] = r - d;

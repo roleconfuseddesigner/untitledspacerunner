@@ -86,7 +86,7 @@ export class Sky {
 
     // The sun: a hard bright core inside two soft rings of light.
     const fromSun = sqrt(nearSun.oneMinus().mul(2)).div(degrees);
-    sky = sky.add(color(0xffb98a).mul(smoothstep(9, 1.2, fromSun).pow(2).mul(0.4)));
+    sky = sky.add(color(0xffb98a).mul(smoothstep(9, 1.2, fromSun).pow(2).mul(0.55)));
     sky = mix(sky, color(0xfff3dc), smoothstep(1.62, 1.5, fromSun));
 
     // The great moon. Its foot dissolves into the dusk.
