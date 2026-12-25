@@ -1,3 +1,4 @@
+import { gapTo, THINGS, type Thing, type Wild, type Worm } from './wild';
 import { approach, clamp, lerp, smoothstep } from '../sim/maths';
 import { Rng } from '../sim/rng';
 
@@ -13,7 +14,15 @@ const ROLL = { time: 0.26, rest: 0.5, speed: 88 };
 const LOOP = { time: 0.8, rest: 1.1 };
 
 /** A block of stone that grows out of an edge. What you see is what you hit. */
-export interface Block { x0: number; x1: number; y0: number; y1: number; s0: number; s1: number; id: number }
+export interface Block { x0: number; x1: number; y0: number; y1: number; s0: number; s1: number; id: number;
+  /** What it is, in the painted lands. Plain stone if it doesn't say. */
+  kind?: Thing;
+  worm?: Worm;
+  /** A trunk lying across the way: its height in the middle, its slope and its radius. */
+  log?: { y: number; lean: number; r: number };
+  /** Taken away by the game, not by a crash. */
+  cleared?: boolean;
+}
 /** A hole to thread. */
 export interface Hole { x: number; y: number; s: number; r: number; done: boolean }
 
@@ -229,6 +238,8 @@ export abstract class Flight {
     return best;
   }
 
+  /** Things that belong to the land, in place of plain stones. */
+  protected wilds(): Wild | null { return null; }
   /** A fresh route under you, without ending the run. */
   protected onward(): void {
     Object.assign(this, { s: 0, blocks: [], holes: [], foes: [], bullets: [], shots: [], waveIn: 2.5, titanCame: false });
@@ -240,12 +251,17 @@ export abstract class Flight {
   private build(): void {
     const { rng } = this, L = this.length;
     this.caves = this.caveAt.map((k) => ({ from: L * k, to: L * k + 520 }));
-    const add = (x0: number, x1: number, y0: number, y1: number, s: number, long: number): void => {
-      this.blocks.push({ x0, x1, y0, y1, s0: s, s1: s + long, id: this.blocks.length });
+    const add = (x0: number, x1: number, y0: number, y1: number, s: number, long: number, more: Partial<Block> = {}): void => {
+      this.blocks.push({ x0, x1, y0, y1, s0: s, s1: s + long, id: this.blocks.length, ...more });
     };
+    const wild = this.wilds();
     let last = '';
     for (let s = this.clear; s < L - 60; s += rng.range(84, 128) * (1 + 0.45 * this.inCave(s + 60)) * this.spread(s)) {
       const w = this.half(s), high = Math.min(this.roof(s), 62), long = rng.range(5, 13);
+      if (wild) {
+        wild.place(s, w, high, this.inCave(s) > 0.02 || this.inCave(s + 40) > 0.02, (kind, x0, x1, y0, y1, at, deep, more) => add(x0, x1, y0, y1, at, deep, { kind, ...more }), (x, y, at, r) => this.holes.push({ x, y, s: at, r, done: false }));
+        continue;
+      }
       const kinds = ['left', 'right', 'low', 'high', 'hole', 'pillar', 'steps'].filter((k) => k !== last);
       const kind = kinds[Math.floor(rng.next() * kinds.length)]!;
       last = kind;
@@ -273,7 +289,7 @@ export abstract class Flight {
     let gap = Infinity, block: Block | null = null;
     for (const b of this.blocks) {
       if (b.s1 < s - 12 || b.s0 > s + 12 || skip?.has(b.id)) continue;
-      const g = Math.hypot(Math.max(b.x0 - x, x - b.x1, 0), Math.max(b.y0 - y, y - b.y1, 0), Math.max(b.s0 - s, s - b.s1, 0));
+      const g = gapTo(b, x, y, s);
       if (g < gap) [gap, block] = [g, b];
     }
     return { gap, block };
@@ -335,13 +351,13 @@ export abstract class Flight {
     if (block && gap < SHIP) {
       this.smashed.add(block.id);
       this.fx('smash', { ...this.me, d: 5 }, 5);
-      if (this.safe <= 0) this.hurt('Rock', { x: (block.x0 + block.x1) / 2, y: this.y, d: 1 });
+      if (this.safe <= 0) this.hurt(THINGS[block.kind ?? 'rock'].name, { x: (block.x0 + block.x1) / 2, y: this.y, d: 1 });
     }
     if (this.safe <= 0) for (const l of this.limbs()) {
       const hit = this.room(l.x, l.y, this.s + l.d, this.smashed);
       if (!hit.block || hit.gap >= l.r) continue;
       this.fx('scrape', l, 3);
-      this.knock(l, 'Rock');
+      this.knock(l, THINGS[hit.block.kind ?? 'rock'].name);
       break;
     }
     const near = Math.min(gap, side);
@@ -439,7 +455,7 @@ export abstract class Flight {
       let ty = e.oy + Math.sin(e.age * 1.3 + e.id) * 3, tx = clamp(e.ox + Math.sin(e.age * 0.9 + e.id * 2) * sway, -w, w);
       if (e.kind !== 'titan') for (const b of this.blocks) {
         const gap = b.s0 - this.s - e.d;
-        if (gap > 70 || b.s1 < this.s + e.d - 4 || this.smashed.has(b.id)) continue;
+        if (gap > 70 || b.s1 < this.s + e.d - 4 || this.smashed.has(b.id) || b.worm || b.log) continue;
         if (ty > b.y0 - 3 && ty < b.y1 + 3 && tx > b.x0 - 3 && tx < b.x1 + 3) {
           const ways = [[b.x0 - 5, ty], [b.x1 + 5, ty], [tx, b.y0 - 5], [tx, b.y1 + 5]].filter(([x, y]) => Math.abs(x!) < w && y! > 4 && y! < 44);
           if (ways.length) [tx, ty] = ways.sort((p, q) => Math.hypot(p[0]! - e.x, p[1]! - e.y) - Math.hypot(q[0]! - e.x, q[1]! - e.y))[0] as [number, number];

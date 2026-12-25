@@ -8,7 +8,8 @@ import { Post } from '../render/post';
 import { createGraphics, onGraphicsLost, type Graphics } from '../render/renderer';
 import { Thumb } from '../roam/thumb';
 import { settle, TapGuard } from '../ui/levelup';
-import { Core, LANDS, PICKUPS, short, START, WEAPONS } from './core';
+import { swell } from './portal';
+import { Core, LANDS, PICKUPS, short, START, TURN, WEAPONS } from './core';
 import { DemoCues } from './cues';
 import { STEP, TRAITS, type Flight } from './flight';
 import { drawing, skyline } from './icons';
@@ -22,7 +23,7 @@ import { Wear } from './wear';
 // The new core, and the four rough games it grew out of. One flight for all.
 
 const DEMOS: { id: string; name: string; text: string; colour: string; make: () => Flight }[] = [
-  { id: 'core', name: 'Play', text: 'Shoot it to make the number go up. Grab it before it’s gone.', colour: '#ffffff', make: () => new Core() },
+  { id: 'core', name: 'Play', text: 'Shoot it to make the number go up. Grab it before it’s gone.', colour: '#ffffff', make: () => Object.assign(new Core(), { wild: painted }) },
   { id: 'tail', name: 'The Long Tail', text: 'Free ships. They follow you in a line and fight.', colour: '#ff9a7a', make: () => new Tail() },
   { id: 'wear', name: 'Kill It, Wear It', text: 'Shoot weapons off enemies and bolt them on.', colour: '#ffc25e', make: () => new Wear() },
   { id: 'streak', name: 'Hot Streak', text: 'Fly close to danger, build a streak, cash it in.', colour: '#6ff0ff', make: () => new Streak() },
@@ -394,7 +395,7 @@ function tags(g: Core): void {
     // Two turns and the way ahead, each with what it does to your light.
     const mid = app.clientWidth / 2;
     for (const w of g.parting.ways) {
-      const at = view.glass(g.parting.s, w.x, w.y), land = LANDS[w.land]!;
+      const at = view.glass(g.parting.s, w.x, painted ? w.y - TURN * swell(g.parting.s - g.s) * 1.12 - 2 : w.y), land = LANDS[w.land]!;
       if (at) list.push({ text: `<span>${land.name}</span>Save ${short(g.carried)}`, colour: `#${land.colour.toString(16)}`, cls: 'way', x: w.x < 0 ? Math.max(78, Math.min(mid - 72, at.x)) : Math.min(app.clientWidth - 78, Math.max(mid + 72, at.x)), y: at.y, size: 1 });
     }
     const on = view.glass(g.parting.s, 0, 33);

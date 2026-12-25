@@ -34,7 +34,7 @@ async function play(gpu, look = '') {
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
   const tap = async () => Promise.all([touch('touchStart', 215, 640), touch('touchEnd')]);
   const phase = () => page.evaluate(() => window.__game.phase);
-  const calm = () => page.evaluate(() => { const g = window.__game; g.blocks = []; g.safe = 1e9; g.bullets = []; });
+  const calm = () => page.evaluate(() => { const g = window.__game; g.kept ??= g.blocks; g.blocks = []; g.safe = 1e9; g.bullets = []; });
 
   for (const [i, demo] of (look ? ['core'] : ['core', 'tail', 'wear', 'streak', 'wake']).entries()) {
     if (i) { if (await page.locator('#past').isHidden()) await page.locator('#older').tap(); await page.locator(`#demos button`).nth(i - 1).tap(); }
@@ -83,6 +83,21 @@ async function play(gpu, look = '') {
     const data = await page.evaluate(() => window.__capture());
     writeFileSync(`artifacts/demo-${name}-${demo}-drawn.png`, Buffer.from(data.split(',')[1], 'base64'));
     assert.ok(data.length > 60_000, 'picture looks blank');
+    // Stand in front of each living thing with it and without it: if the picture is the same, it's an invisible wall.
+    if (look) for (const kind of ['geyser', 'fall', 'worm', 'tree', 'bridge', 'log', 'island', 'gate', 'rock']) {
+      const seen = await page.evaluate(async (kind) => {
+        const g = window.__game, v = window.__view, was = { s: g.s, x: g.x, y: g.y, phase: g.phase }, b = g.kept.find((o) => o.kind === kind);
+        g.phase = 'paused'; g.blocks = g.kept; g.foes = []; g.effects.length = 0; g.x = 0; g.y = 20;
+        const shot = async () => { for (let i = 0; i < 2; i++) v.draw(g, 0, false); const i = new Image(); i.src = await window.__capture(); await i.decode(); const c = document.createElement('canvas'); c.width = 108; c.height = 233; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 108, 233); return x.getImageData(0, 0, 108, 233).data; };
+        g.s = b.s0 - 75;
+        const a = await shot(); b.cleared = true; g.blocks.forEach((o) => { if (Math.abs(o.s0 - b.s0) < 50) { o.cleared = true; g.smashed.add(o.id); } });
+        const c = await shot(); let n = 0;
+        for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - c[i]) + Math.abs(a[i + 1] - c[i + 1]) + Math.abs(a[i + 2] - c[i + 2]) > 40) n++;
+        g.blocks = []; Object.assign(g, was);
+        return n / (a.length / 4);
+      }, kind);
+      assert.ok(seen > 0.015, `${kind} can't be seen: ${seen}`);
+    }
     // Pause, carry on, finish, and pick another.
     if (await phase() === 'choosing') await page.evaluate(() => window.__game.choose(0));
     await until(page, () => window.__game.phase === 'running');
@@ -104,6 +119,16 @@ async function play(gpu, look = '') {
       await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home') ?? '{}').light >= 33);
       await page.waitForTimeout(500);
       const same = await page.evaluate(() => {
+        if (window.__game.wild) {
+          // Every rule has something drawn for it, exactly as high as it is.
+          const g = window.__game, r = window.__view.route, p = r.solid.geometry.getAttribute('position').array;
+          return r.parts.length === g.blocks.length && g.blocks.every((b, i) => {
+            if (b.kind === 'geyser' || b.kind === 'fall' || b.worm) return true;
+            let low = Infinity, high = -Infinity;
+            for (let k = r.parts[i].from; k < r.parts[i].to; k++) { low = Math.min(low, p[k * 3 + 1]); high = Math.max(high, p[k * 3 + 1]); }
+            return high >= Math.min(b.y1, 49) - 0.7 && low <= b.y0 + 0.7 && (b.y1 > 48 || high < b.y1 + 2);
+          });
+        }
         const g = window.__game, m = window.__view.route.blocks, a = m.instanceMatrix.array;
         return m.count === g.blocks.length && g.blocks.every((b, i) => Math.abs(a[i * 16 + 5] - (b.y1 - b.y0)) < 0.01 && Math.abs(a[i * 16 + 13] - (b.y0 + b.y1) / 2) < 0.01);
       });

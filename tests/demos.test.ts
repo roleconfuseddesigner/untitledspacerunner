@@ -6,7 +6,7 @@ import { CARDS, Streak, TARGETS } from '../src/demos/streak';
 import { pairName, Tail } from '../src/demos/tail';
 import { SLEEPERS, Wake } from '../src/demos/wake';
 import { KINDS, Wear } from '../src/demos/wear';
-import { DEMOS, play } from './demo-bot';
+import { DEMOS, play, wildCore } from './demo-bot';
 
 /** Rules under test, with the insides opened up. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,7 +25,7 @@ const last = <T>(a: T[]): T => a[a.length - 1]!;
 
 describe('The shared flight', () => {
   it('always leaves a way through that a person can reach', () => {
-    for (let seed = 1; seed <= 8; seed++) for (const make of [DEMOS.tail, DEMOS.core]) {
+    for (let seed = 1; seed <= 8; seed++) for (const make of [DEMOS.tail, DEMOS.core, wildCore]) {
       const g = make();
       g.start(seed);
       const N = 40, M = 20, at = (i: number, j: number): [number, number] => [(i - N / 2) * 2, 3 + j * 2];

@@ -300,3 +300,29 @@ ground." It was replaced.
   minutes. A full town with 20 gun levels lasts 8 minutes or more, and three in eight
   reach the sunset. Going for prizes gives about 4.6 times the firepower by 70 s, playing
   safe about 3.2 times.
+
+## The red canyon: the painted look, tried on the real game
+
+At `/demos/?canyon`. Same game as `/demos/`, with its own look and its own obstacles.
+
+- **Obstacles belong to the world.** The owner found brick walls out of place. Now a bridge
+  to duck, a void worm that leaps, geysers, waterfalls, giant trees, a fallen trunk,
+  floating rocks, old gates and headlands. Each asks for a different move. `wild.ts`
+  holds the rules and `cliffs.ts` grows the rock round them.
+- **What you see is what you hit.** Rock covers its rule completely where you can fly, and
+  never stands proud by more than 1.6 m. A unit test proves it. A browser check
+  photographs each kind with and without it, so nothing can be invisible.
+- **A worm moves with your distance to it, not with time,** so it is always fair.
+- **The ways into other lands are portals** with a painted view of that land inside. It is
+  one flat card with sliding layers, not a second picture of the world.
+- **Depth is haze, not detail.** Dark rock up close, three paler layers behind, cloud
+  instead of ground. Only things you can hit have sunlit edges.
+- **Starts gentler.** Speed goes from 78 to about 206 over the day in a nearly straight
+  line, so you feel it climb all the way. It used to start at 100 and flatten out.
+- **Lanterns are a wink.** Each building shows its two lanterns once per stretch.
+- **If the phone struggles** the game lowers sharpness, then drops the mist.
+- **Balance, by test pilot, 48 runs:** skilled fresh pilots last about 3.5 to 10 minutes,
+  clumsy ones 20 s to 1:45, and a full town 8 to 10 minutes. None reached the sunset,
+  though several came within 30 s. Watch this with real players.
+- **Kept Three.js.** Advice to move to Unity was weighed: the same methods (haze layers,
+  instancing, cards for leaves, painted light) already run here, on the web.

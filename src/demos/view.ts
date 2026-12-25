@@ -10,6 +10,8 @@ import type { Vec3 } from '../sim/track';
 import { PALETTES } from './canyon';
 import { Core, LANDS, PICKUPS, TOWN_LONG, WEAPONS } from './core';
 import { Flight, TRAITS } from './flight';
+import { Portals } from './portal';
+import { WORM, wormAt } from './wild';
 import { Route, type Mood } from './route';
 import { Sparks } from './sparks';
 import { Streak } from './streak';
@@ -42,6 +44,11 @@ const C = (): Carver => new Carver();
 /** Simple shapes, one draw call for each. */
 const SHAPES = {
   mite: () => C().crystal([[-1.3, 0, 0], [0.2, 1.5, 0.5], [1.6, 0, 0]], { colour: 0xd05a6a }),
+  // The void worm lies along x: plates like black shell, with a fin on each.
+  wormhead: () => C().crystal([[-1.2, 0.9, 0.9], [0, 1.25, 1.2], [1, 1.05, 1], [1.5, 0.7, 0.66]], { colour: 0x2a1624, sides: 8, rim: 0.08, rimColour: 0xffa07a })
+    .pair((c, k) => c.blade([k * 0.7, 0.5, 1.1], [k * 0.36, 0.2, 3.1], [0, 1, 0], 0.5, 0.2, { colour: 0x5a2a34, rim: 0.06, rimColour: 0xffc09a }).blade([k * 0.7, -0.5, 1.1], [k * 0.36, -0.2, 2.9], [0, 1, 0], 0.5, 0.2, { colour: 0x5a2a34, rim: 0.06, rimColour: 0xffc09a }).blade([k * 0.8, 0.7, -0.4], [k * 2, 1.9, -1.8], [0, 0, 1], 0.6, 0.2, { colour: 0x3d1f28, rim: 0.06, rimColour: 0xe07a62 })),
+  wormpart: () => C().crystal([[-0.95, 0.72, 0.72], [-0.5, 1.02, 1.02], [0.35, 0.96, 0.96], [0.8, 0.7, 0.7]], { colour: 0x2a1624, sides: 8, rim: 0.07, rimColour: 0xe07a62 })
+    .blade([0, 0.8, 0], [0, 1.75, -0.8], [0, 0, 1], 0.7, 0.18, { colour: 0x6a3038, rim: 0.05, rimColour: 0xffa07a }),
   blade: () => C().crystal([[-1.3, 0, 0], [0.2, 1.5, 0.5], [1.6, 0, 0]], { colour: 0xd05a6a }),
   gunner: () => C().crystal([[-1.6, 0.8, 0.8], [0, 2.2, 1.9], [1, 1.6, 1.4]], { sides: 6, colour: 0x8a5a9a }).crystal([[0.8, 0.5, 0.5], [2.8, 0.38, 0.38]], { sides: 6, colour: 0x3a2a4a }).pair((c, k) => c.blade([k * 1.8, 0, -0.4], [k * 4, 1.4, -1.4], [0, 0, 1], 0.8, 0.2, { colour: 0x6a4a80 })),
   ram: () => C().crystal([[-2.2, 1.2, 1.2], [0, 2.3, 1.8], [3.8, 0, 0]], { sides: 5, colour: 0xe04a4a }).pair((c, k) => c.blade([k * 1.6, 0, 0], [k * 3.8, 0.4, 2.4], [0, 1, 0], 0.7, 0.2, { colour: 0xff8a6a })),
@@ -63,6 +70,8 @@ const SHAPES = {
   arm: () => C().crystal([[0, 1.6, 1.6], [12, 1.3, 1.3], [16, 2.6, 2.6], [20, 0, 0]], { sides: 5, colour: PALE, rim: 0.14, place: ([x, y, z]) => [z, x, y] }),
 } as const;
 type Shape = keyof typeof SHAPES;
+/** A worm is built nose first, then laid along x, the way it leaps. */
+const along = (k: string, g: THREE.BufferGeometry): THREE.BufferGeometry => (k.startsWith('worm') ? g.rotateY(Math.PI / 2) : g);
 /** The old city's machines, for the painted look: black shells, a warm edge, and one red eye. Same size, same meaning. */
 const DRONE = { colour: 0x2b1721, rim: 0.07, rimColour: 0xe07a62 } as const, FIN = { colour: 0x3d1f28, rim: 0.05, rimColour: 0xe07a62 } as const;
 const MACHINES: Partial<Record<Shape, () => Carver>> = {
@@ -75,7 +84,7 @@ const MACHINES: Partial<Record<Shape, () => Carver>> = {
   titan: () => C().crystal([[-6, 3, 3], [-2, 8.4, 8], [2, 7, 6.6], [4.6, 3.4, 3.2]], { ...DRONE, sides: 9, rim: 0.2 }).crystal([[-2.6, 10.4, 10.4], [-1.6, 11.2, 11.2], [-0.8, 10.4, 10.4]], { ...FIN, sides: 14, rim: 0.14 })
     .pair((c, k) => c.blade([k * 7, 3, -1], [k * 19, 8, -5], [0, 0, 1], 4, 1.2, { ...FIN, rim: 0.16 }).blade([k * 6, 6, -1], [k * 12, 18, -4], [0, 0, 1], 2.6, 1, { ...FIN, rim: 0.16 }).blade([k * 6, -4, 0], [k * 13, -15, 3], [0, 0, 1], 2.6, 1, { ...FIN, rim: 0.16 })),
 };
-const MANY: Record<Shape, number> = { blade: 40, mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
+const MANY: Record<Shape, number> = { wormhead: 4, wormpart: 80, blade: 40, mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
 
 /** The world in plain shapes. Never changes the rules. */
 export class View {
@@ -87,6 +96,7 @@ export class View {
   private readonly trails = [new Trail(), new Trail()] as const;
   private readonly quality = new Quality();
   private readonly parts: Record<Shape, Parts>;
+  private readonly portals: Portals | null;
   private readonly lamp: Parts;
   private readonly hoop: Parts;
   private readonly water: THREE.Mesh;
@@ -104,8 +114,9 @@ export class View {
   constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string, private readonly painted = false) {
     this.look = LOOKS[name]!;
     this.route = new Route(this.scene, this.look.mood, this.look.back, painted);
+    this.portals = this.route.rock && new Portals(this.scene, this.route.rock);
     const shell = shellMaterial(), glow = lightMaterial();
-    this.parts = Object.fromEntries((Object.keys(SHAPES) as Shape[]).map((k) => [k, new Parts(this.scene, MANY[k], ((painted && MACHINES[k]) || SHAPES[k])().geometry(), shell)])) as Record<Shape, Parts>;
+    this.parts = Object.fromEntries((Object.keys(SHAPES) as Shape[]).map((k) => [k, new Parts(this.scene, MANY[k], along(k, ((painted && MACHINES[k]) || SHAPES[k])().geometry()), shell)])) as Record<Shape, Parts>;
     this.lamp = new Parts(this.scene, 420, C().crystal([[-1, 0, 0], [0, 1, 1], [1, 0, 0]], { sides: 6, colour: PALE, rim: 0, glow: true }).geometry(), glow);
     this.hoop = new Parts(this.scene, 60, hoop(), glow);
     this.sparks = new Sparks(this.scene, this.route);
@@ -141,7 +152,7 @@ export class View {
   draw(g: Flight, dt: number, moving: boolean): void {
     // New stones in the rules must be new stones on screen, or they are invisible walls.
     if (g.leg !== this.leg) this.reset(g);
-    if (this.quality.frame(moving ? dt * 1000 : 0)) this.resize(this.size.w, this.size.h);
+    if (this.quality.frame(moving ? dt * 1000 : 0)) this.resize(this.size.w, this.size.h), this.route.thin(this.quality.scale < 0.8);
     this.time += dt;
     if (g.effects.some((e) => e.kind === 'hurt')) this.hurt = 1;
     this.hurt = Math.max(0, this.hurt - dt * 1.7);
@@ -168,6 +179,7 @@ export class View {
 
     this.route.update(g, camera.position);
     if (g instanceof Core) this.route.day(g.day);
+    if (g instanceof Core) this.portals?.update(g, this.route, this.time);
     this.placeShip(g, dt);
     this.actors(g);
     this.flood(g);
@@ -255,6 +267,7 @@ export class View {
     } else if (g instanceof Wake) this.sleepers(g, put);
     else if (g instanceof Core) {
       this.kit(g, put);
+      this.worms(g, put);
       this.home(g, put);
     }
     for (const p of all) p.end();
@@ -265,6 +278,29 @@ export class View {
     const v = new THREE.Vector3(...this.route.spot(s, x, y)), away = v.distanceTo(this.camera.position);
     v.project(this.camera);
     return v.z > 1 ? null : { x: (v.x * 0.5 + 0.5) * this.size.w, y: (0.5 - v.y * 0.5) * this.size.h, away };
+  }
+
+  /** Worms leap from the cloud and dive back in. Their light runs along them, and turns red if you are on their line. */
+  private worms(g: Core, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
+    const { pose, route, time } = this, warned = g.ahead?.id;
+    for (const b of g.blocks) {
+      const s = (b.s0 + b.s1) / 2, d = s - g.s;
+      if (!b.worm || b.cleared || d < -14 || d > 330) continue;
+      const hot = warned === b.id;
+      for (let i = 0; i < WORM.parts; i++) {
+        const o = wormAt(b.worm, d, i);
+        if (o.p < 0 || o.p > 1) continue;
+        route.pose(pose, s, o.x, o.y);
+        const beat = 0.6 + 0.4 * Math.sin(time * 9 - i * 0.7);
+        put(i ? 'wormpart' : 'wormhead', pose, 0, 0, 0, o.r, hot ? 0xff7a7a : PALE, hot ? 0.35 : 0, o.turn);
+        put('lamp', pose, 0, 0, o.r * 0.95, (i ? 0.32 : 0.7) * o.r * beat, hot ? 0xff2a40 : 0xffa860, 0);
+      }
+      // Cloud bursts where it comes out and where it goes in.
+      for (const k of [0, 1]) {
+        const head = b.worm.lead - d / WORM.run, tail = head - WORM.parts * WORM.step;
+        if (head > k - 0.03 && tail < k + 0.03 && Math.random() < 0.7) this.sparks.bit(CARD.smoke, (k ? 1 : -1) * b.worm.dir * b.worm.wide + (Math.random() - 0.5) * 9, WORM.from + 4, s, 0.9, 5, 15, [0.62, 0.46, 0.5], 0, (Math.random() - 0.5) * 16, 14 + Math.random() * 22);
+      }
+    }
   }
 
   /** The new core: prizes ahead, and every weapon you own, on the ship. */
@@ -280,7 +316,7 @@ export class View {
       for (let i = 1; i < p.count; i++) put('hoop', pose, 0, 0, -i * 0.9, size * (1 - i * 0.09), colour, 0);
     }
     // The turns: a tall stack of rings in the colour of the land behind it.
-    if (g.parting) for (const w of g.parting.ways) {
+    if (g.parting && !this.portals) for (const w of g.parting.ways) {
       route.pose(pose, g.parting.s, w.x, w.y);
       for (let i = 0; i < 4; i++) put('hoop', pose, 0, 0, i * 9, 9.5 + 0.4 * Math.sin(time * 5 - i), i ? LANDS[w.land]!.colour : PALE);
     }

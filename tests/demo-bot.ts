@@ -1,4 +1,5 @@
 import { STEP, type Flight } from '../src/demos/flight';
+import { gapTo } from '../src/demos/wild';
 import { Core } from '../src/demos/core';
 import { Rng } from '../src/sim/rng';
 import { Streak } from '../src/demos/streak';
@@ -30,7 +31,7 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
         for (const b of g.blocks) {
           const away = b.s0 - g.s;
           if (b.s1 < g.s || away > 150) continue;
-          const gap = Math.hypot(Math.max(b.x0 - p.x, p.x - b.x1, 0), Math.max(b.y0 - p.y, p.y - b.y1, 0));
+          const gap = gapTo(b, p.x, p.y, (b.s0 + b.s1) / 2);
           if (gap < extra + 1.5) c += (240 - away) * (1 - (gap / (extra + 1.5)) * 0.6);
         }
         for (const b of g.bullets) if (b.d > 0 && b.d < 45) {
@@ -64,4 +65,6 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
   }
   return g;
 }
+/** The core with the painted lands' living obstacles. */
+export const wildCore = (): Core => Object.assign(new Core(), { wild: true });
 export const DEMOS = { core: () => new Core(), tail: () => new Tail(), wear: () => new Wear(), streak: () => new Streak(), wake: () => new Wake() } as const;

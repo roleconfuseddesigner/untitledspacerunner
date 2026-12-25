@@ -1,3 +1,4 @@
+import { gapTo, Wild } from './wild';
 import { approach, clamp } from '../sim/maths';
 import { Rng } from '../sim/rng';
 import { Flight, type Block, type Foe, type FoeKind, type Readout, type Spot } from './flight';
@@ -31,6 +32,8 @@ const STEP_UP = 30;
 export const START = 100;
 /** How far ahead the ways part, once the titan is gone. */
 const PARTING = 470;
+/** How wide the way into another land is. */
+export const TURN = 12;
 /** Seconds of flying you always get between two cards. */
 const BREATH = 5;
 
@@ -131,7 +134,11 @@ export class Core extends Flight {
     if (!this.homeward && this.stage !== 1) return 0;
     return 46 * clamp((TOWN_LONG + 40 - s) / 90, 0, 1);
   }
-  protected spread(_s: number): number { return 1.3 * (this.swift / 78) ** 0.62; }
+  /** The painted lands put living things in your way instead of stones. */
+  wild = false;
+  protected wilds(): Wild | null { return this.wild ? new Wild(this.land, this.rng, this.opening) : null; }
+  private opening = false;
+  protected spread(_s: number): number { return (this.wild ? 1.55 : 1.3) * (this.swift / 78) ** 0.62; }
   has(b: BuildingId): boolean { return this.town.includes(b); }
   get slots(): number { return SLOTS + (this.has('dock') ? 1 : 0); }
   get most(): number { return this.has('wall') ? 4 : 3; }
@@ -181,7 +188,10 @@ export class Core extends Flight {
   start(seed: number): void {
     this.clear = OPENING;
     this.length = FIRST;
+    this.land = 0;
+    this.opening = true;
     super.start(seed);
+    this.opening = false;
   }
   protected begin(): void {
     this.hull = this.most;
@@ -323,10 +333,13 @@ export class Core extends Flight {
   /** The titan is gone, so the ways part. The stones make room, and nothing attacks. */
   private part(beaten: boolean): void {
     const s = this.s + PARTING, lands = this.lands.filter((i) => i !== this.land), first = Math.floor(this.rng.next() * lands.length);
-    const x = this.half(s) * 0.62, y = 18, side = this.rng.next() < 0.5 ? -1 : 1;
+    const x = Math.max(21, this.half(s) * 0.78), y = 20, side = this.rng.next() < 0.5 ? -1 : 1;
     // One way off for each other land you have opened, and never more than two.
     this.parting = { s, ways: Array.from({ length: Math.min(2, lands.length) }, (_, i) => ({ x: x * (i ? -side : side), y, land: lands[(first + i) % lands.length]! })) };
-    for (const b of this.blocks) if (b.s1 > this.s + 60) this.smashed.add(b.id);
+    for (const b of this.blocks) if (b.s1 > this.s + 60) {
+      this.smashed.add(b.id);
+      b.cleared = true;
+    }
     for (const p of this.pickups) if (p.s > this.s) p.gone = true;
     for (const e of this.foes) this.fx('boom', e, e.r);
     this.foes = [];
@@ -546,7 +559,7 @@ export class Core extends Flight {
     for (const l of this.links) l.rest = Math.max(0, l.rest - dt);
     const { parting } = this;
     if (parting) {
-      if (this.s >= parting.s) this.onto(parting.ways.find((w) => Math.hypot(w.x - this.x, (w.y - this.y) * 0.7) < 9.5) ?? null);
+      if (this.s >= parting.s) this.onto(parting.ways.find((w) => Math.hypot(w.x - this.x, w.y - this.y) < TURN) ?? null);
     } else if ((this.over > 0 && (this.over -= dt) <= 0) || this.s > this.length - PARTING - 60) this.part(!this.boss);
     if (this.phase !== 'running' || this.parting) return;
     if (this.has('smith') && this.weapons.length === 2 && !this.links.length) this.offerLink('From the smithy');
@@ -642,7 +655,7 @@ export class Core extends Flight {
     for (const b of this.blocks) {
       const away = b.s0 - this.s;
       if (away < 0 || away > 150 || (best && b.s0 > best.s0) || this.smashed.has(b.id)) continue;
-      if (this.x > b.x0 - 1.3 && this.x < b.x1 + 1.3 && this.y > b.y0 - 1.3 && this.y < b.y1 + 1.3) best = b;
+      if (gapTo(b, this.x, this.y, (b.s0 + b.s1) / 2) < 1.3) best = b;
     }
     return best;
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, cameraPosition, clamp, dot, float, Fn, length, max, mix, normalize, normalWorld, positionLocal, positionWorld, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, attribute, cameraPosition, clamp, dot, float, Fn, fract, length, max, mix, normalize, normalView, normalWorld, positionLocal, positionView, positionWorld, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
 import type { Pose } from '../render/parts';
@@ -125,7 +125,7 @@ function arch(): THREE.BufferGeometry {
   };
   const band = (from: number, to: number, deep: number): void => {
     for (let i = 0; i < N; i++) {
-      const gap = 0.0009, a0 = Math.PI * (i / N + gap), a1 = Math.PI * ((i + 1) / N - gap), out = to * (i % 3 === 1 ? 1.03 : 1);
+      const gap = 0, a0 = Math.PI * (i / N + gap), a1 = Math.PI * ((i + 1) / N - gap), out = to * (i % 3 === 1 ? 1.03 : 1);
       const at = (a: number, r: number, z: number): Vec3 => [Math.cos(a) * r, Math.sin(a) * r, z], mid = (a0 + a1) / 2;
       block([at(a0, from, deep), at(a0, out, deep), at(a1, out, deep), at(a1, from, deep), at(a0, from, -deep), at(a0, out, -deep), at(a1, out, -deep), at(a1, from, -deep)], [Math.cos(mid) * (from + out) * 0.5, Math.sin(mid) * (from + out) * 0.5, 0], 0.8 + 0.4 * roll(i + from * 9));
     }
@@ -135,6 +135,20 @@ function arch(): THREE.BufferGeometry {
   for (const side of [-1, 1]) for (const [y0, y1, w] of [[-1.6, -0.5, 0.15], [-0.52, -0.46, 0.19], [-0.46, -0.02, 0.14], [-0.04, 0.04, 0.18]] as const) {
     const x = side * 1.09, c = (sx: number, y: number, sz: number): Vec3 => [x + sx * w, y, sz * w * 0.9];
     block([c(-1, y0, 1), c(1, y0, 1), c(1, y1, 1), c(-1, y1, 1), c(-1, y0, -1), c(1, y0, -1), c(1, y1, -1), c(-1, y1, -1)], [x, (y0 + y1) / 2, 0], 0.95);
+  }
+  return m.geometry();
+}
+/** What is left of a stone ring, one unit from its middle. It frames the way into another land. */
+export function brokenRing(): THREE.BufferGeometry {
+  const m = new Mason(new Rng(29)), N = 18;
+  for (let i = 0; i < N; i++) {
+    if (i === 3 || i === 10 || i === 11) continue;
+    const a0 = (Math.PI * 2 * (i + 0.06)) / N, a1 = (Math.PI * 2 * (i + 0.94)) / N, big = i % 3 === 0, from = 1.02 + 0.03 * roll(i), to = big ? 1.3 : 1.19, deep = big ? 0.15 : 0.1, mid = (a0 + a1) / 2;
+    const at = (a: number, r: number, z: number): Vec3 => [Math.cos(a) * r, Math.sin(a) * r, z], c = [at(a0, from, deep), at(a0, to, deep), at(a1, to, deep), at(a1, from, deep), at(a0, from, -deep), at(a0, to, -deep), at(a1, to, -deep), at(a1, from, -deep)];
+    for (const [p, q, s, t] of [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]] as const) {
+      m.face(c[p]!, c[q]!, c[s]!, at(mid, (from + to) / 2, 0), 0.8 + 0.4 * roll(i * 3), 0.5);
+      m.face(c[p]!, c[s]!, c[t]!, at(mid, (from + to) / 2, 0), 0.8 + 0.4 * roll(i * 3), 0.5);
+    }
   }
   return m.geometry();
 }
@@ -204,6 +218,17 @@ function card(): THREE.BufferGeometry {
   return g;
 }
 
+/** A column of water: wide where it leaves the cloud, and breaking open at the top, above your reach. */
+function plume(): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(1, 1, 1, 14, 24, true).translate(0, 0.5, 0), p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i), k = 1.03 + 0.05 * Math.sin(y * 31) + Math.max(0, y - 0.87) * 11 + Math.max(0, 0.2 - y) * 4;
+    p.setX(i, p.getX(i) * k);
+    p.setZ(i, p.getZ(i) * k);
+  }
+  return g;
+}
+
 const CLEAR = 700;
 /** The cloud sea lies well below the lowest you can fly, so the drop is real. */
 export const SEA = -17;
@@ -214,6 +239,10 @@ export class Canyon {
   private readonly sunAt = uniform(new THREE.Vector3(0, 0.2, -1));
   private readonly key = uniform(new THREE.Vector3(-0.62, 0.62, 0.2).normalize());
   private readonly rock: THREE.Material;
+  /** How far along the route you are, for things that wake as you come. */
+  private readonly along = uniform(0);
+  private readonly geyser: Crowd;
+  private readonly curtain: Crowd;
   private readonly crags: Crowd[];
   private readonly reach: number[];
   private readonly shelf: Crowd;
@@ -232,8 +261,10 @@ export class Canyon {
   private shown = -1e9;
   private gone = 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, warned: Shader, alarm: Shader) {
     this.rock = this.rockLook();
+    this.geyser = new Crowd(scene, plume(), this.waterLook(warned, alarm, true), 16, 560);
+    this.curtain = new Crowd(scene, new THREE.PlaneGeometry(1, 1, 10, 6).translate(0, 0.5, 0), this.waterLook(warned, alarm, false), 6, 700);
     const shapes = [crag(1, 30), crag(8, 44), crag(15, 60)];
     this.reach = shapes.map((g) => -g.boundingBox!.min.x);
     this.crags = shapes.map((g) => new Crowd(scene, g, this.rock, 46, CLEAR));
@@ -277,7 +308,10 @@ export class Canyon {
   }
   private rockLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false });
-    m.colorNode = Fn(() => {
+    m.colorNode = Fn(() => this.hazed(this.stoneColour()))();
+    return m;
+  }
+  private stoneColour(): Shader {
       const { dark, rock, edge, leaf, bloom, haze } = this.tint, mark: Shader = attribute('mark', 'vec2'), n = normalize(normalWorld) as Shader, p = positionWorld as Shader;
       const flat = step(0.72, abs(n.y)) as Shader, side = normalize(vec2(n.z, n.x.negate()).add(vec2(1e-4, 0))) as Shader;
       const at = mix(vec2(dot(p.xz, side).div(30), p.y.div(40)), p.xz.div(34), flat) as Shader;
@@ -291,10 +325,7 @@ export class Canyon {
       // Cool light from the open sky, so shade is never just black.
       paint = paint.add(haze.mul(smoothstep(-1, 1, n.y).mul(0.07).add(0.022)));
       const grown = smoothstep(0.5, 0.74, n.y.mul(mark.y).add(tone.sub(0.5).mul(0.35))) as Shader;
-      paint = mix(paint, mix(leaf, bloom, smoothstep(0.3, 0.75, fine.a.mul(0.6).add(tone.mul(0.5)))).mul(0.8), grown);
-      return this.hazed(paint);
-    })();
-    return m;
+      return mix(paint, mix(leaf, bloom, smoothstep(0.3, 0.75, fine.a.mul(0.6).add(tone.mul(0.5)))).mul(0.8), grown) as Shader;
   }
   private leafLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), own: Shader = attribute('own', 'vec4');
@@ -381,7 +412,7 @@ export class Canyon {
   // ---- Planting ----
 
   build(g: Flight, pose: (s: number, x: number, y: number) => Pose): void {
-    const all = [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk], rng = new Rng(g.leg * 77 + 5), end = g.length + 950;
+    const all = [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], rng = new Rng(g.leg * 77 + 5), end = g.length + 950;
     for (const c of all) c.clear();
     const edge = (s: number, by = 16): number => Math.max(...[-by, 0, by].map((d) => g.half(s + d) + g.verge(s + d)));
     const cell = { a: [0, 0.5], b: [0.5, 0.5], bush: [0, 0], vine: [0.5, 0] } as const;
@@ -432,10 +463,34 @@ export class Canyon {
     }
     // Leaves on what you can hit, too. They soften the top and the underside, and never hide an edge.
     for (const b of g.blocks) {
-      const w = g.half(b.s0), from = Math.max(b.x0, -w), to = Math.min(b.x1, w), wide = to - from;
-      if (b.y1 < 50) for (let i = 0; i < Math.min(5, 1 + wide / 14); i++) sprig(b.s0, [from + wide * rng.next(), b.y1 - 0.9, rng.range(-3, -1.5)], rng.range(5, 9), rng.range(2.4, 3.8), 'bush', 0, b.id);
-      if (b.y1 < 40 && wide > 7 && rng.next() < 0.3) sprig(b.s0, [from + wide * rng.next(), b.y1 - 1, -3], 9, 8, 'a', 0, b.id);
-      if (b.y0 > 4) for (let i = 0; i < Math.min(4, wide / 9); i++) sprig(b.s0, [from + wide * rng.next(), b.y0 - 3, 0.4], rng.range(5, 8), 4.4, 'vine', 0, b.id);
+      const w = g.half(b.s0), from = Math.max(b.x0, -w), to = Math.min(b.x1, w), wide = to - from, some = (): number => from + wide * rng.next(), mid = (b.x0 + b.x1) / 2, { kind = 'rock' } = b;
+      if (kind === 'geyser') {
+        this.geyser.add(b.s0, pose((b.s0 + b.s1) / 2, mid, SEA), [0, 0, 0], rng.range(0, 6), [(b.x1 - b.x0) / 2, 76, (b.x1 - b.x0) / 2], [b.s0, rng.next(), b.id, 12], 0, b.id);
+        this.mist.add(b.s0, pose(b.s0, mid, SEA - 5), [0, 0, 5], 0, [26, 20, 1], [0, 0, rng.next(), 0.9], 0, b.id);
+      } else if (kind === 'fall') {
+        this.curtain.add(b.s0, pose(b.s0, mid, SEA), [0, 0, 0], 0, [b.x1 - b.x0, 76, 1], [b.s0, rng.next(), b.id, b.x1 - b.x0], 0, b.id);
+        for (let i = 0; i < 2; i++) this.mist.add(b.s0, pose(b.s0, b.x0 + (b.x1 - b.x0) * (i ? 0.75 : 0.25), SEA - 6), [0, 0, 6 + i * 3], 0, [44, 27, 1], [0, 0, rng.next(), 0.95], 0, b.id);
+      } else if (kind === 'tree') {
+        // The crown spreads above the highest you can fly.
+        for (let i = 0; i < 5; i++) sprig(b.s0, [mid + (i - 2) * 6 + rng.range(-2, 2), 49 + rng.range(0, 5) - Math.abs(i - 2) * 1.2, rng.range(-3, 3)], rng.range(20, 28), rng.range(12, 16), i % 2 ? 'a' : 'b', 0, b.id);
+        for (let i = 0; i < 2; i++) sprig(b.s0, [mid + rng.range(-9, 9), 40, 1], 8, 12, 'vine', 0, b.id);
+      } else if (b.log) {
+        const y = (x: number): number => b.log!.y + b.log!.lean * x;
+        for (let i = 0; i < 5; i++) { const x = some(); sprig(b.s0 + 3, [x, y(x) - b.log.r - 3.2, 0], rng.range(6, 10), 4.6, 'vine', 0, b.id); }
+        for (let i = 0; i < 5; i++) { const x = some(); sprig(b.s0 + 3, [x, y(x) + b.log.r * 0.7, 0], rng.range(6, 10), rng.range(2.4, 3.6), 'bush', 0, b.id); }
+        for (const k of [-1, 1]) sprig(b.s0 + 3, [k * (w + 3), y(k * (w + 3)) - 3, -1], 24, 15, 'a', 0, b.id);
+      } else if (b.y1 < 50) {
+        // An island's lower half carries nothing. Its top is where the tree is.
+        const top = !g.blocks.some((o) => o !== b && o.kind === kind && Math.abs(o.y0 - b.y1) < 0.01 && o.s0 < b.s1 && o.s1 > b.s0 && o.x1 > b.x0 && o.x0 < b.x1);
+        const cut = kind === 'bridge' || kind === 'gate';
+        if (top && wide > 4) for (let i = 0; i < Math.min(cut ? 3 : 6, 1 + wide / 11); i++) sprig(b.s0, [some(), b.y1 - 0.5, -rng.range(2, 4)], rng.range(5, 9), rng.range(2.2, 3.4), 'bush', 0, b.id);
+        if (kind === 'island' && top) {
+          const k = rng.range(0.9, 1.35), x = mid + rng.range(-3, 3);
+          for (const [dx, dy, tw, th] of [[-4, 3.4, 12, 7], [1, 4.4, 15, 9], [4, 5, 10, 6]] as const) sprig(b.s0 + 5, [x + dx * k, b.y1 + dy * k - 1.5, dx * 0.2], tw * k, th * k, dx > 0 ? 'a' : 'b', 0, b.id);
+          this.trunk.add(b.s0 + 5, pose(b.s0 + 5, x, b.y1), [0, 0, 0], 0, [k, k, k], [0, 0, 0, 0], 0, b.id);
+        }
+        if (b.y0 > 4) for (let i = 0; i < Math.min(cut ? 6 : 3, wide / 8); i++) sprig(b.s0, [some(), b.y0 - 2.6, 0.3], rng.range(4, 8), 3.6, 'vine', 0, b.id);
+      }
     }
     // Sunken rock under your flight. It never comes near the lowest you can fly, and it makes speed easy to feel.
     for (let s = -30; s < end; s += rng.range(9, 17)) {
@@ -460,34 +515,60 @@ export class Canyon {
     this.shown = -1e9;
   }
 
+  /** For a phone that struggles: the mist is the dearest thing in the picture, and the least missed. */
+  thin(on: boolean): void { this.mist.mesh.layers.set(on ? 9 : 0); }
   update(s: number, eye: THREE.Vector3, gone: ReadonlySet<number>): void {
     this.around.position.copy(eye);
     this.sea.position.set(eye.x, SEA, eye.z);
+    this.along.value = s;
     if (Math.abs(s - this.shown) < 12 && gone.size === this.gone) return;
     this.shown = s;
     this.gone = gone.size;
-    for (const c of [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk]) c.show(s, gone);
+    for (const c of [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain]) c.show(s, gone);
   }
   /**
-   * What you can hit: cut blocks in courses, each its own shade, lit along the
-   * top and dark below, with a bright line round the exact shape. `hot` is how
-   * red it glows, and `edge` is 1 along that line.
+   * What you can hit. It is the land's own rock, a little paler, with one thing
+   * the scenery never has: sun along every edge you could clip. When it stands
+   * on your line, all of it glows red.
    */
-  carved(sunny: Shader, face: Shader, seed: Shader, edge: Shader, hot: Shader): Shader {
-    const high = float(8.5), wide = float(12.5), row = face.y.div(high) as Shader, line = row.floor() as Shader, col = face.x.div(wide).add(line.mul(0.37)).add(seed.mul(0.23)) as Shader;
-    const u = col.fract() as Shader, v = row.fract() as Shader, chance = (k: number): Shader => col.floor().mul(12.99).add(line.mul(78.23)).add(seed.mul(37.7)).add(k).sin().mul(4375.85).fract() as Shader;
-    const grain: Shader = texture(stoneTexture(), face.div(vec2(24, 30)).add(seed.mul(0.31))), near = clamp(max(abs(u.sub(0.5)).sub(0.5).add(0.05).mul(wide), abs(v.sub(0.5)).sub(0.5).add(0.05).mul(high)), 0, 1) as Shader;
-    const { carved, dark, sun, rock } = this.tint, tone = chance(0).mul(0.3).add(grain.r.mul(0.3)).add(0.36) as Shader;
-    let paint = mix(mix(dark, rock, 0.75), carved, smoothstep(0.24, 0.86, tone)).mul(tone.mul(0.4).add(0.55)).mul(mix(vec3(0.8, 0.76, 0.86), vec3(1.22, 1.04, 0.92), sunny)) as Shader;
-    // Each block is lit on its upper lip and shaded under it.
-    paint = paint.add(sun.mul(smoothstep(0.86, 0.95, v).mul(grain.g.mul(0.3).add(0.12))).mul(float(1).sub(near)));
-    paint = paint.mul(float(1).sub(smoothstep(0.24, 0.04, v).mul(0.36))).mul(float(1).sub(smoothstep(0.35, 0.8, near).mul(0.62))).mul(float(1).sub(grain.b.mul(0.2)));
-    // Some blocks carry an old mark.
-    const r = length(vec2(u.sub(0.5).mul(wide), v.sub(0.5).mul(high))) as Shader, sign = smoothstep(0.32, 0.2, abs(r.sub(2.4))).add(smoothstep(0.85, 0.7, r)).mul(step(0.86, chance(2.7))) as Shader;
-    paint = paint.mul(float(1).sub(clamp(sign, 0, 1).mul(0.42)));
-    paint = mix(paint, vec3(0.62, 0.015, 0.05).mul(tone.add(0.35)), hot.mul(0.85));
-    const line2 = mix(sun.mul(1.02), vec3(3.2, 0.12, 0.2), hot) as Shader;
-    return this.hazed(mix(paint, line2, edge.mul(0.92)), 90, 900);
+  hitLook(warned: Shader, alarm: Shader, back: number): THREE.NodeMaterial {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false });
+    m.colorNode = Fn(() => {
+      const own: Shader = attribute('hit', 'vec2'), brush: Shader = texture(stoneTexture(), positionWorld.xy.add(positionWorld.z).div(9)), hot = smoothstep(0.6, 0.4, own.y.sub(warned).abs()).mul(alarm) as Shader;
+      const body = mix(this.stoneColour(), this.tint.carved, 0.16) as Shader, line = smoothstep(0.44, 0.12, own.x.add(brush.r.sub(0.5).mul(0.42))) as Shader;
+      const red = mix(body.mul(vec3(1.1, 0.3, 0.34)).add(vec3(0.3, 0.004, 0.02)), vec3(3, 0.14, 0.2), line) as Shader;
+      return this.hazed(mix(mix(body, mix(this.tint.edge, this.tint.sun, 0.62), line.mul(0.88)), red, hot), 80, 860);
+    })();
+    // Stone between you and the camera thins out, so it never hides the ship.
+    m.opacityNode = smoothstep(back * 0.3, back * 0.85, positionView.z.negate()).sub((fract(sin(dot(screenCoordinate.xy, vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader).mul(0.98)).add(0.5);
+    m.alphaTest = 0.5;
+    return m;
+  }
+  /** Water you can hit: up in a geyser, or down in a fall. A geyser bursts as you come near. */
+  waterLook(warned: Shader, alarm: Shader, up: boolean): THREE.NodeMaterial {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: up ? THREE.FrontSide : THREE.DoubleSide }), own: Shader = attribute('own', 'vec4'), at = uv() as Shader, p = positionLocal as Shader;
+    const t = (time as Shader).mul(up ? 1.5 : 0.62), HIGH = 76;
+    if (up) {
+      // By now the point is already in the world, so it rises from the cloud, not from zero.
+      const rise = mix(float(0.2), float(1), smoothstep(270, 150, own.x.sub(this.along))) as Shader;
+      m.positionNode = vec3(p.x, p.y.sub(SEA).mul(rise).add(SEA), p.z);
+    }
+    m.colorNode = Fn(() => {
+      const hot = smoothstep(0.6, 0.4, own.z.sub(warned).abs()).mul(alarm) as Shader, run = (up ? at.y.mul(HIGH / 46).sub(t) : at.y.mul(HIGH / 46).add(t)) as Shader, x = at.x.mul(own.w).add(own.y.mul(7)) as Shader;
+      const rope: Shader = texture(stoneTexture(), vec2(x.mul(0.21), run.mul(0.34))), broad: Shader = texture(noiseTexture(), vec2(x.mul(0.12), run.mul(0.5)));
+      const white = smoothstep(0.3, 0.7, rope.a.mul(0.55).add(broad.r.mul(0.5))) as Shader;
+      const rim = (up ? smoothstep(0.62, 0.22, abs(normalView.z)) : smoothstep(0.35, 0.12, float(0.5).sub(abs(at.x.sub(0.5))).mul(own.w))) as Shader;
+      const { shade, haze, cloud, sun } = this.tint;
+      const body = mix(mix(shade, haze, 0.35).mul(0.82), cloud.mul(1.05), white) as Shader;
+      const red = mix(body.mul(vec3(1.05, 0.36, 0.4)).add(vec3(0.26, 0.004, 0.02)), vec3(3, 0.14, 0.2), rim) as Shader;
+      return this.hazed(mix(mix(body, sun.mul(1.08), rim.mul(0.85)), red, hot), 90, 900);
+    })();
+    const tear: Shader = texture(noiseTexture(), vec2(at.x.mul(up ? 1 : 0.5).add(own.y), at.y.mul(1.4).add(up ? t.negate() : t)));
+    const whole = (up ? smoothstep(1, 0.8, at.y.add(tear.r.sub(0.5).mul(0.3))).add(0.02) : float(1)) as Shader, speck = (fract(sin(dot(screenCoordinate.xy, vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader).mul(0.98) as Shader;
+    // Close to the camera it breaks into spray, so it never hides the ship.
+    m.opacityNode = whole.mul(step(speck, smoothstep(5, 17, positionView.z.negate())));
+    m.alphaTest = 0.4;
+    return m;
   }
   /** Cave walls are part of the route, so they borrow the rock. */
   get stone(): THREE.Material { return this.rock; }
