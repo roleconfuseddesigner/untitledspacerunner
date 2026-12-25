@@ -10,7 +10,7 @@ import { Fittings } from './fittings';
 import { Fx } from './fx';
 import type { Planet } from './planet';
 import { ROLL, type Roam } from './roam';
-import { FAR, shipAt, World } from './world';
+import { bend, FAR, setBend, shipAt, veer, World } from './world';
 
 const SIZE = 1.12;
 /** Low and close behind, so you feel every bank and dive. */
@@ -32,6 +32,7 @@ export class RoamView {
   private past: { x: number; y: number; s: number; roll: number }[] = [];
   private cam = { x: 0, y: 24, roll: 0, yaw: 0, pitch: 0 };
   private bank = 0;
+  private way = { pitch: 0, yaw: 0 };
   /** Your sideways and upward speed, smoothed, for leaning. */
   private lean = { x: 0, y: 0 };
   private time = 0;
@@ -70,6 +71,9 @@ export class RoamView {
   draw(g: Roam, dt: number, moving: boolean): void {
     if (this.quality.frame(moving ? dt * 1000 : 0)) this.resize(this.size.w, this.size.h);
     this.time += dt;
+    setBend(g.s);
+    // The way the world runs just ahead: ship and camera point along it.
+    this.way = { pitch: Math.atan2(-bend(0, -46), 46), yaw: Math.atan2(-veer(-46), 46) };
     if (g.effects.some((e) => e.kind === 'hurt')) this.hurt = 1;
     this.hurt = Math.max(0, this.hurt - dt * 1.6);
     this.punch = lerp(this.punch, g.rolling > 0 ? 1 : 0, approach(dt, g.rolling > 0 ? 0.04 : 0.22));
@@ -92,8 +96,8 @@ export class RoamView {
     const x = soft(cam.x - g.x, 2.5), y = g.y + HIGH + soft(cam.y - g.y, 2.4);
     // Never inside the hill behind you.
     const floor = this.planet.height(g.x + x, g.s - back) + 1.6;
-    camera.position.set(x + Math.sin(this.time * 71) * shake, Math.max(y, floor) + Math.sin(this.time * 83) * shake, back + Math.sin(this.time * 61) * shake);
-    camera.rotation.set(-0.04 + cam.pitch, cam.yaw, cam.roll + Math.sin(this.time * 47) * shake * 0.02, 'YXZ');
+    camera.position.set(x + veer(back) + Math.sin(this.time * 71) * shake, Math.max(y, floor) - bend(0, back) + Math.sin(this.time * 83) * shake, back + Math.sin(this.time * 61) * shake);
+    camera.rotation.set(-0.04 + cam.pitch + this.way.pitch, cam.yaw + this.way.yaw, cam.roll + Math.sin(this.time * 47) * shake * 0.02, 'YXZ');
     camera.fov = 80 + Math.min(9, (g.speed - 78) * 0.13) + this.drive * 13 + this.punch * 5;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -123,7 +127,7 @@ export class RoamView {
     const spin = g.rolling > 0 ? (1 - g.rolling / ROLL.time) * Math.PI * 2 * (g.roll.x < 0 ? 1 : -1) : 0;
     const roll = this.bank + spin;
     group.position.set(0, g.y, 0);
-    group.rotation.set(clamp(this.lean.y * 0.0105, -0.5, 0.5), clamp(-this.lean.x * 0.0055, -0.4, 0.4), roll, 'YXZ');
+    group.rotation.set(clamp(this.lean.y * 0.0105, -0.5, 0.5) + this.way.pitch, clamp(-this.lean.x * 0.0055, -0.4, 0.4) + this.way.yaw, roll, 'YXZ');
     group.visible = g.phase !== 'dead';
     this.ship.setState(g.safe > 0 && g.rolling <= 0 && g.drive <= 0 && Math.sin(this.time * 38) > 0, clamp(g.rollRest / ROLL.rest, 0, 1));
     this.fittings.update(g.build, this.time);
@@ -139,7 +143,8 @@ export class RoamView {
         const h = p[Math.min(p.length - 1, Math.round((i / (Trail.points - 1)) * 24))]!;
         const out = side * ENGINE.x * SIZE;
         // A long ribbon that keeps the shape of your last turns.
-        return { centre: [h.x + out * Math.cos(h.roll), h.y + out * Math.sin(h.roll), (g.s - h.s) * 0.55 + ENGINE.z * SIZE] as Vec3, right: [Math.cos(h.roll) * 0.5, Math.sin(h.roll) * 0.5, 0] as Vec3 };
+        const z = (g.s - h.s) * 0.55 + ENGINE.z * SIZE;
+        return { centre: [h.x + veer(z) + out * Math.cos(h.roll), h.y - bend(0, z) + out * Math.sin(h.roll), z] as Vec3, right: [Math.cos(h.roll) * 0.5, Math.sin(h.roll) * 0.5, 0] as Vec3 };
       });
       t.update(points, [g.x, 0, 0]);
     });

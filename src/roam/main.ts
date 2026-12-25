@@ -31,10 +31,10 @@ let sinceChoice = Infinity;
 const held = new Set<string>();
 
 /** How far the ship flies for each pixel of slide. */
-const STEERING = [{ name: 'calm', metres: 0.11 }, { name: 'normal', metres: 0.16 }, { name: 'sharp', metres: 0.23 }] as const;
+const STEERING = [{ name: 'calm', metres: 0.11 }, { name: 'normal', metres: 0.135 }, { name: 'sharp', metres: 0.18 }] as const;
 let steering = loadSteering(STEERING.length, 1);
-/** A steady glide is gentler than the slide, so it never runs away from you. */
-const GLIDE = 0.62;
+/** Holding a turn must out-turn the tightest canyon. */
+const GLIDE = 0.98;
 
 const hud = new RoamHud((i) => {
   if (game.phase !== 'choosing') return;
@@ -69,9 +69,11 @@ const pause = (): void => {
 const thumb = new Thumb((x, y) => {
   // Up on the glass is up in the air.
   game.dodge(x, -y);
-}, advance, (dx, dy) => {
+}, advance, (dx, dy, speed) => {
   const k = STEERING[steering]!.metres;
-  game.drag(dx * k, -dy * k);
+  // Slow slides are precise. A fast swipe throws the ship further.
+  const swing = 1 + Math.min(0.9, Math.max(0, speed - 420) / 1100);
+  game.drag(dx * k * swing, -dy * k * (0.5 + swing * 0.5));
 });
 
 // ---- Touch and keys ----

@@ -39,6 +39,8 @@ export class RoamBot {
         else if (gap < 4) c += 6 * w;
         const low = g.planet.height(x, g.s + v * t) + 4;
         if (y < low) c += (low - y) * 5 * w;
+        const top = g.planet.roof(x, g.s + v * t) - 4;
+        if (y > top) c += (y - top) * 3 * w;
         if (y > CEILING || Math.abs(x) > SIDE) c += 9;
         for (const b of g.bullets) if (Math.hypot(b.x + b.vx * t - x, b.y + b.vy * t - y, b.d + b.vd * t) < 4) c += 34 * w;
         for (const e of g.enemies) if (e.friend <= 0 && e.latched < 0 && Math.hypot(e.x + e.vx * t - x, e.y + e.vy * t - y, e.d + (e.kind === 'turret' || e.kind === 'net' ? -v : e.vd) * t) < 6) c += 30 * w;

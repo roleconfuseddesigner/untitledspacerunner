@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { along, CEILING, EXPOSED, LAP, Planet, PLACES, RING, SIDE } from '../src/roam/planet';
+import { along, CEILING, EXPOSED, LAP, Planet, PLACES, RING, SIDE, passage, river } from '../src/roam/planet';
 import { IDS, LEARN, MAX_COPIES, MAX_KINDS, noParts, offer, PARTS } from '../src/roam/parts';
 import { BITE, DRIVE_SECONDS, HULL, KINDS, newCareer, Roam, SALVAGE, SKIM, STEP, wormLink, type Career, type Enemy, type EnemyKind } from '../src/roam/roam';
 import { parseCareer } from '../src/roam/save';
@@ -458,11 +458,11 @@ describe('the thumb', () => {
   it('glides only when held far to one side, and coming back stops it at once', () => {
     const { t } = make();
     t.down(1, 200, 600, 0);
-    t.move(1, 225, 500, 100);
+    t.move(1, 228, 500, 100);
     expect(t.stick).toEqual({ x: 0, y: 0 });
     t.move(1, 400, 500, 300);
     expect(t.stick!.x).toBe(1);
-    t.move(1, 344, 500, 400);
+    t.move(1, 342, 500, 400);
     expect(t.stick!.x).toBeCloseTo(0);
     t.up(1, 354, 500, 900);
     expect(t.stick).toBeNull();
@@ -472,5 +472,50 @@ describe('the thumb', () => {
     t.down(3, 100, 100, 2000);
     t.up(3, 101, 100, 2060);
     expect(seen.taps).toBe(1);
+  });
+});
+
+describe('the shape of the world', () => {
+  const planet = new Planet();
+  it('has a roof over the Hollow, and open sky everywhere else', () => {
+    let roofed = 0, all = 0;
+    for (let s = 2520; s < 3240; s += 20) for (let x = -200; x <= 200; x += 20) {
+      all++;
+      if (planet.roof(x, s) < 100) roofed++;
+    }
+    expect(roofed / all).toBeGreaterThan(0.6);
+    for (let s = 3400; s < 12000 + 2300; s += 50) expect(planet.roof(0, s)).toBeGreaterThan(120);
+  });
+  it('always leaves a way through the Hollow, tall enough to fly', () => {
+    for (let i = 0; i < 3; i++) for (let s = 2500; s < 3260; s += 5) {
+      const x = passage(i, s);
+      expect(planet.roof(x, s) - planet.height(x, s)).toBeGreaterThan(14);
+    }
+  });
+  it('never puts a core or signal inside rock', () => {
+    for (const p of planet.prizes) if (p.kind === 'core' || p.kind === 'echo') {
+      expect(p.y).toBeGreaterThan(planet.height(p.x, p.s) + 2);
+      expect(p.y).toBeLessThan(planet.roof(p.x, p.s) - 2);
+    }
+  });
+  it('a roof holds you down', () => {
+    const g = new Roam(planet, newCareer());
+    g.start(3);
+    Object.assign(g, { s: 2600, x: passage(1, 2600), y: 15, safe: 99 });
+    for (let i = 0; i < 60; i++) {
+      g.steer({ x: 0, y: 1 });
+      g.step();
+      expect(g.y).toBeLessThan(planet.roof(g.x, g.s) + 1);
+    }
+  });
+  it('a held turn outruns the bends of the canyon', () => {
+    let bend = 0;
+    for (let s = 1000; s < 2400; s += 5) bend = Math.max(bend, Math.abs(river(0, s + 5) - river(0, s)) / 5);
+    const g = new Roam(planet, newCareer());
+    g.start(3);
+    Object.assign(g, { s: 11400, y: 40, safe: 99 });
+    g.steer({ x: 0.98, y: 0 });
+    for (let i = 0; i < 20; i++) g.step();
+    expect(g.vx).toBeGreaterThan(bend * g.speed);
   });
 });

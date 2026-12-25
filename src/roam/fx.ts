@@ -6,7 +6,7 @@ import type { Vec3 } from '../sim/track';
 import { CARD, Fire, light, STREAK, type Light } from './fire';
 import { along, LAP, RING, type Planet } from './planet';
 import type { Roam } from './roam';
-import { bend } from './world';
+import { bend, veer } from './world';
 
 /** Marks painted on the ground. */
 const MARK = { shadow: 0, ring: 1 } as const;
@@ -252,7 +252,7 @@ export class Fx {
     this.hear(g);
     fire.begin();
     ground.begin();
-    const on = (x: number, y: number, d: number): Vec3 => [x - g.x, y - bend(x - g.x, d), -d];
+    const on = (x: number, y: number, d: number): Vec3 => [x - g.x + veer(-d), y - bend(x - g.x, -d), -d];
     const floor = (x: number, d: number): Vec3 => on(x, this.planet.height(x, g.s + d) + 0.4, d);
 
     // Shadows say how high you are.
@@ -373,7 +373,8 @@ export class Fx {
       if (l.z > 12) Object.assign(l, { z: -170 - this.any() * 110, a: this.any() * 6.283, r: 9 + this.any() * 26 });
       const x = Math.cos(l.a) * l.r, y = g.y + Math.sin(l.a) * l.r;
       if (y < 1) continue;
-      this.fire.streak(STREAK.hot, [x, y, l.z - 9 - fast * 22], [x, y, l.z], 0.02, 0.07, g.drive > 0 ? C.gold : C.cream, Math.min(0.5, 0.12 + fast * 0.3) * Math.min(1, (170 + l.z) / 60 + 0.1));
+      const tail = l.z - 9 - fast * 22;
+      this.fire.streak(STREAK.hot, [x + veer(tail), y - bend(x, tail), tail], [x + veer(l.z), y - bend(x, l.z), l.z], 0.02, 0.07, g.drive > 0 ? C.gold : C.cream, Math.min(0.5, 0.12 + fast * 0.3) * Math.min(1, (170 + l.z) / 60 + 0.1));
     }
   }
 
@@ -382,10 +383,10 @@ export class Fx {
     for (const b of this.bits) {
       const t = b.age / b.life, size = b.from + (b.to - b.from) * (1 - (1 - t) ** 2);
       b.z += g.speed * (1 - b.carry) * dt;
-      const at: Vec3 = [b.x - g.x, b.y - bend(b.x - g.x, b.z), b.z];
+      const at: Vec3 = [b.x - g.x + veer(b.z), b.y - bend(b.x - g.x, b.z), b.z];
       if (b.kind === 'bolt') {
         // Lightning redraws itself every frame, so it crackles.
-        const end: Vec3 = [b.vx - g.x, b.vy - bend(b.vx - g.x, b.vz), b.vz];
+        const end: Vec3 = [b.vx - g.x + veer(b.vz), b.vy - bend(b.vx - g.x, b.vz), b.vz];
         let from = at;
         for (let i = 1; i <= 4; i++) {
           const k = i / 4, wild = i < 4 ? 4 : 0;

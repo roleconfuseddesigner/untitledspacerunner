@@ -7,16 +7,34 @@ import { skyColour, skySun, type Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
 import { Carver, newPose, Parts, type Pose } from '../render/parts';
 import type { Vec3 } from '../sim/track';
-import { along, CELL, COLS, EDGE, LAP, RING, ROWS, type Planet, type Point } from './planet';
+import { along, CELL, CLIMB, climb, COLS, EDGE, LAP, OPEN, RING, ROWS, WIND, wind, type Planet, type Point } from './planet';
 import { wormLink, WORM_LINKS, type Roam } from './roam';
 
 // The ship is always at the middle of the drawn world: x is sideways from it,
 // y is true height, and -z is ahead.
 
 /** How small the planet feels. Smaller numbers curve it more. */
-const CURVE = 1 / 6200;
-/** How far things sink below the horizon at this distance from you. */
-export const bend = (x: number, z: number): number => (x * x + z * z) * CURVE;
+const CURVE = 1 / 9000;
+const TURN = (Math.PI * 2) / LAP;
+let hereS = 0;
+/** The bend of the world, the same sum in the shaders. Each wave's angle where you are now. */
+const phase = [...CLIMB, ...WIND].map(() => uniform(0));
+/** Tell the drawing where you are, once a frame. */
+export function setBend(s: number): void {
+  hereS = s;
+  [...CLIMB, ...WIND].forEach(([, n, p], i) => (phase[i]!.value = ((along(s) * TURN * n) % (Math.PI * 2)) + p));
+}
+/** How far things sink from where the rules say they are, at this place. */
+export const bend = (x: number, z: number): number => (x * x + z * z) * CURVE - climb(hereS - z) + climb(hereS);
+/** How far things move sideways. */
+export const veer = (z: number): number => wind(hereS - z) - wind(hereS);
+const sway = (z: Shader, list: readonly (readonly [number, number, number])[], first: number): Shader =>
+  list.map(([m, n], i) => {
+    const at = phase[first + i] as Shader;
+    return at.sub(z.mul(TURN * n)).sin().sub(at.sin()).mul(m) as Shader;
+  }).reduce((a, b) => a.add(b) as Shader);
+/** 1 deep inside a cavern. */
+const cave = uniform(0);
 const NEAR = 230;
 export const FAR = 640;
 const BEHIND = 5;
@@ -29,14 +47,22 @@ export const shipAt = uniform(new THREE.Vector3());
 
 /** The curved ground lowers the horizon, so the sky starts lower. */
 const skyAt = (direction: Shader): Shader => skyColour(normalize(direction).add(vec3(0, 0.1, 0)));
-const hazed = (paint: Shader): Shader => mix(paint, skyAt(positionWorld.sub(cameraPosition)), smoothstep(NEAR, FAR - 20, positionWorld.xz.length()).pow(1.15));
-const curved = (p: Shader): Shader => vec3(p.x, p.y.sub(dot(p.xz, p.xz).mul(CURVE)), p.z);
+/** Distance melts into sky, mist pools in the low places, and caverns fade to dark. */
+const hazed = (paint: Shader, low: Shader = float(40), inside: Shader = cave): Shader => {
+  const away = positionWorld.xz.length() as Shader;
+  const sky = skyAt(positionWorld.sub(cameraPosition)) as Shader;
+  const mist = smoothstep(26, -4, low).mul(smoothstep(110, 420, away)).mul(0.62).mul(float(1).sub(inside)) as Shader;
+  const far = smoothstep(NEAR, FAR - 20, away).pow(1.15) as Shader;
+  const dark = max(cave, inside) as Shader;
+  return mix(mix(paint, mix(sky, color(0xf0a7a0), 0.35), mist), mix(sky, color(0x1c1444), dark), mix(far, smoothstep(120, 420, away).mul(0.8).max(far), dark));
+};
+const curved = (p: Shader): Shader => vec3(p.x.add(sway(p.z, WIND, CLIMB.length)), p.y.sub(dot(p.xz, p.xz).mul(CURVE)).add(sway(p.z, CLIMB, 0)), p.z);
 const speckle = (): Shader => fract(dot(screenCoordinate.xy.floor(), vec2(0.7549, 0.5698)) as Shader);
 
 // ---- Ground and water ----
 
-/** The land ahead of you, a row at a time. Below zero it is painted as water. */
-class Land {
+/** The land ahead of you, or the rock above, a row at a time. */
+class Sheet {
   readonly mesh: THREE.Mesh;
   private readonly position = new THREE.BufferAttribute(new Float32Array(COLS * DEEP * 3), 3);
   private readonly normal = new THREE.BufferAttribute(new Float32Array(COLS * DEEP * 3), 3);
@@ -44,7 +70,7 @@ class Land {
   private readonly base = uniform(0);
   private row = NaN;
 
-  constructor(private readonly planet: Planet) {
+  constructor(private readonly heights: Float32Array, private readonly over: boolean) {
     const g = new THREE.BufferGeometry();
     const index: number[] = [];
     for (let j = 0; j < DEEP - 1; j++) for (let i = 0; i < COLS - 1; i++) {
@@ -54,7 +80,7 @@ class Land {
     g.setAttribute('position', this.position.setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('normal', this.normal.setUsage(THREE.DynamicDrawUsage));
     g.setIndex(index);
-    this.mesh = new THREE.Mesh(g, this.material());
+    this.mesh = new THREE.Mesh(g, over ? this.vault() : this.material());
     this.mesh.frustumCulled = false;
   }
 
@@ -82,7 +108,8 @@ class Land {
         light = mix(light, color(a), k);
         dark = mix(dark, color(b), k);
       };
-      lay(800, 3300, 0xc4604f, 0x5b2347);
+      lay(800, 2450, 0xc4604f, 0x5b2347);
+      lay(2450, 3300, 0x4a4a92, 0x1d1744);
       lay(3300, 5400, 0xc9b3d6, 0x5a4a8c);
       lay(5400, 7600, 0x4d7f8f, 0x1f2f58);
       lay(9100, 11300, 0x9c3f5c, 0x351a45);
@@ -107,7 +134,37 @@ class Land {
       let water = sea.add(color(0xffc7b0).mul(smoothstep(0.12, 0.04, ripple.g).mul(smoothstep(0.45, 0.62, mid.r)).mul(0.28))) as Shader;
       const foam = max(smoothstep(0.6, 0.45, depth.add(tide)), smoothstep(0.16, 0.08, abs(depth.sub(1.7).add(tide.mul(2)).add(fine.r.sub(0.5)))).mul(0.6));
       water = mix(water, color(0xe9dcf2).mul(0.9), foam);
-      return hazed(mix(land, water, step(h, 0)));
+      // Caverns are lit by what grows in them.
+      const inside = between(2470, 3260) as Shader;
+      const glow = smoothstep(0.62, 0.8, mid.b).mul(fine.r.mul(0.5).add(0.5)).mul(smoothstep(330, 90, positionWorld.xz.length())) as Shader;
+      land = mix(land, land.mul(0.72).add(color(0x2fd9d0).mul(glow.mul(0.55))), inside);
+      // The tops of the mesas are grown over.
+      const top = smoothstep(17, 21, h.add(fine.r.sub(0.5).mul(3))).mul(float(1).sub(steep)).mul(float(1).sub(inside)) as Shader;
+      land = mix(land, mix(color(0x2c5f6a), color(0x6cc0a0), bright), top.mul(0.75));
+      return hazed(mix(land, mix(water, water.mul(vec3(0.35, 0.55, 0.8)), inside), step(h, 0)), h, inside);
+    })();
+    return m;
+  }
+
+  /** The underside of a cavern roof, with veins that glow, and holes to the sky. */
+  private vault(): THREE.Material {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide });
+    const p = positionGeometry as Shader;
+    m.positionNode = curved(vec3(p.x.sub(this.shift.x), p.y, p.z.add(this.shift.y)));
+    const h = varying(p.y) as Shader;
+    const map = varying(vec2(p.x, this.base.sub(p.z))) as Shader;
+    m.colorNode = Fn(() => {
+      Discard(h.greaterThan(OPEN - 1));
+      const mid: Shader = texture(noiseTexture(), map.div(125)), fine: Shader = texture(noiseTexture(), map.div(25));
+      const n = normalize(normalWorld) as Shader;
+      const steep = smoothstep(0.25, 0.6, float(1).sub(abs(n.y))) as Shader;
+      const layer = step(0.5, fract(h.mul(0.13).add(mid.r.mul(1.4)))) as Shader;
+      const lit = smoothstep(0.1, 0.14, dot(n, key).add(fine.r.sub(0.5).mul(0.3))) as Shader;
+      const outer = mix(mix(color(0x43204a), color(0x55284f), layer), mix(color(0x9c4f4c), color(0xc4604f), layer), lit) as Shader;
+      const under = mix(color(0x1c1640), color(0x352a66), smoothstep(0.45, 0.5, mid.r.mul(0.6).add(fine.b.mul(0.4)))) as Shader;
+      const vein = smoothstep(0.6, 0.78, mid.b).mul(fine.r.mul(0.7).add(0.3)).mul(smoothstep(330, 90, positionWorld.xz.length())) as Shader;
+      const rock = mix(under, outer, max(steep.mul(0.45), smoothstep(74, 92, h))) as Shader;
+      return hazed(rock.add(color(0x37d6e8).mul(vein.mul(0.6)).mul(smoothstep(80, 60, h))), float(40), smoothstep(100, 70, h).mul(0.8));
     })();
     return m;
   }
@@ -118,7 +175,7 @@ class Land {
     if (row === this.row) return;
     this.row = row;
     this.base.value = (row % ROWS) * CELL;
-    const { heights } = this.planet;
+    const { heights } = this;
     const p = this.position.array as Float32Array, n = this.normal.array as Float32Array;
     for (let j = 0, k = 0; j < DEEP; j++) {
       const r = row + j - BEHIND, line = (q: number): number => (((q % ROWS) + ROWS) % ROWS) * COLS;
@@ -129,9 +186,10 @@ class Land {
         p[k + 2] = -(j - BEHIND) * CELL;
         const dx = heights[here + Math.max(0, i - 1)]! - heights[here + Math.min(COLS - 1, i + 1)]!, dz = heights[on + i]! - heights[back + i]!;
         const l = Math.hypot(dx, dz, CELL * 2);
-        n[k] = dx / l;
-        n[k + 1] = (CELL * 2) / l;
-        n[k + 2] = dz / l;
+        const up = this.over ? -1 : 1;
+        n[k] = (dx / l) * up;
+        n[k + 1] = ((CELL * 2) / l) * up;
+        n[k + 2] = (dz / l) * up;
       }
     }
     this.position.needsUpdate = this.normal.needsUpdate = true;
@@ -140,8 +198,8 @@ class Land {
 
 // ---- Everything solid ----
 
-const LOOK = { bone: 0, rock: 1, tower: 2, hull: 3 } as const;
-const MAX_BEAMS = 760;
+const LOOK = { bone: 0, rock: 1, tower: 2, hull: 3, leaf: 4, crystal: 5, fall: 6 } as const;
+const MAX_BEAMS = 900;
 
 /** Tapered beams between two points, all in one draw call. What you see is what you hit. */
 class Beams {
@@ -184,6 +242,8 @@ class Beams {
     m.positionNode = curved(mix(a.xyz, b.xyz, p.y).add(out.mul(mix(a.w, b.w, clamp(p.y, 0, 1)).mul(p.z).mul(rough))));
     const n0 = varying(out) as Shader, skin = varying(own) as Shader;
     const spot = varying(vec2(p.x.div(6.2832), p.y.mul(line.length()))) as Shader;
+    const lid = varying(p.y.sub(1).mul(50).sub(float(1).sub(smoothstep(7, 9, b.w)).mul(9))) as Shader;
+    const tall = varying(mix(a.y, b.y, p.y)) as Shader;
     m.colorNode = Fn(() => {
       const toShip = shipAt.sub(cameraPosition) as Shader;
       const here = positionWorld.sub(cameraPosition) as Shader;
@@ -195,11 +255,15 @@ class Beams {
       const lit = dot(n, key).add(grain.r.sub(0.5).mul(0.35)) as Shader;
       const bands = smoothstep(-0.02, 0.02, lit).mul(0.6).add(smoothstep(0.5, 0.54, lit).mul(0.4)) as Shader;
       const is = (id: number): Shader => step(abs(skin.x.sub(id)), 0.5);
-      const light = color(0xf3e2d8).mul(is(0)).add(color(0xa8584f).mul(is(1))).add(color(0x5f6f98).mul(is(2))).add(color(0x7d6a94).mul(is(3))) as Shader;
-      const dark = color(0x7a5f9c).mul(is(0)).add(color(0x43204a).mul(is(1))).add(color(0x232a52).mul(is(2))).add(color(0x2e2148).mul(is(3))) as Shader;
+      const light = color(0xf3e2d8).mul(is(0)).add(color(0xa8584f).mul(is(1))).add(color(0x5f6f98).mul(is(2))).add(color(0x7d6a94).mul(is(3))).add(mix(color(0xff8fa0), color(0x5fc9a0), step(0.5, skin.y)).mul(is(4))).add(color(0x7ff4ff).mul(1.5).mul(is(5))).add(color(0xe6f4ff).mul(is(6))) as Shader;
+      const dark = color(0x7a5f9c).mul(is(0)).add(color(0x43204a).mul(is(1))).add(color(0x232a52).mul(is(2))).add(color(0x2e2148).mul(is(3))).add(mix(color(0x8a3a72), color(0x1f5f74), step(0.5, skin.y)).mul(is(4))).add(color(0x4a5cff).mul(1.3).mul(is(5))).add(color(0x9fc4ee).mul(is(6))) as Shader;
       let paint = mix(dark, light, bands) as Shader;
       const layer = step(0.5, fract(spot.y.mul(0.12).add(grain.r.mul(1.5)))) as Shader;
       paint = paint.mul(mix(float(1), layer.mul(0.2).add(0.86), is(0).add(is(1))));
+      // Floating rocks and stacks are green on top. Water falls in bright ropes.
+      paint = mix(paint, color(0x6cc0a0), smoothstep(-0.25, 0.1, lid.add(grain.r.sub(0.5).mul(0.6))).mul(is(1)));
+      const rope: Shader = texture(noiseTexture(), vec2(spot.x.mul(2), spot.y.mul(0.02).add(time.mul(0.9))));
+      paint = mix(paint, mix(color(0x7fb4e6), color(0xffffff), smoothstep(0.42, 0.55, rope.r)), is(6));
       // Rows of lights still burn in the towers. The wrecks have one hot seam.
       const cell = vec2(spot.x.mul(16), spot.y.mul(0.42)) as Shader;
       const lamp: Shader = texture(noiseTexture(), cell.floor().mul(0.0173).add(skin.y.mul(0.13)));
@@ -208,9 +272,9 @@ class Beams {
       paint = mix(paint, glass.mul(1.5), pane.mul(is(2)));
       // An ink line where the surface turns away from you.
       const face = abs(dot(n, normalize(here))) as Shader;
-      paint = mix(color(0x140a20), paint, smoothstep(0.16, 0.26, face));
+      paint = mix(color(0x140a20), paint, smoothstep(0.16, 0.26, face).max(is(6)).max(is(5)));
       paint = mix(paint, color(0xff9a48).mul(1.7), smoothstep(0.045, 0.03, abs(spot.x.sub(0.5))).mul(is(3)));
-      return hazed(paint);
+      return hazed(paint, tall);
     })();
     return m;
   }
@@ -313,7 +377,8 @@ function wormParts(): { link: THREE.BufferGeometry; head: THREE.BufferGeometry }
 const TUFT = 14;
 
 export class World {
-  private readonly land: Land;
+  private readonly land: Sheet;
+  private readonly vault: Sheet;
   private readonly beams: Beams;
   private readonly tufts: Parts;
   private readonly links: Parts;
@@ -324,8 +389,9 @@ export class World {
 
   constructor(scene: THREE.Scene, private readonly planet: Planet) {
     skySun.value.set(0.13, 0.2, -1).normalize();
-    this.land = new Land(planet);
-    scene.add(this.land.mesh);
+    this.land = new Sheet(planet.heights, false);
+    this.vault = new Sheet(planet.roofs, true);
+    scene.add(this.land.mesh, this.vault.mesh);
     this.beams = new Beams(scene);
     const m = carved();
     const worm = wormParts();
@@ -364,20 +430,33 @@ export class World {
       const ring = vec2(tilt.x, tilt.y.mul(4.6)).length() as Shader;
       const band = smoothstep(1.32, 1.36, ring).mul(smoothstep(1.98, 1.94, ring)).mul(float(1).sub(smoothstep(0.02, 0, abs(ring.sub(1.68))))) as Shader;
       sky = mix(sky, color(0xf3d2d8), band.mul(float(1).sub(smoothstep(1.01, 0.99, moon).mul(step(0, tilt.y)))).mul(0.8));
+      // Mountain ranges behind mountain ranges, paler the further they are.
+      for (const [i, [size, tall, base]] of ([[1, 0.3, 0.02], [2, 0.2, -0.035], [3, 0.15, -0.085]] as const).entries()) {
+        const a: Shader = texture(noise, vec2(around.div(6.2832).mul(size), i * 0.31 + 0.12)), b2: Shader = texture(noise, vec2(around.div(6.2832).mul(size * 5), i * 0.17 + 0.4));
+        const crest = a.r.mul(0.72).add(b2.r.mul(0.28)).sub(0.42).max(0).mul(tall * 2.4).add(base) as Shader;
+        const inside = smoothstep(crest.add(0.0025), crest, d.y) as Shader;
+        const near = mix(color([0xc9839a, 0x9a5c8c, 0x634580][i]!), color([0xe8a196, 0xc07a90, 0x86588f][i]!), smoothstep(0, 0.012, crest.sub(d.y).sub(b2.b.mul(0.05)).negate().add(0.012)));
+        sky = mix(sky, near, inside.mul(0.88));
+      }
       // Long clouds with hard, painted edges, lit from below.
       const low: Shader = texture(noise, vec2(around.div(6.2832).mul(3), d.y.mul(2.4).add(0.3)));
       const cloud = smoothstep(0.52, 0.55, low.r).mul(smoothstep(-0.05, 0.05, d.y)).mul(smoothstep(0.42, 0.16, d.y)) as Shader;
       const under = smoothstep(0.58, 0.62, low.r) as Shader;
-      return mix(sky, mix(color(0xffb79a), color(0x9a6a9c), under), cloud.mul(0.6));
+      return mix(mix(sky, mix(color(0xffb79a), color(0x9a6a9c), under), cloud.mul(0.6)), color(0x1c1444), cave.mul(0.55));
     })();
     return m;
   }
 
   update(g: Roam, camera: THREE.Vector3, now: number): void {
-    this.dome.position.copy(camera);
-    this.land.update(g);
-    this.beams.update(g);
     const { planet, pose } = this;
+    this.dome.position.copy(camera);
+    const here = along(g.s);
+    this.land.update(g);
+    // The roof costs nothing until a cavern is in sight.
+    this.vault.mesh.visible = here > 2392 - FAR && here < 3360;
+    if (this.vault.mesh.visible) this.vault.update(g);
+    cave.value += ((planet.roof(g.x, g.s) < 90 ? 1 : 0) - cave.value) * 0.06;
+    this.beams.update(g);
 
     this.tufts.begin();
     const j0 = Math.floor(g.s / TUFT), i0 = Math.round(g.x / TUFT);
@@ -388,7 +467,7 @@ export class World {
       const y = planet.height(x, s);
       if (y < 0.6 || Math.abs(planet.height(x + 4, s) - y) > 2.6) continue;
       const dx = x - g.x, dz = g.s - s, size = Math.min(1, (200 + dz) / 40) * (0.7 + ((r * 13) % 1) * 1.2);
-      if (size > 0) this.tufts.add(turned(pose, dx, y - bend(dx, dz), dz, r * 40), ZERO, size, size, size, r > 0.75 ? 0xff9a94 : r > 0.52 ? 0x6fc4b8 : 0xa98fd0);
+      if (size > 0) this.tufts.add(turned(pose, dx + veer(dz), y - bend(dx, dz), dz, r * 40), ZERO, size, size, size, r > 0.75 ? 0xff9a94 : r > 0.52 ? 0x6fc4b8 : 0xa98fd0);
     }
     this.tufts.end();
 
@@ -403,7 +482,7 @@ export class World {
         const t = w.t * 1.35 - 0.12 - i * 0.034;
         const slope = Math.atan2(Math.cos(t * Math.PI) * Math.PI * w.top, Math.abs(w.to - w.from)), right = w.to > w.from ? 1 : -1;
         const x = p.x - g.x;
-        (i ? this.links : this.heads).add(turned(pose, x, p.y - bend(x, z), z, (right * Math.PI) / 2, slope, now * 0.7), ZERO, p.r, p.r, p.r);
+        (i ? this.links : this.heads).add(turned(pose, x + veer(z), p.y - bend(x, z), z, (right * Math.PI) / 2, slope, now * 0.7), ZERO, p.r, p.r, p.r);
       }
     }
     this.links.end();
@@ -411,7 +490,7 @@ export class World {
 
     this.gate.begin();
     const home = LAP - along(g.s);
-    if (home < FAR) this.gate.add(turned(pose, -g.x, RING.y - bend(g.x, home), -home, 0, 0, now * 0.35), ZERO, 1, 1, 1);
+    if (home < FAR) this.gate.add(turned(pose, -g.x + veer(-home), RING.y - bend(g.x, -home), -home, 0, 0, now * 0.35), ZERO, 1, 1, 1);
     this.gate.end();
   }
 }

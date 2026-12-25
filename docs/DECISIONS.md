@@ -202,3 +202,12 @@ ground." It was replaced.
   100 ms, up from 1.6 m. Holding far to one side glides, for long turns.
 - **A roll only happens on letting go,** as in the first game, so a fast slide can't
   roll by accident. Steering has three strengths on the start and pause screens.
+- **A proper world, not a floor under a sky** (owner: "a bit.. flat with the two
+  layers"). The path now climbs, dives and winds. Only the drawing bends; the rules
+  still measure from the path. Land is stepped into mesas, gorges and terraces, with
+  giant trees, sea stacks, floating islands and waterfalls, and far mountain ranges.
+- **The Hollow:** a new cavern between the canyon and the Boneyard, with a real roof,
+  three ways through and glowing crystals. The roof presses you down, it never kills.
+- **Steering:** normal is now 0.135 m a pixel, between the old calm and normal. Fast
+  swipes throw the ship further. A held turn reaches about 60 m/s, up from 38,
+  because the canyon's bends needed more than the ship could give.

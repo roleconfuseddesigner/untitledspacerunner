@@ -47,7 +47,12 @@ await shoot('0-start');
 await page.touchscreen.tap(215, 700);
 const shots = [
   ['1-coast', 3, `g.s = 200;`],
+  ['10-stacks', 4, `g.s = 160; g.y = 30; g.safe = 99;`],
+  ['11-grove', 6, `g.s = 190; g.x = 70; g.y = 44; g.safe = 99;`],
   ['2-canyon', 5, `g.s = 1150; g.x = 0; g.y = 20; g.safe = 99; ${follow("(s) => [Math.sin(s * 0.00052360 * 11 + 2.1) * 62 + Math.sin(s * 0.00052360 * 27 + 4) * 22, 20]")}`],
+  ['20-mouth', 1, `g.s = 2230; g.x = 170; g.y = 24; g.safe = 99;`],
+  ['21-hollow', 4, `g.s = 2400; g.x = 0; g.y = 20; g.safe = 99; ${follow('(s) => [Math.sin(s * 0.011 + 1) * 30 + 6, 20]')}`],
+  ['22-hollow', 7, `g.s = 2400; g.x = 60; g.y = 20; g.safe = 99; ${follow('(s) => [Math.sin(s * 0.011 + 1) * 30 + 6, 20]')}`],
   ['3-bones', 5, `${none} g.build.ember = 2; g.build.keg = 1; g.s = 3500; g.x = 10; g.y = 18; g.safe = 99; ${follow("(s) => [10 + Math.sin(s * 0.00052360 * 9 + 1.7) * 55 + Math.sin(s * 0.00052360 * 31 + 1) * 14, 17]")}`],
   ['4-city', 6, `${none} Object.assign(g.build, { arc: 2, frost: 2, moons: 2 }); g.s = 5700; g.y = 30; g.safe = 99; ${follow("(s) => [Math.sin(s * 0.004) * 70, 30]")}`],
   ['5-drive', 4, `g.s = 6000; g.y = 30; g.heat = 99; ${follow("(s) => [Math.sin(s * 0.004) * 70 + 20, 26]")} const p = window.__pilot; window.__pilot = (g, t) => { p(g); if (t > 1 && g.drive <= 0) { g.heat = 99; g.warm(5); } };`],

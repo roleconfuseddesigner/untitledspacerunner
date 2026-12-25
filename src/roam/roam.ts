@@ -1,6 +1,6 @@
 import { approach, clamp, lerp } from '../sim/maths';
 import { Rng } from '../sim/rng';
-import { along, CEILING, EXPOSED, LAP, placeAt, RING, SIDE, type Beam, type Place, type Planet, type Prize } from './planet';
+import { along, CEILING, EXPOSED, gapTo, LAP, placeAt, RING, SIDE, type Beam, type Place, type Planet, type Prize } from './planet';
 import { known, noParts, offer, type Build, type PartId } from './parts';
 
 // Always forward, flat out. `s` is metres flown and only ever grows. Things that
@@ -325,25 +325,20 @@ export class Roam {
       const tall = end.y - a.y, turn = Math.min(1, fall) ** 2 * 1.36 * b.falls;
       end = { x: a.x + Math.sin(turn) * tall, y: a.y + Math.cos(turn) * tall, s: end.s };
     }
-    const vx = end.x - a.x, vy = end.y - a.y, vs = end.s - a.s;
-    // Laps join up, so measure the short way round.
-    const ds = along(s - a.s + LAP / 2) - LAP / 2;
-    const t = clamp(((x - a.x) * vx + (y - a.y) * vy + ds * vs) / (vx * vx + vy * vy + vs * vs), 0, 1);
-    const px = a.x + vx * t, py = a.y + vy * t;
-    return { gap: len(x - px, y - py, ds - vs * t) - lerp(b.ra, b.rb, t), x: px, y: py };
+    return gapTo(a, end, b.ra, b.rb, x, y, s);
   }
 
   /** Room between a point and the nearest standing rock. Used by the test pilot. */
   clearance(x: number, y: number, s: number): number {
     let best = Infinity;
-    this.planet.near(s, (b, i) => { if (!this.smashed.has(i)) best = Math.min(best, this.gap(b, i, x, y, s).gap); });
+    this.planet.near(s, (b, i) => { if (!this.smashed.has(i) && b.look !== 'fall') best = Math.min(best, this.gap(b, i, x, y, s).gap); });
     return best;
   }
 
   private feelRock(dt: number): void {
     let best = Infinity, at = { x: 0, y: 0 };
     this.planet.near(this.s, (b, i) => {
-      if (this.smashed.has(i)) return;
+      if (this.smashed.has(i) || b.look === 'fall') return;
       const g = this.gap(b, i, this.x, this.y, this.s);
       if (g.gap < SHIP) {
         if (this.drive > 0) {
@@ -382,6 +377,16 @@ export class Roam {
       this.glide.y = Math.max(this.glide.y, climb > 6 ? 26 : 0);
       this.asked.y = Math.max(0, this.asked.y);
     }
+    // A roof eases you down before you reach it, and scrapes if you insist.
+    const top = Math.min(planet.roof(x, s), planet.roof(x, s + 45) + 9) - 2.4;
+    if (this.y > top) {
+      if (this.y > planet.roof(x, s) - 3) this.fx('skim', { x, y: this.y + 2, d: 2 }, 0.8);
+      this.y = Math.max(low, lerp(this.y, top, 0.35));
+      this.glide.y = Math.min(0, this.glide.y);
+      this.asked.y = Math.min(0, this.asked.y);
+    }
+    const above = planet.roof(x, s) - this.y;
+    if (above < SKIM && above - 1 < best) [best, at] = [Math.max(SHIP, above - 1), { x, y: this.y + above }];
     // Canyon walls count as rock to skim. Flat ground doesn't: that would be free.
     for (const side of [1, -1]) {
       for (let r = 2; r <= SKIM; r += 1.8) {
@@ -659,7 +664,7 @@ export class Roam {
       if (e.kind !== 'net' && e.kind !== 'turret') {
         if (e.chill > 0) e.vd *= 0.8;
         this.shift(e, dt);
-        if (e.kind !== 'warden' && e.mode !== 'charge') e.y = Math.max(e.y, this.planet.height(e.x, this.s + e.d) + k.r + 1.5);
+        if (e.kind !== 'warden' && e.mode !== 'charge') e.y = Math.max(Math.min(e.y, this.planet.roof(e.x, this.s + e.d) - k.r - 2), this.planet.height(e.x, this.s + e.d) + k.r + 1.5);
       }
       const near = len(e.x - this.x, e.y - this.y, e.d) - k.r;
       if (near < SHIP + 0.5) {
@@ -991,7 +996,7 @@ export class Roam {
       }
     }
     // Rock is cover: shots break on it.
-    this.bullets = this.bullets.filter((b) => b.life > 0 && b.d > -10 && b.y > this.planet.height(b.x, this.s + b.d) - 0.5);
+    this.bullets = this.bullets.filter((b) => b.life > 0 && b.d > -10 && b.y > this.planet.height(b.x, this.s + b.d) - 0.5 && b.y < this.planet.roof(b.x, this.s + b.d) + 0.5);
   }
 
   // ---- The world fights too ----

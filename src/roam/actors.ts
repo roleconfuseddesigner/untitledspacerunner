@@ -5,7 +5,7 @@ import { Carver, gemGeometry, newPose, Parts } from '../render/parts';
 import type { Vec3 } from '../sim/track';
 import { type EnemyKind, type Roam } from './roam';
 import { along } from './planet';
-import { bend, KEY, turned } from './world';
+import { bend, KEY, turned, veer } from './world';
 
 const ZERO: Vec3 = [0, 0, 0];
 
@@ -119,14 +119,14 @@ export class Actors {
       // They grow a little as they arrive, so none pop into view.
       const size = SIZE[e.kind] * (e.elite ? 1.8 : 1) * Math.min(1, 0.3 + e.age * 1.4) * (1 + e.flash * (e.kind === 'warden' ? 0.2 : 1.6)) * (e.latched >= 0 ? 0.42 : 1);
       const colour = e.friend > 0 ? 0x9dff70 : e.frozen > 0 ? 0xbff4ff : e.burn > 0 ? 0xffb070 : e.elite ? 0xffe08a : 0xffffff;
-      this.enemies[e.kind].add(turned(pose, x, e.y - bend(x, z), z, yaw, pitch, roll), ZERO, size, size, size, colour, e.flash > 0 ? (e.kind === 'warden' ? 0.1 : 1) : e.frozen > 0 ? 0.45 : 0);
+      this.enemies[e.kind].add(turned(pose, x + veer(z), e.y - bend(x, z), z, yaw, pitch, roll), ZERO, size, size, size, colour, e.flash > 0 ? (e.kind === 'warden' ? 0.1 : 1) : e.frozen > 0 ? 0.45 : 0);
     }
     for (const p of Object.values(this.enemies)) p.end();
 
     this.gems.begin();
     const gem = (wx: number, y: number, d: number, colour: number, size: number, seed: number): void => {
       const x = wx - g.x;
-      this.gems.add(turned(pose, x, y - bend(x, d) + Math.sin(time * 4 + seed) * 0.3, -d, time * 2.8 + seed), ZERO, size, size * 1.3, size, colour);
+      this.gems.add(turned(pose, x + veer(-d), y - bend(x, -d) + Math.sin(time * 4 + seed) * 0.3, -d, time * 2.8 + seed), ZERO, size, size * 1.3, size, colour);
     };
     g.drops.forEach((s, i) => gem(s.x, s.y, s.d, s.kind === 'ore' ? 0xffc04a : s.kind === 'repair' ? 0xff7fa8 : 0x59ffb8, s.kind === 'shard' ? 1 : 1.7, i * 0.7));
     const { prizes } = g.planet, here = along(g.s);

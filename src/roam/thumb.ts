@@ -1,7 +1,7 @@
 /** Hold the thumb this far to one side, in pixels, and the ship starts to glide that way. */
-const REST = 48;
+const REST = 30;
 /** Full glide. Beyond it the centre follows, so coming back always answers at once. */
-const REACH = 104;
+const REACH = 88;
 const FLICK = 30;
 
 interface Sample { x: number; y: number; t: number }
@@ -24,7 +24,7 @@ export class Thumb {
   constructor(
     private readonly onFlick: (x: number, y: number) => void,
     private readonly onTap: (startedAt: number) => void,
-    private readonly onDrag: (dx: number, dy: number) => void = () => undefined,
+    private readonly onDrag: (dx: number, dy: number, speed: number) => void = () => undefined,
   ) {}
 
   down(id: number, x: number, y: number, t: number): void {
@@ -40,11 +40,12 @@ export class Thumb {
   move(id: number, x: number, y: number, t: number): void {
     if (id !== this.id) return;
     const last = this.samples.at(-1)!;
-    if (x !== last.x || y !== last.y) this.onDrag(x - last.x, y - last.y);
     this.track(x, y, t);
+    const from = this.samples.find((s) => t - s.t <= 50)!;
+    if (x !== last.x || y !== last.y) this.onDrag(x - last.x, y - last.y, (Math.hypot(x - from.x, y - from.y) * 1000) / Math.max(16, t - from.t));
     const dx = x - this.origin, far = Math.abs(dx);
     if (far > REACH) this.origin = x - Math.sign(dx) * REACH;
-    this.stick = { x: Math.sign(dx) * Math.min(1, Math.max(0, far - REST) / (REACH - REST)), y: 0 };
+    this.stick = { x: Math.sign(dx) * Math.min(1, Math.max(0, far - REST) / (REACH - REST)) ** 1.25, y: 0 };
   }
 
   up(id: number, x: number, y: number, t: number): void {

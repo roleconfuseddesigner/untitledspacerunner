@@ -4,7 +4,7 @@ import { Vector3 } from 'three/webgpu';
 import { along, LAP, PLACES, RING } from './planet';
 import { IDS, LEARN, MAX_COPIES, PARTS, type Build, type PartId } from './parts';
 import { DRIVE_SECONDS, HULL, type Roam } from './roam';
-import { bend } from './world';
+import { bend, veer } from './world';
 
 /** One small line drawing each, on a 24 by 24 grid. */
 const DRAWINGS: Record<PartId, string> = {
@@ -153,7 +153,7 @@ export class RoamHud {
       el.style.opacity = p ? '1' : '0';
       if (!p) return;
       const x = p.x - g.x, far = Math.min(p.d, 640);
-      spot.set((x * far) / p.d, p.y + (p.kind === 'home' ? RING.r + 8 : 7) - bend(x, far), -far).project(camera);
+      spot.set((x * far) / p.d + veer(-far), p.y + (p.kind === 'home' ? RING.r + 8 : 7) - bend(x, -far), -far).project(camera);
       const px = (spot.x * 0.5 + 0.5) * w, py = (0.5 - spot.y * 0.5) * h;
       const at = { x: Math.min(w - 40, Math.max(40, px)), y: Math.min(h * 0.75, Math.max(170, py)) };
       el.dataset.kind = p.kind;
