@@ -176,17 +176,18 @@ const STRENGTH = {
   mend: [24, 17, 12],
   pulseRest: [3, 2.6, 2.2],
   pulseReach: [58, 66, 75],
-  pulseDamage: [8, 12, 17],
+  pulseDamage: [11, 17, 25],
   ramRest: [7, 5, 3.5],
-  magnet: [7, 13, 24],
+  magnet: [9, 15, 26],
   wealth: [0.6, 1.1, 1.8],
   study: [0.25, 0.5, 0.8],
-  /** Extra damage at 100 gold. */
+  /** Extra damage at 60 gold, and up to half as much again at 90. */
   hoard: [0.7, 1.15, 1.6],
   /** Path bonuses, by how many are won. */
   fireBonus: [0, 0.15, 0.35, 0.65],
   agilityBonus: [0, 0.12, 0.28, 0.5],
-  salvageBonus: [0, 0.2, 0.45, 0.8],
+  tankBonus: [0, 0.25, 0.5, 0.8],
+  salvageBonus: [0, 0.3, 0.55, 0.9],
 } as const;
 
 const SIZE: Record<EnemyKind, { x: number; y: number; z: number }> = {
@@ -197,7 +198,7 @@ const SIZE: Record<EnemyKind, { x: number; y: number; z: number }> = {
   core: { x: 2.2, y: 2.6, z: 2.5 },
   cargo: { x: 1.7, y: 1.7, z: 1.7 },
 };
-const HP: Record<EnemyKind, number> = { swarm: 2, shooter: 7, armoured: 20, pod: 225, core: 660, cargo: 24 };
+const HP: Record<EnemyKind, number> = { swarm: 2, shooter: 7, armoured: 20, pod: 260, core: 800, cargo: 24 };
 /** Gold goes straight to you. Shards are what you fly for. */
 const GOLD: Record<EnemyKind, number> = { swarm: 1, shooter: 2, armoured: 5, pod: 8, core: 20, cargo: 5 };
 const SHARDS: Record<EnemyKind, number> = { swarm: 2, shooter: 5, armoured: 9, pod: 6, core: 0, cargo: 4 };
@@ -273,7 +274,7 @@ export class Combat {
 
   /** Shards needed for the next level. */
   get shardsNeeded(): number {
-    return 12 + this.earned * 3;
+    return 12 + this.earned * 4;
   }
 
   /** Your level this run, starting at 1. */
@@ -827,8 +828,9 @@ export class Combat {
   private might(game: Game): number {
     const { focus, hoard } = this.levels;
     return (1 + STRENGTH.fireBonus[this.tier('fire')]!) *
+      (1 + STRENGTH.tankBonus[this.tier('tank')]!) *
       (focus > 0 ? 1 + STRENGTH.focus[focus - 1]! * this.focus : 1) *
-      (hoard > 0 ? 1 + STRENGTH.hoard[hoard - 1]! * Math.min(1.5, this.gold / 100) : 1) *
+      (hoard > 0 ? 1 + STRENGTH.hoard[hoard - 1]! * Math.min(1.5, this.gold / 60) : 1) *
       (this.ambush > 0 ? 2 : 1) *
       (this.fused('fortress') && game.shields >= game.maxShields ? 1.6 : 1) *
       (this.has('overdrive') ? 1.3 : 1);

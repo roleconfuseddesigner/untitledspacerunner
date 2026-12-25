@@ -138,8 +138,11 @@ export class Enemies {
     const roll = -Math.cos(e.age * 2 + e.phase) * 0.55;
     const dive = Math.sin(e.age * 1.7 + e.phase) * 0.22;
     joint(this.body, stage.at(this.body, e.d, e.x, e.y), 0, 0, 0, roll, dive);
-    this.darts.add(this.body, stage.origin, 1, 1, 1, 0xffffff, e.flash > 0 ? 1 : 0);
-    this.eye(0, 0, 1.62, 0.78, CORAL);
+    // Shrinks away once past you, so it never blocks the camera.
+    const k = clamp(1 + (e.d + 1) / 5, 0, 1);
+    if (k === 0) return;
+    this.darts.add(this.body, stage.origin, k, k, k, 0xffffff, e.flash > 0 ? 1 : 0);
+    this.eye(0, 0, 1.62 * k, 0.78 * k, CORAL);
   }
 
   private drawSentinel(e: Enemy, m: Memory, dt: number): void {

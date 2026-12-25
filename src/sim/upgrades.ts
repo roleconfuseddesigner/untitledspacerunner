@@ -21,7 +21,7 @@ export const TIERS = [3, 6, 9] as const;
 export const PATHS: Record<PathId, { name: string; colour: number; bonus: string }> = {
   fire: { name: 'Firepower', colour: 0xff6a5c, bonus: 'Hit harder' },
   agility: { name: 'Agility', colour: 0x7fe3ff, bonus: 'Fire faster' },
-  tank: { name: 'Tank', colour: 0xb9a2ff, bonus: 'One more shield' },
+  tank: { name: 'Tank', colour: 0xb9a2ff, bonus: 'Extra shield, more damage' },
   salvage: { name: 'Salvage', colour: 0x6dffc4, bonus: 'More gold and shards' },
 };
 

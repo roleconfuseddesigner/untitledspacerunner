@@ -63,6 +63,8 @@ export class Doors {
         stage.line(pose, k * (HALF_X - CORNER), n * HALF_Y, k * 0.4, n * HALF_Y, thick, colour);
       }
     }
+    // Dark glass, so the number stands out against a bright sky.
+    stage.quads.add(joint(part, pose, 0, 0, -0.3), origin, HALF_X, HALF_Y, 1, PLUM, 0.55, QUAD.solid);
     stage.quads.add(pose, origin, HALF_X, HALF_Y, 1, colour, 0.75 + 0.25 * kick, QUAD.pane);
     // The light rises inside it as your shots land.
     if (this.level > 0.01) {
@@ -75,8 +77,6 @@ export class Doors {
     const beat = 1 + 0.04 * Math.sin(time * 6) + 0.5 * kick;
     const size = 1.5 * (1 + clamp(d - 25, 0, 200) / 58) * beat;
     joint(part, pose, 0, 1.1, 0.5);
-    stage.quads.add(part, origin, 2.5 * size, 2.3 * size, 1, PLUM, 1, QUAD.glow);
-    stage.quads.add(part, origin, 1.9 * size, 1.7 * size, 1, PLUM, 0.6, QUAD.glow);
     const pen = 0.52 * size;
     const stroke = (points: readonly (readonly [number, number])[], x: number, y: number): void => {
       for (let i = 1; i < points.length; i++) {
