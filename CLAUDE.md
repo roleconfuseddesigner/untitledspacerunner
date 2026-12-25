@@ -4,19 +4,18 @@
 "Untitled Flight" everywhere a player can see.
 
 **Read `docs/GAME_BRIEF.md` first.** Then `docs/DECISIONS.md`.
-Mood images are in `reference/` (for the finished biome, not before).
+Mood images are in `reference/`. Match them.
 
 ## Current stage
-Fun test: combat, upgrades and one boss, still in grey boxes.
-Status: built. Waiting for the owner's feedback. Do not start the next stage
-without it. The question it asks: "do you want one more run straight after
-dying?"
+The look, and level-ups. The owner loved the fun test, then asked for real art,
+level-up cards, builds, gold and things worth shooting.
+Status: built. Waiting for the owner's feedback.
 
-Done: 1 flight feel.
-Next, in order: 2 iPhone stress test with real fights and look samples,
-3 choose engine (Three.js or Godot), 4 one finished biome, 5 permanent
-upgrades and town, 6 Capacitor app on TestFlight via a cloud Mac.
-Finish a stage, then stop and wait for feedback.
+Suggested next, not yet agreed: "the wing", small ships that fly beside you,
+merge in threes and share bonuses, as in auto battlers. Then rule-breakers after
+each boss, computer rivals, and the village (cargo can hold blueprints for it).
+Later: iPhone stress test, engine choice (Three.js or Godot), more biomes,
+Capacitor app on TestFlight via a cloud Mac.
 
 ## Stack
 Three.js, TypeScript, Vite. WebGPU with a WebGL2 fallback, plus a URL option
@@ -33,12 +32,17 @@ to force WebGL2. Hosted on GitHub Pages.
   `NODE_PATH=$(npm root -g)`.
 - `npm run icons`: redraw the Home Screen icons
 
+- `node scripts/look.mjs [port] [moment ...]`: quick pictures of key moments, for
+  judging the art
+
 URL options: `?webgl2`, `?seed=7`, `?debug` (test hooks).
 
 ## Where things are
 - `src/sim/`: the rules. No graphics or browser code. Runs at 120 steps a second.
-  Combat is `combat.ts`, upgrades and fusions are `upgrades.ts`.
-- `src/render/`: draws the rules' state and never changes it.
+  Combat is `combat.ts`. Paths, upgrades and fusions are `upgrades.ts`.
+- `src/render/`: draws the rules' state and never changes it. `look.ts` holds the
+  palette, light and haze that everything shares. Sky, land, ship, walls and
+  battle each have their own file.
 - `src/ui/`, `src/platform/`: screens, tuning panel, saving, offline.
 - `tests/bot.ts`: the automated player for obstacles, with human reactions.
 - `tests/fighter.ts`: the automated player for the full game. Use it to compare
@@ -61,12 +65,16 @@ pictures from the browser check instead.
 - The repo is public. Never commit API keys, passwords, tokens or personal
   details, in code, docs, tests, screenshots or commit authors. The owner wants
   to stay anonymous: use only their GitHub username and no-reply address.
-- Push to `main` only for Stage 1 and fun-test builds, and only after the
-  tests and the production build pass. `main` publishes to GitHub Pages.
+- The owner agreed that new-look builds go to `main` once they pass every check:
+  tests, production build and browser check. `main` publishes to GitHub Pages.
 - Never claim a frame rate for the iPhone. The owner measures it.
 - The owner's MacBook Pro is a 2016/2017 Intel model. Don't rely on it for
   iOS builds.
-- The fun test excludes town, permanent upgrades, detailed art, sound and paid
-  services.
+- Not yet: town, permanent upgrades and paid services.
+- Colours mean things: yellow hurts, green is worth collecting, pale blue is
+  yours, crimson is your ship. Pale blocks are solid, peach blocks break.
+- Nothing on the track should need reading. Reading happens on level-up cards,
+  where the game waits.
+- Phone budget: under 65 draw calls and 150,000 triangles (`tests/cost.test.ts`).
 - Commit and push after each working step. Log choices in
   `docs/DECISIONS.md`.

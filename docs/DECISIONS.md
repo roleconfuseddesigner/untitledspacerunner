@@ -98,3 +98,39 @@ Newest last. Each entry says what was chosen and why.
 - **Best distances and speed settings were reset,** as the old ones no longer
   compare. Camera and control settings are kept.
 - **Flick and Drag moved to the tuning panel.** Combo is the way to play.
+
+## Level-ups and builds, after the owner played the fun test
+- **Owner's feedback:** "Reeeeally fun", and still 60 fps on their iPhone.
+  Choosing between three gates mid-flight was stressful, and nobody explained
+  the green shards.
+- **Level-ups now stop the game.** Shards fill the bar, then you pick one of
+  three cards in your own time. The game eases back in with a safe second.
+- **On the track there is nothing to read.** One power-up at a time, known by its
+  shape and colour.
+- **Four paths:** Firepower, Agility, Tank and Salvage (the money build). Each one
+  adds damage in its own way, so none gets stuck at the boss. Automated players
+  check this for every path.
+- **16 upgrades and 14 fusions.** Six fusions join two different paths, so mixed
+  builds pay off.
+- **Path bonuses at 3, 6 and 9 levels.** Borrowed from auto battlers: you are
+  always one card away from something.
+- **Gold:** kills pay it. Spend it on new cards at a rising price, or save it,
+  as Hoard turns saved gold into damage.
+- **Multiplier gates (owner's idea):** shoot the gate to raise its number from x2
+  to x5, then fly through for that many missiles or bolts.
+- **Cargo (owner's idea):** a capsule that leaves after 9 seconds. Only shots you
+  aim yourself can break it, so it competes with enemies. It gives an upgrade
+  for the whole run. Later it can hold blueprints for the village.
+- **The fork no longer asks a question.** It is simply left or right.
+
+## The look
+- **Drawn entirely in code.** No image files, so it stays small and works offline.
+- **One shared light.** Everything solid uses the same painted shading, and
+  everything distant melts into the same sky colour.
+- **The land changes character** every 600 to 1,000 metres: canyon, islands, ruined
+  city, viaducts. A test proves nothing solid reaches the flight path.
+- **The sky follows about half of each turn,** so the moon and sun stay in view.
+- **Sharpness drops slightly if the phone struggles,** and goes back up if that
+  didn't help.
+- **Sound is made in code too.** Music is off by default and sound is set to mix
+  with other audio, because the owner listens to audiobooks while playing.
