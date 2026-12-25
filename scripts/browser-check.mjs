@@ -163,9 +163,31 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   };
   await until(page, () => window.__game.combat.enemies.some((e) => e.d < 60));
   await shoot('2-swarm');
-  await until(page, () => window.__game.combat.gate && window.__game.combat.gate.s - window.__game.s < 110);
+  await until(page, () => window.__game.combat.door && window.__game.combat.door.s - window.__game.s < 110);
   await shoot('3-gate');
-  await until(page, () => window.__game.combat.upgradesTaken >= 1);
+
+  // Level up: a stray tap or flick must not choose, a tap on a card must.
+  await page.evaluate(() => (window.__game.combat.owed = 1));
+  await until(page, () => window.__game.phase === 'choosing');
+  await page.touchscreen.tap(215, 700);
+  assert.equal(await phase(page), 'choosing', 'a tap straight away is ignored');
+  await page.waitForTimeout(500);
+  await shoot('3-level-up');
+  await swipe(cdp, 215, 600, 90, 0);
+  await page.waitForTimeout(80);
+  assert.equal(await phase(page), 'choosing', 'a flick is not a choice');
+  await page.evaluate(() => (window.__game.combat.gold = 50));
+  const cards = await page.evaluate(() => window.__game.combat.choice.offers.join());
+  await page.locator('#reroll').tap();
+  await until(page, (old) => window.__game.combat.choice.offers.join() !== old, cards);
+  await page.waitForTimeout(500);
+  await page.locator('.card').nth(1).tap();
+  await until(page, () => window.__game.phase === 'running' && window.__game.combat.upgradesTaken > 0);
+  // The rest of the tour flies on without stopping for cards.
+  await page.evaluate(() => {
+    const g = window.__game;
+    setInterval(() => { if (g.phase === 'running') g.combat.owed = 0; else if (g.phase === 'choosing') g.choose(0); }, 20);
+  });
   await skipTo(page, await page.evaluate(() => window.__game.course.rows[0].s - 20));
   await page.waitForTimeout(300);
   await shoot('4-walls');
@@ -202,7 +224,7 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   await until(page, () => window.__game.combat.bossesBeaten === 1);
   await page.waitForTimeout(500);
   await shoot('10-boss-down');
-  await until(page, () => window.__game.combat.boss === null && window.__game.combat.gate !== null);
+  await until(page, () => window.__game.combat.boss === null && window.__game.course.bossAt === null);
 
   // Pause button, resume, then leaving the app.
   await page.touchscreen.tap(pause.x + 22, pause.y + 22);
@@ -218,6 +240,7 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   await page.evaluate(() => {
     clearInterval(window.__auto);
     window.__game.shields = 1;
+    window.__game.combat.powers = [];
   });
   await until(page, () => window.__game.phase === 'crashed');
   await page.waitForTimeout(300);

@@ -5,7 +5,7 @@ import { Rng } from '../sim/rng';
 import { placeOnFrame, type Frame, type Route, type Vec3 } from '../sim/track';
 import { Battle } from './battle';
 import { BoxBatch, boxOnFrame } from './boxes';
-import { hazeNode } from './look';
+import { hazeNode, paint, PALETTE } from './look';
 import { Quality } from './quality';
 import { ENGINE, Ship } from './ship';
 import { Sky } from './sky';
@@ -77,7 +77,7 @@ export class View {
       this.aim.add(bar);
     }
     const rng = new Rng(9);
-    const dark = new THREE.MeshLambertMaterial({ color: 0x24252f, fog: false });
+    const dark = paint({ color: PALETTE.hullLight, haze: false });
     for (let i = 0; i < 14; i++) {
       const mesh = new THREE.Mesh(new THREE.TetrahedronGeometry(rng.range(0.2, 0.6)), dark);
       mesh.visible = false;
