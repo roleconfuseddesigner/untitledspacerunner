@@ -72,8 +72,8 @@ export class Trail {
       const half = along.mul(0.8).add(0.18);
       const across = x.div(half);
 
-      const body = smoothstep(1.05, 0.95, across);
-      const glow = exp(max(x.sub(half), 0).mul(-6)).mul(smoothstep(1, 0.5, x.div(along.mul(1.5).add(0.62)))).mul(0.4);
+      const body = smoothstep(0.95, 1.05, across).oneMinus();
+      const glow = exp(max(x.sub(half), 0).mul(-6)).mul(smoothstep(0.5, 1, x.div(along.mul(1.5).add(0.62))).oneMinus()).mul(0.4);
       // White at the engine, cooling to coral and then crimson.
       const cooling = exp(along.mul(-11));
       const heat = exp(across.mul(across).mul(-8)).mul(cooling.mul(0.5).add(0.5));
@@ -83,7 +83,7 @@ export class Trail {
       const hot = mix(warm, mix(color(0xff9f9a), vec3(1, 0.96, 0.93), cooling), smoothstep(0.36, 0.75, heat.mul(pulse)));
 
       // Fine bright lines run beside the core and just outside the body.
-      const thin = (at: number, thick: number) => smoothstep(thick, thick * 0.4, abs(place.x.div(half).sub(at)));
+      const thin = (at: number, thick: number) => smoothstep(thick * 0.4, thick, abs(place.x.div(half).sub(at))).oneMinus();
       const lines = max(max(thin(0.82, 0.05), thin(-0.74, 0.035)).mul(0.8), max(thin(-1.32, 0.05), thin(1.6, 0.04)).mul(0.6));
       const paint = mix(hot, color(0xffa39f), lines.mul(0.65));
 

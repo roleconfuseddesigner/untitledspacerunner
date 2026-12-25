@@ -161,7 +161,7 @@ const line = (distance: Shader, width: number, pixel: Shader): Shader =>
 const bevel = (edge: Shader, at: Shader): Shader => {
   const nearest = min(edge.x, edge.y);
   const tone = select(edge.y.lessThan(edge.x), sign(at.y), sign(at.x).mul(-0.45));
-  return tone.mul(smoothstep(0.15, 0.12, nearest));
+  return tone.mul(smoothstep(0.12, 0.15, nearest).oneMinus());
 };
 
 function finish(m: THREE.MeshBasicNodeMaterial, shade: () => Shader): THREE.Material {
@@ -201,7 +201,7 @@ function stone(): THREE.Material {
     const grooves = (shift: number): Shader =>
       max(line(sunk.sub(0.55 + shift), 0.035, pixel), line(joint.sub(0.3 + shift), 0.035, pixel).mul(inside));
     // A lit lip beside each dark groove makes it look carved, up close.
-    c = c.add(grooves(0.08).mul(0.12).mul(smoothstep(0.08, 0.02, pixel)));
+    c = c.add(grooves(0.08).mul(0.12).mul(smoothstep(0.02, 0.08, pixel).oneMinus()));
     c = mix(c, color(0x5f4c78), grooves(0).mul(0.7));
     return c.add(bevel(edge, at).mul(vec3(0.16, 0.15, 0.13)));
   });
