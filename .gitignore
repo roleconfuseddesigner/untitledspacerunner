@@ -1,0 +1,14 @@
+node_modules/
+dist/
+artifacts/
+*.log
+.DS_Store
+
+# This repo is public. Never commit secrets.
+.env
+.env.*
+*.pem
+*.key
+*.p8
+*.p12
+*.mobileprovision
