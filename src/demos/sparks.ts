@@ -16,11 +16,13 @@ export class Sparks {
   private readonly fire: Fire;
   private bits: Bit[] = [];
   private bolts: { a: Vec3; b: Vec3; left: number; size: number }[] = [];
+  private rays: { a: Vec3; b: Vec3; left: number; size: number; colour: Light }[] = [];
   private seed = 5;
   constructor(scene: THREE.Scene, private readonly route: Route) { this.fire = new Fire(scene); }
   reset(): void {
     this.bits = [];
     this.bolts = [];
+    this.rays = [];
     this.shake = this.flash = 0;
   }
   private any(): number { return (this.seed = (this.seed * 16807 + 11) % 2147483647) / 2147483647; }
@@ -63,10 +65,10 @@ export class Sparks {
         this.bit(CARD.ring, x, y, s, 0.3, 2, 14, CREAM, g.speed);
         this.shake = 1;
       } else if (e.kind === 'hurt') {
-        this.bit(CARD.ring, x, y, s, 0.4, 1, 12, RED, g.speed);
-        this.spray(x, y, s, 22, 26, RED, g.speed);
+        this.bit(CARD.ring, x, y, s, 0.3, 1, 7, RED, g.speed);
+        this.spray(x, y, s, 12, 26, RED, g.speed);
         this.shake = Math.max(this.shake, e.size);
-        this.flash = Math.max(this.flash, e.size * 0.5);
+        this.flash = Math.max(this.flash, e.size * 0.3);
       } else if (e.kind === 'hit') {
         this.bit(CARD.star, x + this.any() * 2 - 1, y + this.any() * 2 - 1, s - 1.5, 0.1, 1.6, 0.4, CREAM, g.speed);
         this.spray(x, y, s, 2, 16, CREAM, g.speed, 0.25);
@@ -94,6 +96,23 @@ export class Sparks {
       } else if (e.kind === 'wake') {
         this.bit(CARD.glow, x, y, s, 0.6, 9, 3, c ?? WHITE);
         this.spray(x, y, s, 12, 14, c ?? WHITE, 0, 0.8);
+      } else if (e.kind === 'count') {
+        this.bit(CARD.ring, x, y, s, 0.3, 3, 6 + e.size * 1.6, c ?? WHITE);
+        this.spray(x, y, s, 5 + e.size * 3, 14 + e.size * 4, c ?? WHITE, 0, 0.45);
+      } else if (e.kind === 'grab') {
+        this.bit(CARD.ring, x, y, s, 0.35, 2, 6 + e.size * 2, c ?? WHITE, g.speed);
+        this.bit(CARD.glow, x, y, s, 0.18, 2 + e.size * 0.8, 1, c ?? WHITE, g.speed);
+        this.spray(x, y, s, 8 + e.size * 9, 16 + e.size * 7, c ?? WHITE, g.speed, 0.6);
+        this.flash = Math.max(this.flash, e.size * 0.07);
+        this.shake = Math.max(this.shake, e.size * 0.13);
+      } else if (e.kind === 'beam' && e.to) {
+        this.rays.push({ a: [x, y, e.d], b: [e.to.x, e.to.y, e.to.d], left: 0.22, size: 0.4 + e.size * 0.12, colour: c ?? WHITE });
+      } else if (e.kind === 'burst') {
+        this.bit(CARD.ring, x, y, s, 0.35, 2, e.size * 2, c ?? WHITE, fly);
+        this.bit(CARD.glow, x, y, s, 0.18, e.size, 2, c ?? WHITE, fly);
+      } else if (e.kind === 'stage') {
+        for (let i = 0; i < 4; i++) this.bit(CARD.ring, x, y, s + 6, 0.6 + i * 0.12, 3, 40 + i * 14, i % 2 ? RED : GOLD, g.speed + 40 + i * 50);
+        this.flash = 1;
       } else if (e.kind === 'trick') this.bit(CARD.star, x, y, s + 2, 0.3, 3.4, 0.6, GOLD, g.speed);
       else if (e.kind === 'loop' || e.kind === 'roll' || e.kind === 'tight') this.bit(CARD.ring, x, y, s, 0.3, 1.5, 6, CREAM, g.speed * 0.8);
       else if (e.kind === 'spit' || e.kind === 'muzzle') this.bit(CARD.glow, x, y, s - 2, 0.14, 3.6, 1, e.kind === 'spit' ? RED : GOLD, g.speed);
@@ -134,11 +153,20 @@ export class Sparks {
       }
     }
     this.bolts = this.bolts.filter((b) => b.left > 0);
+    for (const r of this.rays) {
+      r.left -= dt;
+      const w = r.size * Math.max(0, r.left / 0.22);
+      fire.streak(STREAK.hot, at(...r.a), at(...r.b), w, w, r.colour, 1);
+      fire.streak(STREAK.soft, at(...r.a), at(...r.b), w * 4, w * 4, r.colour, 0.35);
+    }
+    this.rays = this.rays.filter((r) => r.left > 0);
     for (const p of g.shots) {
       const v = Math.hypot(p.vx, p.vy, p.vd) || 1, long = p.homing ? 3.5 : 5.5;
       fire.streak(STREAK.hot, at(p.x - (p.vx / v) * long, p.y - (p.vy / v) * long, p.d - (p.vd / v) * long), at(p.x, p.y, p.d), 0.03, p.damage > 20 ? 0.42 : 0.2, light(p.colour, 2.6), 1);
     }
-    for (const b of g.bullets) fire.card(CARD.glow, at(b.x, b.y, b.d), 2.1, RED, 0.8);
+    // Glows add up, so many shots glow less each. The solid red shot never fades.
+    const glow = 0.8 * Math.min(1, 7 / Math.max(1, g.bullets.length));
+    for (const b of g.bullets) if (b.d > -3) fire.card(CARD.glow, at(b.x, b.y, b.d), 2.1, RED, glow);
     // A charge shows its line before it comes.
     for (const e of g.foes) if (e.mode === 'aim') {
       const p = at(e.aim.x, e.aim.y, 3), k = 0.5 + 0.5 * Math.sin(g.time * 30);

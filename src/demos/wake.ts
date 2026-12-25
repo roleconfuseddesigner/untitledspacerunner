@@ -54,7 +54,7 @@ export class Wake extends Flight {
     const rng = new Rng(5), kinds: SleeperKind[] = ['cannon', 'flood', 'tower', 'giant', 'birds'];
     this.runes = [];
     for (let s = 230, i = 0; s < this.length - 300; s += rng.range(290, 350), i++) {
-      const at = this.free(s, rng), kind = kinds[i % kinds.length]!, { long } = SLEEPERS[kind];
+      const at = this.nook(s, rng), kind = kinds[i % kinds.length]!, { long } = SLEEPERS[kind];
       const row: Sleeper[] = kind === 'flood' ? [] : Array.from({ length: kind === 'giant' ? 5 : 9 }, (_, k) => {
         const n = kind === 'giant' ? 5 : 9, t = at.s + 70 + (k / n) * long, side = k % 2 ? 1 : -1;
         return { x: side * (this.half(t) - (kind === 'giant' ? 2 : 1)), y: kind === 'cannon' ? 12 + ((k * 7) % 17) : kind === 'birds' ? 8 + ((k * 5) % 14) : 0, s: t, side, awake: 0, reload: 0.3 + (k % 3) * 0.2, swing: 0 };
@@ -62,18 +62,6 @@ export class Wake extends Flight {
       this.runes.push({ id: i, kind, ...at, r: 4.2, lit: false, run: 0, row, kept: this.kept.includes(i) });
     }
   }
-  /** Runes sit where flying is tight, but never inside a stone. */
-  private free(s: number, rng: Rng): { x: number; y: number; s: number } {
-    let best = { x: 0, y: 16, s }, tight = Infinity;
-    for (let i = 0; i < 60; i++) {
-      const p = { s: s + rng.range(0, 60), x: 0, y: rng.range(6, 34) };
-      p.x = rng.range(-1, 1) * (this.half(p.s) - 5);
-      const { gap } = this.room(p.x, p.y, p.s), room = Math.min(gap, this.roof(p.s) - p.y - 2);
-      if (room > 4 && room < tight) [best, tight] = [p, room];
-    }
-    return best;
-  }
-
   protected spawn(wave: number): void {
     const more = Math.floor(this.done * 4);
     if (wave % 3 === 0) this.flock('mite', 7 + more);

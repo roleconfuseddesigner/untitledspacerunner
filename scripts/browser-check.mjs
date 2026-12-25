@@ -192,7 +192,8 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   await page.waitForTimeout(300);
   await shoot('4-walls');
   await page.evaluate(() => (window.__game.s = window.__game.course.waves[1] - 5));
-  await until(page, () => window.__game.combat.enemies.some((e) => e.kind === 'shooter' && e.d < 55));
+  // A strong build can shoot them down on the way in, so this one is made to last.
+  await until(page, () => { const e = window.__game.combat.enemies.filter((o) => o.kind === 'shooter'); e.forEach((o) => (o.hp = o.maxHp = 1e6)); return e.some((o) => o.d < 55); });
   await page.evaluate(() => window.__game.combat.enemies.forEach((e) => (e.charge = Math.min(e.charge, 0.05))));
   await until(page, () => window.__game.combat.bullets.length > 0);
   await shoot('5-shooter');

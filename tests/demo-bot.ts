@@ -1,4 +1,5 @@
 import { STEP, type Flight } from '../src/demos/flight';
+import { Core } from '../src/demos/core';
 import { Rng } from '../src/sim/rng';
 import { Streak } from '../src/demos/streak';
 import { Tail } from '../src/demos/tail';
@@ -6,7 +7,7 @@ import { Wake } from '../src/demos/wake';
 import { Wear } from '../src/demos/wear';
 
 /** Plays like a person: looks every 0.15 s, aims for the roomiest way through, and wants what the demo rewards. */
-export function play(g: Flight, seed: number, { skill = 1, seconds = 200, each = (): void => undefined } = {}): Flight {
+export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0, seconds = 260, each = (): void => undefined } = {}): Flight {
   const rng = new Rng(seed * 7 + 1);
   g.start(seed);
   let aim = { x: 0, y: 18 }, look = 0, act = 1;
@@ -19,6 +20,9 @@ export function play(g: Flight, seed: number, { skill = 1, seconds = 200, each =
       if (g instanceof Tail) for (const l of g.loose) want.push({ x: l.x, y: l.y, pull: 3 });
       if (g instanceof Wear) for (const a of g.adrift) if (a.d < 60) want.push({ x: a.x, y: a.y, pull: 3 });
       if (g instanceof Wake) for (const r of g.runes) if (!r.lit && r.s > g.s && r.s < g.s + 170) want.push({ x: r.x, y: r.y, pull: 2.5 });
+      if (g instanceof Core) for (const p of g.pickups) if (!p.gone && p.s > g.s && p.s < g.s + 190) want.push({ x: p.x, y: p.y, pull: 2.4 * greed });
+      // At a parting, some people turn off and some go deeper.
+      if (g instanceof Core && g.parting) want.push((g.stage * 0.618) % 1 < turns ? { ...g.parting.ways[0], pull: 6 } : { x: 0, y: 18, pull: 6 });
       for (let i = 0; i < 46; i++) {
         const p = i === 0 ? aim : { x: rng.range(-half + 4, half - 4), y: rng.range(4, 38) };
         let c = Math.hypot(p.x - g.x, p.y - g.y) * 0.5 + Math.abs(p.y - 18) * 0.1;
@@ -50,7 +54,7 @@ export function play(g: Flight, seed: number, { skill = 1, seconds = 200, each =
       if (g instanceof Streak && (g.times > 9 + rng.next() * 12 || (g.left < 1.5 && g.worth > 0))) g.double();
       if (g instanceof Streak && rng.next() < 0.12) g.flick(0, 1);
       if (g instanceof Wear && g.parts.length > 5 && rng.next() < 0.1) g.double();
-      if (g instanceof Wake) g.double();
+      if (g instanceof Wake || (g instanceof Core && rng.next() < 0.1)) g.double();
       if (g.bullets.some((b) => b.d > 0 && b.d < 14 && Math.hypot(b.x - g.x, b.y - g.y) < 4) && rng.next() < 0.5 * skill) g.flick(rng.next() < 0.5 ? 1 : -1, 0);
     }
     g.step();
@@ -60,4 +64,4 @@ export function play(g: Flight, seed: number, { skill = 1, seconds = 200, each =
   }
   return g;
 }
-export const DEMOS = { tail: () => new Tail(), wear: () => new Wear(), streak: () => new Streak(), wake: () => new Wake() } as const;
+export const DEMOS = { core: () => new Core(), tail: () => new Tail(), wear: () => new Wear(), streak: () => new Streak(), wake: () => new Wake() } as const;

@@ -257,3 +257,31 @@ ground." It was replaced.
   a flood or a flock. One place you woke stays awake for the next run.
 - **Plain shapes on purpose.** No art until one idea wins.
 - **A way through, always:** a test walks every route and checks it at an easy slide.
+
+## The new core
+
+- **Why:** the owner liked Hot Streak's flying best, missed prizes that count up when
+  shot, found the newer upgrades confusing, and then found the first game "so much
+  closer to the fun", except for hard-to-read walls, dull upgrades, no long-term
+  rewards, and a strong build that could sit still for ever. `src/demos/core.ts`.
+- **Prizes are permanent for the run.** Shoot one and its number climbs, then fly into
+  it. Firepower +N, firepower x2 (or x3) in a gap once a stretch, light, or a shield.
+  The label is exactly what you get. No timed boosts.
+- **The swarm answers your firepower,** first in numbers, then in toughness.
+- **The ways part after each titan. Choosing is optional.** Straight on is the default:
+  light is worth double, and it gets a full step harder. A turn saves your light at once
+  and starts calmer in another land, though never as calm as the start. Dying costs
+  half of the light you had not saved.
+- **No plateau.** Speed, swarm, shots and toughness all keep climbing. A test sits still
+  with every weapon maxed, and must die. Another plays full towns, and must lose.
+- **Red stone is in your way.** Whatever you would hit turns red all over, with a cross
+  where you would strike it. A hit names what did it.
+- **The picture is rebuilt with the rules.** New stretches first kept the old stones on
+  screen, which made real invisible walls. A browser check now compares the two.
+- **Upgrades are weapons that count up** without a limit, in four slots, plus links:
+  "Rocket hits fire a laser onward". One rule, and it changes with what you own.
+- **The town and the ship** are what light is for. Each building changes what a run is.
+  Better guns have no last level.
+- **Balance, by test pilot, 48 runs:** all end. New players that fly well last about 1 to
+  11 minutes, and a full town with 20 gun levels about 9 to 19. Cards come about every
+  15 s. Kept gentle on purpose until the owner has tried the permanent upgrades.

@@ -7,6 +7,7 @@ import { Trail, type TrailPoint } from '../render/trails';
 import { CARD, light, STREAK, type Fire } from '../roam/fire';
 import { approach, clamp, lerp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
+import { Core, LANDS, PICKUPS, WEAPONS } from './core';
 import { Flight, TRAITS } from './flight';
 import { Route, type Mood } from './route';
 import { Sparks } from './sparks';
@@ -22,9 +23,18 @@ const PALE = 0xffffff;
 export const LOOKS: Record<string, { back: number; high: number; mood: Mood }> = {
   tail: { back: 27, high: 10.5, mood: { sky: 0xf08a7a, high: 0x5a4a92, sun: 0xffe0a8, near: 0xffb08c, rock: 0xc06a6a, dark: 0x55306a, floor: 0xd98a86, glint: 0xffe2b0 } },
   wear: { back: 14.5, high: 4.6, mood: { sky: 0xe8a050, high: 0x3f5a7a, sun: 0xfff0b8, near: 0xf6c27a, rock: 0xb0764a, dark: 0x4a3348, floor: 0xc99a66, glint: 0xffe6a8 } },
+  core: { back: 12, high: 3.6, mood: { sky: 0xc0489a, high: 0x2a1c66, sun: 0xffd0a8, near: 0xf08aa0, rock: 0x7a4aa8, dark: 0x2a1c5c, floor: 0x6a3fa0, glint: 0xffd9a8 } },
   streak: { back: 12, high: 3.6, mood: { sky: 0xb04ab0, high: 0x231a5c, sun: 0xffb0d0, near: 0xe070b0, rock: 0x6a4ab0, dark: 0x241a5a, floor: 0x5a3aa8, glint: 0x6ff0ff } },
   wake: { back: 13, high: 4.2, mood: { sky: 0x6ab0a0, high: 0x27506e, sun: 0xfff2c0, near: 0xbfe0b8, rock: 0x6f9a86, dark: 0x2a4a5a, floor: 0x7fb09a, glint: 0xf4ffd0 } },
 };
+
+/** The lands of the new core, in the order of LANDS. */
+const MOODS: Mood[] = [
+  LOOKS.core!.mood,
+  { sky: 0x4a8ad0, high: 0x16285c, sun: 0xeaf6ff, near: 0xa8d8f0, rock: 0x4a7ab8, dark: 0x1c2c62, floor: 0x5a8ec8, glint: 0xe0f8ff },
+  { sky: 0x3aa08a, high: 0x123c50, sun: 0xfff6b0, near: 0xa0dca0, rock: 0x3a8a72, dark: 0x143c4a, floor: 0x4a9a70, glint: 0xf0ffb0 },
+  { sky: 0xe09a48, high: 0x4a3a72, sun: 0xfff0b8, near: 0xf4c88a, rock: 0x8f8450, dark: 0x36344e, floor: 0xc0a060, glint: 0xfff0b8 },
+];
 
 const C = (): Carver => new Carver();
 /** Simple shapes, one draw call for each. */
@@ -50,7 +60,7 @@ const SHAPES = {
   arm: () => C().crystal([[0, 1.6, 1.6], [12, 1.3, 1.3], [16, 2.6, 2.6], [20, 0, 0]], { sides: 5, colour: PALE, rim: 0.14, place: ([x, y, z]) => [z, x, y] }),
 } as const;
 type Shape = keyof typeof SHAPES;
-const MANY: Record<Shape, number> = { mite: 60, gunner: 24, ram: 24, jailer: 6, titan: 2, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
+const MANY: Record<Shape, number> = { mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
 
 /** The world in plain shapes. Never changes the rules. */
 export class View {
@@ -81,8 +91,8 @@ export class View {
     this.route = new Route(this.scene, this.look.mood, this.look.back);
     const shell = shellMaterial(), glow = lightMaterial();
     this.parts = Object.fromEntries((Object.keys(SHAPES) as Shape[]).map((k) => [k, new Parts(this.scene, MANY[k], SHAPES[k]().geometry(), shell)])) as Record<Shape, Parts>;
-    this.lamp = new Parts(this.scene, 260, C().crystal([[-1, 0, 0], [0, 1, 1], [1, 0, 0]], { sides: 6, colour: PALE, rim: 0, glow: true }).geometry(), glow);
-    this.hoop = new Parts(this.scene, 40, hoop(), glow);
+    this.lamp = new Parts(this.scene, 420, C().crystal([[-1, 0, 0], [0, 1, 1], [1, 0, 0]], { sides: 6, colour: PALE, rim: 0, glow: true }).geometry(), glow);
+    this.hoop = new Parts(this.scene, 60, hoop(), glow);
     this.sparks = new Sparks(this.scene, this.route);
     this.water = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertNodeMaterial({ color: 0x5ad0e8, emissive: 0x1a5a78, flatShading: true, transparent: true, opacity: 0.82 }));
     this.water.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(40 * 6 * 6 * 3), 3).setUsage(THREE.DynamicDrawUsage));
@@ -98,8 +108,11 @@ export class View {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
+  private leg = 0;
   reset(g: Flight): void {
+    if (g instanceof Core) this.route.paint(MOODS[g.land]!);
     this.route.build(g);
+    this.leg = g.leg;
     this.sparks.reset();
     this.past = [];
     this.cam = { x: 0, y: g.y, roll: 0, back: 0 };
@@ -108,6 +121,8 @@ export class View {
   }
 
   draw(g: Flight, dt: number, moving: boolean): void {
+    // New stones in the rules must be new stones on screen, or they are invisible walls.
+    if (g.leg !== this.leg) this.reset(g);
     if (this.quality.frame(moving ? dt * 1000 : 0)) this.resize(this.size.w, this.size.h);
     this.time += dt;
     if (g.effects.some((e) => e.kind === 'hurt')) this.hurt = 1;
@@ -129,7 +144,7 @@ export class View {
     const to = this.route.spot(g.s + 42, g.x * 0.86, g.y * 0.92 + 1.4);
     camera.lookAt(...to);
     camera.rotateZ(cam.roll);
-    camera.fov = 76 + (g.boost > 0 ? 8 : 0) + (g.speed - 68) * 0.2;
+    camera.fov = 76 + (g.boost > 0 ? 8 : 0) + Math.min(20, (g.speed - 68) * 0.2);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
 
@@ -189,7 +204,8 @@ export class View {
       // Wounded things show it: a small bar would be one more thing to read.
       if (e.hp < e.max * 0.5 && e.kind !== 'mite') this.sparks.bit(CARD.smoke, e.x, e.y + 1, g.s + e.d, 0.4, 0.8, 2.6, [0.25, 0.18, 0.28], g.speed * 0.8);
     }
-    for (const b of g.bullets) put('lamp', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, 0.62, 0xff3048);
+    // Once a shot is past you it's over. Drawn on, it would flare across the camera.
+    for (const b of g.bullets) if (b.d > -3) put('lamp', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, 0.62, 0xff3048);
 
     if (g instanceof Tail) {
       for (const [i, m] of g.mates.entries()) put('mate', route.pose(pose, g.s + m.d, m.x, m.y), 0, 0, 0, 1.15, TRAITS[m.trait].colour, m.reload > 0.4 ? 0 : 0.1, g.ring ? time * 12 + i : clamp((g.x - m.x) * -0.08, -0.9, 0.9));
@@ -218,7 +234,55 @@ export class View {
         put('hoop', pose, 0, 0, 0, 3.4 + Math.sin(time * 8) * 0.3, k.colour);
       }
     } else if (g instanceof Wake) this.sleepers(g, put);
+    else if (g instanceof Core) this.kit(g, put);
     for (const p of all) p.end();
+  }
+
+  /** Where a place on the route lands on the glass, in pixels. Null if it is behind you. */
+  glass(s: number, x: number, y: number): { x: number; y: number; away: number } | null {
+    const v = new THREE.Vector3(...this.route.spot(s, x, y)), away = v.distanceTo(this.camera.position);
+    v.project(this.camera);
+    return v.z > 1 ? null : { x: (v.x * 0.5 + 0.5) * this.size.w, y: (0.5 - v.y * 0.5) * this.size.h, away };
+  }
+
+  /** The new core: prizes ahead, and every weapon you own, on the ship. */
+  private kit(g: Core, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
+    const { pose, route, time } = this, lined = g.lined;
+    for (const p of g.pickups) {
+      const d = p.s - g.s;
+      if (p.gone || d < -12 || d > 260) continue;
+      route.pose(pose, p.s, p.x, p.y);
+      const { colour } = PICKUPS[p.kind], size = (p.kind === 'double' ? 4 : 3) + p.count * 0.36 + p.pop * 1.3;
+      // Bigger and with more rings for a bigger number, so you can read it without reading.
+      put('hoop', pose, 0, 0, 0, size, p === lined ? PALE : colour, 0, time * 0.6);
+      for (let i = 1; i < p.count; i++) put('hoop', pose, 0, 0, -i * 0.9, size * (1 - i * 0.09), colour, 0);
+    }
+    // The turns: a tall stack of rings in the colour of the land behind it.
+    if (g.parting) for (const w of g.parting.ways) {
+      route.pose(pose, g.parting.s, w.x, w.y);
+      for (let i = 0; i < 4; i++) put('hoop', pose, 0, 0, i * 9, 9.5 + 0.4 * Math.sin(time * 5 - i), i ? LANDS[w.land]!.colour : PALE);
+    }
+    if (g.phase === 'lost') return;
+    route.pose(pose, g.s, g.x, g.y);
+    const roll = this.bank * 0.8, c = Math.cos(roll), n = Math.sin(roll);
+    const on = (shape: 'barrel' | 'lamp' | 'cell', x: number, y: number, z: number, size: number, colour: number, extra = 0): void => put(shape, pose, x * c - y * n, x * n + y * c, z, size, colour, extra, roll);
+    for (let i = 0; i < g.shown('rockets'); i++) {
+      const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
+      on('cell', side * (1.25 + row * 0.62), 0.42, 0.3, 0.52, WEAPONS.rockets.colour);
+      on('lamp', side * (1.25 + row * 0.62), 0.42, -0.3, 0.2, PALE);
+    }
+    // Your own guns, along the wings. More firepower, more barrels.
+    for (let i = 0; i < g.barrels; i++) on('barrel', (i - (g.barrels - 1) / 2) * 0.8, -0.12, -0.7, 0.8, 0xffd9a0);
+    for (let i = 0; i < g.shown('laser'); i++) on('barrel', (i - (g.shown('laser') - 1) / 2) * 0.62, -0.42, -0.4, 0.95, WEAPONS.laser.colour, g.beam > 0 ? 0.6 : 0);
+    for (let i = 0; i < g.shown('lightning'); i++) on('lamp', Math.sin(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.9, 1.1, Math.cos(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.4, 0.24, WEAPONS.lightning.colour);
+    for (let i = 0; i < g.shown('wave'); i++) for (const side of [-1, 1]) on('lamp', side * (2.1 - i * 0.34), 0.12, 0.7, 0.17, WEAPONS.wave.colour);
+    for (const o of g.drones) put('mate', route.pose(pose, g.s + o.d, o.x, o.y), 0, 0, 0, 0.95, WEAPONS.drones.colour, 0.1, clamp(-g.vx * 0.012, -0.8, 0.8));
+    for (const [i, b] of g.blades.entries()) put('mite', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, 1, WEAPONS.blades.colour, 0, time * 22 + i, 0.5, 0);
+    for (const [i, w] of g.whirls.entries()) put('mite', route.pose(pose, g.s + w.d, w.x, w.y), 0, 0, 0, 1.3 * Math.min(1, w.left * 4), WEAPONS.blades.colour, 0.2, time * 26 + i, 0.5, 0);
+    for (const r of g.rings) if (r.wait <= 0) {
+      route.pose(pose, g.s + r.d, r.x, r.y);
+      for (let i = 0; i < 3; i++) put('hoop', pose, 0, 0, i * 1.6, 15 - i * 0.8, WEAPONS.wave.colour);
+    }
   }
 
   private sleepers(g: Wake, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
@@ -269,6 +333,29 @@ export class View {
         fire.streak(STREAK.hot, last, p, 0.05, 0.05, light(0xffe6b0, 1.4), 0.8);
         last = p;
       }
+    } else if (g instanceof Core) {
+      if (g.beam > 0) for (const x of g.beams) {
+        const w = 0.55 * Math.min(1, g.beam * 5);
+        for (let d = 0; d < 130; d += 26) {
+          fire.streak(STREAK.hot, at(x, g.y - 0.4, d), at(x, g.y - 0.4, d + 26), w, w, light(WEAPONS.laser.colour, 3), 1);
+          fire.streak(STREAK.soft, at(x, g.y - 0.4, d), at(x, g.y - 0.4, d + 26), w * 4, w * 4, light(WEAPONS.laser.colour, 1.2), 0.5);
+        }
+      }
+      // Blades leave a bright arc, so you see a spinning edge and not a lump.
+      for (const [i, b] of g.blades.entries()) {
+        const a = g.time * 7 + (i / g.shown('blades')) * Math.PI * 2, r = Math.hypot(b.x - g.x, b.y - g.y);
+        for (let k = 0; k < 4; k++) fire.streak(STREAK.hot, at(g.x + Math.cos(a - (k + 1) * 0.24) * r, g.y + Math.sin(a - (k + 1) * 0.24) * r, b.d), at(g.x + Math.cos(a - k * 0.24) * r, g.y + Math.sin(a - k * 0.24) * r, b.d), 0.34 * (1 - (k + 1) / 4), 0.34 * (1 - k / 4), light(WEAPONS.blades.colour, 2.2), 1);
+      }
+      const p = g.lined;
+      if (p) fire.streak(STREAK.hot, at(g.x, g.y, 3), at(p.x, p.y, p.s - g.s), 0.03, 0.06, light(PICKUPS[p.kind].colour, 1.6), 0.5);
+      // A cross exactly where you would strike the stone ahead.
+      const b = g.ahead;
+      if (b) {
+        const d = b.s0 - g.s - 1.5, near = clamp(1 - d / 150, 0, 1), r = 2.4 + near, w = 0.4 + near * 0.2;
+        this.route.warn(b.id, (0.55 + near * 0.45) * (0.8 + 0.2 * Math.sin(this.time * (8 + near * 22))));
+        if (d > 6) for (const m of [-1, 1]) fire.streak(STREAK.hot, at(g.x - r, g.y - r * m, d), at(g.x + r, g.y + r * m, d), w, w, light(0xffe0d8, 2.6), 0.95);
+      } else this.route.warn(null, 0);
+      if (g.blame) fire.card(CARD.ring, at(g.blame.x, g.blame.y, 0.5), 2.4 + (1.4 - g.blame.left), light(0xff2a48, 2), Math.min(1, g.blame.left));
     } else if (g instanceof Streak && g.times > 2) {
       const heat = clamp((g.times - 2) / 20, 0, 1), c = light(g.times > 15 ? 0xff4a8a : g.times > 7 ? 0xffb040 : 0x6ff0ff, 1.6);
       fire.card(CARD.glow, at(g.x, g.y, -0.6), 3.4 + heat * 7, c, 0.25 + heat * 0.45);

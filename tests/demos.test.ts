@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { Core, MOST, short, SLOTS, START, WEAPONS } from '../src/demos/core';
+import { betterGuns, build, gunsCost, newHome, plans, readHome, TOWN } from '../src/demos/town';
 import { Flight, STEP } from '../src/demos/flight';
 import { CARDS, Streak, TARGETS } from '../src/demos/streak';
 import { pairName, Tail } from '../src/demos/tail';
@@ -23,7 +25,7 @@ const last = <T>(a: T[]): T => a[a.length - 1]!;
 
 describe('The shared flight', () => {
   it('always leaves a way through that a person can reach', () => {
-    for (let seed = 1; seed <= 8; seed++) for (const make of [DEMOS.tail, DEMOS.streak]) {
+    for (let seed = 1; seed <= 8; seed++) for (const make of [DEMOS.tail, DEMOS.core]) {
       const g = make();
       g.start(seed);
       const N = 40, M = 20, at = (i: number, j: number): [number, number] => [(i - N / 2) * 2, 3 + j * 2];
@@ -70,7 +72,7 @@ describe('The shared flight', () => {
     expect(g.hull).toBe(3);
   });
   it('can be finished, and lasts about a minute and a half', () => {
-    for (const [name, make] of Object.entries(DEMOS)) {
+    for (const [name, make] of Object.entries(DEMOS).filter(([n]) => n !== 'core')) {
       const runs = [1, 2, 3, 4, 5, 6].map((seed) => play(make(), seed)), won = runs.filter((g) => g.phase === 'won');
       expect(won.length, name).toBeGreaterThan(1);
       for (const g of won) {
@@ -286,5 +288,289 @@ describe('Wake the World', () => {
     expect(g.phase).toBe('lost');
     g.start(9);
     expect(g.runes[r.id]!.kept).toBe(true);
+  });
+});
+
+describe('The new core', () => {
+  const at = (kind: string, d = 60): { g: Core; p: Core['pickups'][number] } => {
+    const g = quiet(new Core()), p = g.pickups[0]!;
+    Object.assign(p, { kind, x: g.x, y: g.y, s: g.s + d });
+    g.pickups = [p];
+    return { g, p };
+  };
+  it('counts a prize up when you line up with it, and not when you do not', () => {
+    const { g, p } = at('light', 150);
+    run(g, 1.2);
+    expect(p.count).toBeGreaterThan(1);
+    const off = at('light', 150);
+    off.p.x = off.g.x + 18;
+    run(off.g, 1.2);
+    expect(off.p.count).toBe(1);
+  });
+  it('never counts past x5', () => {
+    const { g, p } = at('light', 150);
+    open(g).gun = { damage: 1, every: 9 };
+    for (let i = 0; i < 40; i++) open(g).feed(p, 50);
+    expect(p.count).toBe(MOST);
+  });
+  it('gives nothing if it passes you by', () => {
+    const { g, p } = at('guns');
+    p.x = g.x + 14;
+    run(g, 1.5);
+    expect(p.gone).toBe(true);
+    expect(g.firepower).toBe(START);
+  });
+  it('gives exactly the number it shows, for the whole run', () => {
+    for (const [kind, count, says, gives] of [['guns', 1, '+10', 110], ['guns', 4, '+40', 140], ['double', 1, 'x2', 200], ['double', 5, 'x3', 300]] as const) {
+      const { g, p } = at(kind, 1);
+      p.count = count;
+      open(g).fire = () => false;
+      expect(g.worth(p)).toBe(says);
+      run(g, 0.05);
+      expect(g.firepower).toBe(gives);
+      run(g, 8);
+      expect(g.firepower).toBe(gives);
+    }
+  });
+  it('makes everything alive weaker to you the moment your guns grow', () => {
+    const g = quiet(new Core()), e = open(g).add('gunner', 0, 18), before = e.hp;
+    open(g).strengthen(g.firepower * 2);
+    expect(e.hp).toBeCloseTo(before / 2, 5);
+  });
+  it('keeps big numbers short', () => {
+    expect([0, 140, 999, 1000, 1290, 26400, 999600, 5.6e6, 1.4e9].map(short)).toEqual(['0', '140', '999', '1k', '1.2k', '26k', '1m', '5.6m', '1.4b']);
+  });
+  it('is only ever lost through three hits, and names each one', () => {
+    const g = quiet(new Core());
+    for (const [i, by] of ['Rock', 'A charger', 'An enemy shot'].entries()) {
+      expect(g.phase).toBe('running');
+      g.safe = 0;
+      open(g).hurt(by, g.me);
+      expect(g.blame!.by).toBe(by);
+      expect(g.hull).toBe(2 - i);
+    }
+    expect(g.phase).toBe('lost');
+    expect(g.ending()).toContain('An enemy shot');
+  });
+  it('counts a weapon up when you pick it again', () => {
+    const g = quiet(new Core());
+    open(g).gain('rockets');
+    open(g).gain('rockets');
+    expect(g.weapons).toEqual([{ id: 'rockets', n: 2 }]);
+  });
+  it('has four places, and a fifth weapon means dropping one', () => {
+    const g = quiet(new Core());
+    for (const id of ['rockets', 'drones', 'laser', 'blades']) open(g).gain(id);
+    expect(g.weapons).toHaveLength(SLOTS);
+    open(g).gain('wave');
+    expect(g.phase).toBe('choosing');
+    g.choose(1);
+    expect(g.weapons.map((w) => w.id)).toEqual(['rockets', 'wave', 'laser', 'blades']);
+  });
+  it('deals three different cards, one of which builds on what you have', () => {
+    const g = quiet(new Core());
+    open(g).gain('laser');
+    // Every fourth card is a link, once you own two weapons. With one, it never is.
+    for (let i = 0; i < 20; i++) {
+      open(g).levelUp();
+      const cards = g.choice!.options;
+      expect(new Set(cards.map((c) => c.name)).size).toBe(3);
+      expect(cards.some((c) => c.name === 'Laser')).toBe(true);
+      g.choice = null;
+      g.phase = 'running';
+    }
+  });
+  it('has six weapons that all do damage', () => {
+    for (const id of Object.keys(WEAPONS)) {
+      const g = quiet(new Core()), e = open(g).add('gunner', g.x, g.y);
+      Object.assign(e, { d: 45, od: 45, ox: g.x, oy: g.y, hp: 1e6, max: 1e6 });
+      g.pickups = [];
+      open(g).fire = () => false;
+      open(g).gain(id);
+      open(g).gain(id);
+      g.safe = 1e9;
+      for (let i = 0; i < 4; i++) {
+        g.flick(1, 0);
+        run(g, 0.7);
+        g.flick(-1, 0);
+        run(g, 0.7);
+      }
+      expect(1e6 - e.hp, id).toBeGreaterThan(40);
+    }
+  });
+  it('boosts through stone, then has to recharge', () => {
+    const g = quiet(new Core());
+    g.blocks = [{ x0: -50, x1: 50, y0: 0, y1: 60, s0: g.s + 30, s1: g.s + 40, id: 0 }];
+    g.double();
+    run(g, 0.6);
+    expect(g.hull).toBe(3);
+    expect(g.smashed.size).toBe(1);
+    expect(g.ready).toBeLessThan(1);
+  });
+  it('offers a shield when you are down to your last', () => {
+    const g = quiet(new Core());
+    g.pickups.forEach((p) => (p.kind = 'guns'));
+    g.hull = 1;
+    g.safe = 9;
+    run(g, 0.1);
+    expect(g.pickups.some((p) => p.kind === 'shield')).toBe(true);
+  });
+  it('pays you for flying boldly', () => {
+    const guns = (greed: number): number => [1, 2, 3, 4, 5, 6].reduce((t, seed) => t + Math.log((play(new Core(), seed, { greed, seconds: 70 }) as Core).firepower / START), 0);
+    expect(guns(1)).toBeGreaterThan(guns(0) * 1.2);
+  }, 60000);
+  const titanDown = (): Core => {
+    const g = quiet(new Core());
+    run(g, 0.5);
+    const e = open(g).add('titan', 0, 26);
+    e.hp = 0;
+    run(g, 1.6);
+    g.safe = 99;
+    return g;
+  };
+  it('parts the ways after a titan, with nothing to hit and nothing attacking', () => {
+    const g = titanDown();
+    expect(g.titans).toBe(1);
+    expect(g.parting!.ways.map((w) => Math.sign(w.x))).toEqual([-1, 1]);
+    expect(new Set([g.land, ...g.parting!.ways.map((w) => w.land)]).size).toBe(3);
+    for (const b of g.blocks) if (b.s1 > g.s + 70 && b.s0 < g.parting!.s) expect(g.smashed.has(b.id)).toBe(true);
+    run(g, 2);
+    expect(g.foes).toHaveLength(0);
+  });
+  it('goes deeper if you do nothing: light is worth double, and it gets harder', () => {
+    const g = titanDown(), before = [g.heat, open(g).crowd, open(g).sting, open(g).swift, open(g).grit];
+    g.carried = 50;
+    run(g, 6);
+    expect(g).toMatchObject({ stage: 2, deep: 2, turns: 0, land: 0, leg: 1, rate: 2, saved: 0 });
+    expect(g.carried).toBeGreaterThanOrEqual(50);
+    expect(g.phase).toBe('running');
+    [g.heat, open(g).crowd, open(g).sting, open(g).swift, open(g).grit].forEach((v, i) => expect(v).toBeGreaterThan(before[i]!));
+  });
+  it('saves your light and calms down if you turn off, but never back to the start', () => {
+    const g = titanDown();
+    g.deep = 4;
+    g.carried = 80;
+    const way = g.parting!.ways[1], hot = g.heat;
+    for (let i = 0; i < 400 && g.parting; i++) {
+      Object.assign(g, { x: way.x, y: way.y });
+      g.step();
+    }
+    expect(g).toMatchObject({ deep: 1, turns: 1, land: way.land, saved: 80, carried: 0, rate: 1 });
+    expect(g.heat).toBeLessThan(hot);
+    expect(g.heat).toBeGreaterThan(0.5);
+  });
+  it('costs you half of what you had not saved', () => {
+    const g = quiet(new Core());
+    Object.assign(g, { saved: 100, carried: 60 });
+    expect(g.haul).toBe(130);
+  });
+  it('moves on even if the titan lives', () => {
+    const g = quiet(new Core());
+    g.s = g.length - 520;
+    open(g).add('titan', 0, 26);
+    run(g, 0.1);
+    expect(g.parting).not.toBeNull();
+    expect(g.titans).toBe(0);
+  });
+  it('kills anyone who sits still, however strong they are', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const g = new Core();
+      g.town = TOWN.map((b) => b.id);
+      g.start(seed);
+      for (const id of ['rockets', 'drones', 'laser', 'blades', 'wave']) for (let i = 0; i < 5; i++) open(g).gain(id);
+      for (let t = 0; t < 90 / STEP && g.phase !== 'lost'; t++) {
+        if (g.phase === 'choosing') g.choose(0);
+        g.step();
+        g.effects.length = 0;
+      }
+      expect(g.phase).toBe('lost');
+    }
+  });
+  it('always wins in the end, even against a full town', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const g = new Core();
+      g.town = TOWN.map((b) => b.id);
+      expect(play(g, seed, { turns: 0.5, seconds: 1800 }).phase).toBe('lost');
+    }
+  }, 60000);
+  it('links two weapons, so one sets off the other', () => {
+    const g = quiet(new Core());
+    g.pickups = [];
+    open(g).gain('drones');
+    open(g).gain('rockets');
+    open(g).fire = () => false;
+    g.links.push({ from: 'drones', to: 'rockets', rest: 0 });
+    const e = open(g).add('gunner', g.x, g.y);
+    Object.assign(e, { d: 40, hp: 1e6 });
+    g.shots = [];
+    open(g).landed('drones', e);
+    expect(g.shots.filter((b) => b.by === 'rockets')).toHaveLength(2);
+    // It rests, so a link can never run away with itself.
+    open(g).landed('drones', e);
+    expect(g.shots).toHaveLength(2);
+  });
+  it('keeps a link when you swap one of its weapons', () => {
+    const g = quiet(new Core());
+    for (const id of ['rockets', 'drones', 'laser', 'blades']) open(g).gain(id);
+    g.links.push({ from: 'drones', to: 'rockets', rest: 0 });
+    open(g).gain('wave');
+    g.choose(1);
+    expect(g.links[0]).toMatchObject({ from: 'wave', to: 'rockets' });
+  });
+  it('warns about the nearest stone on your line, and only that', () => {
+    const g = quiet(new Core());
+    const stone = (id: number, x0: number, s0: number) => ({ x0, x1: x0 + 10, y0: 0, y1: 60, s0: g.s + s0, s1: g.s + s0 + 8, id });
+    g.blocks = [stone(0, 8, 40), stone(1, -5, 120), stone(2, -5, 70)];
+    expect(g.ahead!.id).toBe(2);
+    g.x = -20;
+    expect(g.ahead).toBeNull();
+  });
+});
+
+describe('The town', () => {
+  it('builds when you can pay, once', () => {
+    const h = newHome();
+    expect(build(h, 'storm')).toBe(false);
+    h.light = 300;
+    expect(build(h, 'storm')).toBe(true);
+    expect(build(h, 'storm')).toBe(false);
+    expect(h).toMatchObject({ light: 180, built: ['storm'] });
+    expect(plans(h, 2).map((b) => b.id)).toEqual(['lookout', 'bell']);
+  });
+  it('can always make the guns better, for more each time', () => {
+    const h = newHome();
+    expect(betterGuns(h)).toBe(false);
+    h.light = 1e9;
+    for (let i = 0, last = 0; i < 30; i++) {
+      expect(gunsCost(h)).toBeGreaterThan(last);
+      last = gunsCost(h);
+      expect(betterGuns(h)).toBe(true);
+    }
+    expect(h.guns).toBe(30);
+  });
+  it('survives a broken save', () => {
+    for (const bad of [null, '', '{', '[]', '5', '{"light":-4,"built":"x"}', '{"light":null,"built":["nope"]}']) expect(readHome(bad)).toEqual(newHome());
+    expect(readHome('{"light":50.9,"built":["wall","nope"],"best":12}')).toEqual({ light: 50, built: ['wall'], best: 12, guns: 0 });
+  });
+  it('changes what a run is', () => {
+    const cards = (town: Core['town']): Set<string> => {
+      const g = quiet(new Core()), seen = new Set<string>();
+      g.town = town;
+      for (let i = 0; i < 40; i++) {
+        open(g).levelUp();
+        g.choice!.options.forEach((o) => seen.add(o.name));
+        g.choice = null;
+        g.phase = 'running';
+      }
+      return seen;
+    };
+    expect(cards([]).has('Lightning')).toBe(false);
+    expect(cards(['storm']).has('Lightning')).toBe(true);
+    const g = new Core();
+    g.town = ['wall', 'dock', 'lookout'];
+    g.start(1);
+    expect([g.hull, g.slots]).toEqual([4, 5]);
+    run(g, 0.1);
+    expect(g.phase).toBe('choosing');
   });
 });

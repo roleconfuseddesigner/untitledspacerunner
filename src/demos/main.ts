@@ -8,17 +8,21 @@ import { Post } from '../render/post';
 import { createGraphics, onGraphicsLost, type Graphics } from '../render/renderer';
 import { Thumb } from '../roam/thumb';
 import { settle, TapGuard } from '../ui/levelup';
+import { Core, LANDS, PICKUPS, short, START, WEAPONS } from './core';
 import { DemoCues } from './cues';
 import { STEP, TRAITS, type Flight } from './flight';
+import { drawing, skyline } from './icons';
 import { Streak } from './streak';
 import { Tail } from './tail';
+import { betterGuns, build, GUNS_ADD, gunsCost, plans, readHome, type BuildingId } from './town';
 import { View } from './view';
 import { Wake } from './wake';
 import { Wear } from './wear';
 
-// Four rough games on one flight. Pick one, play, pick another.
+// The new core, and the four rough games it grew out of. One flight for all.
 
 const DEMOS: { id: string; name: string; text: string; colour: string; make: () => Flight }[] = [
+  { id: 'core', name: 'Play', text: 'Shoot it to make the number go up. Grab it before it’s gone.', colour: '#ffffff', make: () => new Core() },
   { id: 'tail', name: 'The Long Tail', text: 'Free ships. They follow you in a line and fight.', colour: '#ff9a7a', make: () => new Tail() },
   { id: 'wear', name: 'Kill It, Wear It', text: 'Shoot weapons off enemies and bolt them on.', colour: '#ffc25e', make: () => new Wear() },
   { id: 'streak', name: 'Hot Streak', text: 'Fly close to danger, build a streak, cash it in.', colour: '#6ff0ff', make: () => new Streak() },
@@ -55,23 +59,61 @@ const loadKept = (): number[] => {
     return Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : [];
   } catch { return []; }
 };
+/** The town you fly out of, and the light you have brought it. */
+const HOME = 'untitled-flight:core:home';
+let kept: string | null = null;
+try { kept = localStorage.getItem(HOME); } catch { /* Private browsing. */ }
+const home = readHome(kept);
+let brought = 0, settled = 0, bestLine = '';
+const saveHome = (): void => { try { localStorage.setItem(HOME, JSON.stringify(home)); } catch { /* Private browsing. It still works for this visit. */ } };
+/** Light you saved by turning off is safe at once, even if the app closes. */
+const bank = (amount: number): void => {
+  if (amount <= settled) return;
+  home.light += amount - settled;
+  settled = amount;
+  saveHome();
+};
+const comeHome = (g: Core): void => {
+  bank(g.haul);
+  brought = g.haul;
+  bestLine = g.time > home.best ? (home.best ? ' Your longest yet.' : '') : ` Your longest: ${Math.floor(home.best / 60)}:${String(Math.floor(home.best % 60)).padStart(2, '0')}.`;
+  home.best = Math.max(home.best, g.time);
+  saveHome();
+};
 const saveKept = (g: Wake): void => { try { localStorage.setItem(KEPT, JSON.stringify(g.kept)); } catch { /* Private browsing. It still works for this visit. */ } };
 
 // ---- Screens ----
 
-$('list').innerHTML = DEMOS.map((d, i) => `<button type="button" data-demo="${i}" style="--c:${d.colour}"><strong>${i + 1}. ${d.name}</strong><span>${d.text}</span></button>`).join('');
+const choice = (d: (typeof DEMOS)[number], i: number): string => `<button type="button" data-demo="${i}" style="--c:${d.colour}"><strong>${d.name}</strong></button>`;
+$('list').innerHTML = choice(DEMOS[0]!, 0);
+$('demos').innerHTML = DEMOS.slice(1).map((d, i) => choice(d, i + 1)).join('');
+
+/** The town: what stands, what light you have, and two things to spend it on: one for the town, one for the ship. */
+function town(fresh?: BuildingId): void {
+  const offer = (id: string, name: string, text: string, cost: number, colour: number): string => {
+    const can = home.light >= cost;
+    return `<button type="button" data-build="${id}"${can ? ' class="can"' : ' disabled'} style="--c:#${colour.toString(16)};--k:${Math.min(1, home.light / cost)}"><div><strong>${name}</strong><span>${text}</span></div><em>${can ? `${short(cost)} light` : `${short(home.light)} / ${short(cost)}`}</em></button>`;
+  };
+  const next = plans(home, 1).map((b) => offer(b.id, b.name, b.text, b.cost, b.colour)).join('') + offer('guns', 'Better guns', `Start at ${START + (home.guns + 1) * GUNS_ADD} firepower`, gunsCost(home), 0xffb14a);
+  const gain = brought && current >= 0 ? `<b>+${brought} light</b>` : '';
+  for (const el of document.querySelectorAll<HTMLElement>('.town')) el.innerHTML = `${skyline(home.built, fresh)}<p>${gain}${short(home.light)} light to spend</p>${next}`;
+}
 
 function screens(): void {
   const p = game?.phase ?? 'ready';
   $('menu').hidden = current >= 0;
-  $('play').classList.toggle('off', current < 0);
+  $('play').classList.toggle('off', current < 0 || (game instanceof Core && p === 'lost'));
+  $('play').parentElement!.classList.toggle('core', game instanceof Core);
   $('ask').hidden = p !== 'choosing';
   $('end').hidden = current < 0 || !(p === 'won' || p === 'lost' || p === 'paused');
+  for (const el of document.querySelectorAll<HTMLElement>('.town')) el.hidden = el.closest('#end') !== null && !(game instanceof Core && p === 'lost');
+  $('swap').textContent = game instanceof Core ? 'Menu' : 'Pick another demo';
+  town();
   $('mute').textContent = store.data.sounds ? 'Sound: on' : 'Sound: off';
   if (!game) return;
   if (p === 'paused' || p === 'won' || p === 'lost') {
     $('end').querySelector('h2')!.textContent = p === 'paused' ? 'Paused' : p === 'won' ? 'You made it' : 'Run over';
-    $('end').querySelector('p')!.textContent = p === 'paused' ? DEMOS[current]!.text : game.ending();
+    $('end').querySelector('p')!.textContent = p === 'paused' ? DEMOS[current]!.text : `${game.ending()}.${game instanceof Core ? bestLine : ''}`;
     $('again').textContent = p === 'paused' ? 'Carry on' : 'Again';
   }
   const c = game.choice;
@@ -81,7 +123,9 @@ function screens(): void {
   ask.querySelector('h2')!.textContent = c.title;
   ask.querySelector('p')!.textContent = c.note;
   const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
-  const card = (i: number): string => `<button type="button" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}"><strong>${c.options[i]!.name}</strong>${c.options[i]!.text ? `<span>${c.options[i]!.text}</span>` : ''}</button>`;
+  // A link shows both weapons, with an arrow between them.
+  const badge = (tag: string): string => (tag.startsWith('>') ? `<i>›${drawing(tag.slice(1))}</i>` : `<em>${tag}</em>`);
+  const card = (i: number): string => c.options[i]!.icon ? `<button type="button" class="pick" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}">${c.options[i]!.tag?.startsWith('>') ? drawing(c.options[i]!.icon!).replace('<svg', `<svg style="color:${hex(WEAPONS[c.options[i]!.icon as keyof typeof WEAPONS].colour)}"`) : drawing(c.options[i]!.icon!)}<div><strong>${c.options[i]!.name}</strong><span>${c.options[i]!.text}</span></div>${badge(c.options[i]!.tag ?? '')}</button>` : `<button type="button" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}"><strong>${c.options[i]!.name}</strong>${c.options[i]!.text ? `<span>${c.options[i]!.text}</span>` : ''}</button>`;
   ask.querySelector('div')!.innerHTML = c.style === 'line' && game instanceof Tail
     ? c.options.map((_, i) => card(i) + (game instanceof Tail && game.mates[i] ? `<div class="ship" style="--c:${hex(TRAITS[game.mates[i]!.trait].colour)}">${TRAITS[game.mates[i]!.trait].name}</div>` : '')).join('')
     : c.options.map((_, i) => card(i)).join('');
@@ -97,6 +141,11 @@ function begin(i: number): void {
     view = views[i] ??= new View(graphics.renderer, post, DEMOS[i]!.id);
     fit();
   }
+  if (game instanceof Core) {
+    game.town = home.built;
+    game.headStart = home.guns * GUNS_ADD;
+    settled = 0;
+  }
   game!.start(params.has('seed') ? Number(params.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0);
   view!.reset(game!);
   sinceChoice = Infinity;
@@ -107,6 +156,7 @@ function begin(i: number): void {
   if (params.has('debug')) Object.assign(window, { __game: game, __view: view, __capture: () => capture(graphics!, () => view!.draw(game!, 0, false)) });
 }
 const menu = (): void => {
+  if (game instanceof Core && game.phase === 'paused') comeHome(game);
   current = -1;
   game = null;
   view = null;
@@ -192,6 +242,19 @@ pressed($('again'), () => {
   sound.wake();
 });
 pressed($('swap'), menu);
+pressed($('demos'), (e) => {
+  const i = which(e.target as Element, 'demo');
+  if (i < 0) return;
+  begin(i);
+  sound.wake();
+});
+pressed($('older'), () => { $('past').hidden = !$('past').hidden; });
+for (const el of document.querySelectorAll<HTMLElement>('.town')) pressed(el, (e) => {
+  const id = (e.target as Element).closest<HTMLElement>('[data-build]')?.dataset.build as BuildingId | 'guns' | undefined;
+  if (!id || !(id === 'guns' ? betterGuns(home) : build(home, id))) return;
+  saveHome();
+  town(id === 'guns' ? undefined : id);
+});
 pressed($('mute'), () => {
   store.data.sounds = !store.data.sounds;
   store.write();
@@ -242,7 +305,26 @@ function readout(g: Flight, dt: number): void {
     html($('feed'), g.feed[0] && g.feed[0].age < 1.2 ? g.feed[0].text : '');
     hot.className = g.times > 15 ? 'hot' : g.times > 7 ? 'warm' : '';
   }
-  shout.hidden = !(g instanceof Wake && g.shout >= 1 && g.runes.some((o) => !o.lit && o.s > g.s && o.s < g.s + 260));
+  const wide = (el: HTMLElement, k: number): void => { el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`; };
+  $('next').hidden = $('slots').hidden = !(g instanceof Core);
+  $('titan').hidden = !(g instanceof Core && g.boss);
+  // Light on board, and what it is worth here.
+  html($('stretch'), g instanceof Core && !g.boss ? `${drawing('light')}${short(g.carried)}${g.rate > 1 ? `<b>x${g.rate}</b>` : ''}` : '');
+  if (g instanceof Core) bank(g.saved);
+  if (g instanceof Core) {
+    wide($('next').firstElementChild as HTMLElement, g.power / g.need);
+    if (g.boss) wide($('titan').querySelector('i')!, g.boss.hp / g.boss.max);
+    html($('slots'), Array.from({ length: g.slots }, (_, i) => {
+      const w = g.weapons[i];
+      // A dot for each weapon this one sets off, in that weapon's colour.
+      const dots = w ? g.links.filter((l) => l.from === w.id).map((l) => `<u style="--d:#${WEAPONS[l.to].colour.toString(16)}"></u>`).join('') : '';
+      return w ? `<i style="--c:#${WEAPONS[w.id].colour.toString(16)}">${drawing(w.id)}x${w.n}<s>${dots}</s></i>` : '<i></i>';
+    }).join(''));
+    tags(g);
+  }
+  html(shout.querySelector('span')!, g instanceof Core ? (g.ready >= 1 && g.time < 40 ? 'Double tap: boost' : '') : 'Double tap: shout');
+  wide(shout.firstElementChild as HTMLElement, g instanceof Core ? g.ready : 1);
+  shout.hidden = !(g instanceof Core) && !(g instanceof Wake && g.shout >= 1 && g.runes.some((o) => !o.lit && o.s > g.s && o.s < g.s + 260));
 
   const word = g.words.splice(0).at(-1), say = $('say');
   if (word) {
@@ -252,8 +334,52 @@ function readout(g: Flight, dt: number): void {
   } else if (sayLeft > 0 && (sayLeft -= dt) <= 0) say.className = '';
   // One hint at a time, early on, and then never again.
   hintAt += dt;
-  const n = Math.floor(hintAt / 5.5);
+  const n = Math.floor(hintAt / (g instanceof Core ? 4.5 : 5.5));
   html($('hint'), hot.hidden || n > 0 ? g.hints[n] ?? '' : '');
+}
+
+let shownPower = 0, grewAt = -9;
+/** The numbers on the prizes, and what just hit you. */
+function tags(g: Core): void {
+  if (!view) return;
+  const root = $('tags'), list: { text: string; colour: string; cls: string; x: number; y: number; size: number }[] = [];
+  for (const p of g.pickups) {
+    const d = p.s - g.s, at = !p.gone && d > -2 && d < 240 ? view.glass(p.s, p.x, p.y) : null;
+    if (at) list.push({ text: `${p.kind === 'double' ? '' : drawing(p.kind)}${g.worth(p)}`, colour: `#${PICKUPS[p.kind].colour.toString(16).padStart(6, '0')}`, cls: p.count >= 5 || p.kind === 'double' ? 'most' : '', x: at.x, y: at.y, size: Math.min(1.9, Math.max(0.62, 58 / at.away)) * (1 + p.pop * 0.55) });
+  }
+  // Your firepower rides with the ship, so you never have to look for it.
+  const me = view.glass(g.s, g.x, g.y - 2.3);
+  if (me) {
+    if (g.firepower !== shownPower) {
+      shownPower = g.firepower;
+      grewAt = g.time;
+    }
+    list.push({ text: `${drawing('guns')}${short(g.firepower)}`, colour: '#ffb14a', cls: 'mine', x: me.x, y: me.y, size: 0.62 * (1 + 0.7 * Math.max(0, 1 - (g.time - grewAt) * 3)) });
+  }
+  if (g.parting) {
+    // Two turns and the way ahead, each with what it does to your light.
+    const mid = app.clientWidth / 2;
+    for (const w of g.parting.ways) {
+      const at = view.glass(g.parting.s, w.x, w.y), land = LANDS[w.land]!;
+      if (at) list.push({ text: `<span>${land.name}</span>Save ${short(g.carried)}`, colour: `#${land.colour.toString(16)}`, cls: 'way', x: w.x < 0 ? Math.max(78, Math.min(mid - 72, at.x)) : Math.min(app.clientWidth - 78, Math.max(mid + 72, at.x)), y: at.y, size: 1 });
+    }
+    const on = view.glass(g.parting.s, 0, 33);
+    if (on) list.push({ text: `<span>Straight on</span>Light x${g.rate * 2}`, colour: '#ff6a7a', cls: 'way', x: on.x, y: Math.min(on.y, app.clientHeight * 0.42) - 70, size: 1 });
+  }
+  if (g.phase === 'lost') list.length = 0;
+  else if (g.blame) {
+    const at = view.glass(g.s, g.blame.x, g.blame.y + 3.4);
+    if (at) list.push({ text: g.blame.by, colour: '#fff', cls: 'why', x: Math.min(app.clientWidth - 90, Math.max(90, at.x)), y: at.y, size: 1 });
+  }
+  while (root.children.length < list.length) root.append(document.createElement('b'));
+  while (root.children.length > list.length) root.lastChild!.remove();
+  list.forEach((t, i) => {
+    const el = root.children[i] as HTMLElement;
+    html(el, t.text);
+    el.className = t.cls;
+    el.style.setProperty('--c', t.colour);
+    el.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -50%) scale(${t.size.toFixed(3)})`;
+  });
 }
 
 // ---- Run ----
@@ -319,16 +445,18 @@ async function main(): Promise<void> {
         endedAt = now;
         sound.rest(2600);
         if (g instanceof Wake) saveKept(g);
+        if (g instanceof Core) comeHome(g);
       }
       screens();
     }
-    if (rest <= 0 && g.effects.some((e) => (e.kind === 'hurt' && e.size === 1) || e.kind === 'smash' || e.kind === 'cash' || e.kind === 'rune')) {
+    if (rest <= 0 && g.effects.some((e) => (e.kind === 'hurt' && e.size === 1) || e.kind === 'smash' || (e.kind === 'grab' && e.size >= 4) || e.kind === 'cash' || e.kind === 'stage' || e.kind === 'rune')) {
       hold = 0.06;
       rest = 0.4;
     }
-    sound.feed(cues.hear(g, now / 1000), { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : 0.3 + g.done * 0.4, flying: g.phase === 'running', music: g.phase === 'running' || g.phase === 'choosing' }, dt);
-    readout(g, was === 'running' ? dt : 0);
+    sound.feed(cues.hear(g, now / 1000), { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running', music: g.phase === 'running' || g.phase === 'choosing' }, dt);
     if (g.phase !== 'paused') view.draw(g, g.phase === 'choosing' ? dt * 0.1 : dt, g.phase === 'running');
+    // After drawing, so the numbers sit exactly on their prizes.
+    readout(g, was === 'running' ? dt : 0);
     g.effects.length = 0;
   };
   made.renderer.setAnimationLoop(frame);

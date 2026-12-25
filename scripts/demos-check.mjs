@@ -1,4 +1,4 @@
-// Plays the four demos from the production build in headless Chrome, with touches.
+// Plays the new core and the four demos from the production build in headless Chrome, with touches.
 // Usage: npm run build && npm run check:demos   (needs Playwright)
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -33,8 +33,9 @@ async function play(name) {
   const phase = () => page.evaluate(() => window.__game.phase);
   const calm = () => page.evaluate(() => { const g = window.__game; g.blocks = []; g.safe = 1e9; g.bullets = []; });
 
-  for (const [i, demo] of ['tail', 'wear', 'streak', 'wake'].entries()) {
-    await page.locator('#list button').nth(i).tap();
+  for (const [i, demo] of ['core', 'tail', 'wear', 'streak', 'wake'].entries()) {
+    if (i) { if (await page.locator('#past').isHidden()) await page.locator('#older').tap(); await page.locator(`#demos button`).nth(i - 1).tap(); }
+    else await page.locator('#list button').tap();
     await until(page, () => window.__game?.phase === 'running' && window.__game.time > 0.1);
     await calm();
     // Slide: the ship goes with the thumb.
@@ -53,7 +54,13 @@ async function play(name) {
     await tap();
     await until(page, () => window.__game.rest.double > 0);
     // A pause to choose: a stray tap does nothing, a real one picks.
-    if (demo === 'tail') {
+    if (demo === 'core') {
+      // The number is on the glass, right on the prize.
+      await page.evaluate(() => { const g = window.__game, p = g.pickups[2]; g.weapons = []; Object.assign(p, { kind: 'light', x: g.x, y: g.y, s: g.s + 150 }); });
+      await until(page, () => [...document.querySelectorAll('#tags b')].some((b) => b.className !== 'mine' && /\+(1[2-9]|[2-9]\d)/.test(b.textContent)));
+      await until(page, () => window.__game.pickups[2].gone);
+      if (await phase() === 'running') await page.evaluate(() => { const g = window.__game; g.power = 99; g.breath = 0; });
+    } else if (demo === 'tail') {
       if (await phase() === 'running') await page.evaluate(() => window.__game.place('wind'));
     } else if (demo === 'streak') await page.evaluate(() => { const g = window.__game; g.score = 5000; g.s = g.length / 5 - 4; });
     if (demo !== 'wear') {
@@ -81,6 +88,40 @@ async function play(name) {
     await until(page, () => window.__game.phase === 'paused');
     await page.locator('#again').tap();
     await until(page, () => window.__game.phase === 'running');
+    if (demo === 'core') {
+      // The road goes on, and what you see is still what you hit.
+      await page.evaluate(() => { const g = window.__game; g.power = 0; g.breath = 9; g.s = g.length - 520; });
+      await until(page, () => document.querySelectorAll('#tags .way').length === 3);
+      await page.waitForTimeout(150);
+      writeFileSync(`artifacts/demo-${name}-core-parting.png`, await page.screenshot());
+      // Take the turn to the right.
+      await page.evaluate(() => { const g = window.__game, w = g.parting.ways[1]; g.carried = 33.5; window.__land = w.land; const go = setInterval(() => { if (!g.parting) clearInterval(go); else { g.x = w.x; g.y = w.y; } }, 5); });
+      await until(page, () => window.__game.stage === 2);
+      assert.ok(await page.evaluate(() => window.__game.land === window.__land && window.__game.saved >= 33));
+      await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home') ?? '{}').light >= 33);
+      await page.waitForTimeout(500);
+      const same = await page.evaluate(() => {
+        const g = window.__game, m = window.__view.route.blocks, a = m.instanceMatrix.array;
+        return m.count === g.blocks.length && g.blocks.every((b, i) => Math.abs(a[i * 16 + 5] - (b.y1 - b.y0)) < 0.01 && Math.abs(a[i * 16 + 13] - (b.y0 + b.y1) / 2) < 0.01);
+      });
+      assert.ok(same, 'the picture and the rules disagree about the stones');
+      if (await phase() === 'choosing') await page.evaluate(() => window.__game.choose(0));
+      // Lose, bring light home, and build with it.
+      await page.evaluate(() => { const g = window.__game; g.saved = 400; while (g.phase === 'running') { g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } });
+      await page.getByText('Run over').waitFor();
+      await page.waitForTimeout(600);
+      await page.locator('#end [data-build="storm"]').tap();
+      await until(page, () => document.querySelectorAll('#end .town path.lit').length === 1);
+      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('untitled-flight:core:home')).built), ['storm']);
+      await page.locator('#again').tap();
+      await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
+      assert.ok(await page.evaluate(() => window.__game.has('storm') && window.__game.stage === 1));
+      await page.locator('#pause').tap();
+      await page.locator('#swap').tap();
+      await page.getByRole('heading', { name: 'The new core' }).waitFor();
+      console.log(`${name} core: ok`, JSON.stringify(cost));
+      continue;
+    }
     await page.evaluate(() => { const g = window.__game; if (g.section !== undefined) Object.assign(g, { section: 4, score: 99999 }); g.s = g.length - 2; });
     await until(page, () => ['won', 'choosing'].includes(window.__game.phase));
     if (await phase() === 'choosing') { await page.waitForTimeout(450); await page.locator('#ask button').first().tap(); }
@@ -92,7 +133,7 @@ async function play(name) {
     await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
     await page.locator('#pause').tap();
     await page.locator('#swap').tap();
-    await page.getByText('Four rough demos').waitFor();
+    await page.getByRole('heading', { name: 'The new core' }).waitFor();
     console.log(`${name} ${demo}: ok`, JSON.stringify(cost));
   }
   await browser.close();

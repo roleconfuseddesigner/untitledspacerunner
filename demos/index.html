@@ -16,16 +16,21 @@
   <body class="demos">
     <div id="app">
       <div id="stage" aria-hidden="true"></div>
+      <div id="tags" aria-hidden="true"></div>
       <div id="play">
         <div id="way" aria-hidden="true"><i></i></div>
         <div id="lives" role="img"></div>
         <div id="score"><strong></strong><span></span><div><i></i></div></div>
+        <div id="next" hidden><i></i></div>
+        <div id="titan" hidden><span>The titan</span><div><i></i></div></div>
+        <div id="stretch"></div>
         <div id="clock"></div>
         <div id="fps"></div>
         <button id="pause" type="button" aria-label="Pause"><i></i><i></i></button>
         <p id="say" aria-live="polite"></p>
         <div id="hot" hidden><div id="feed"></div><strong></strong><span></span></div>
-        <div id="shout" hidden><i></i><span>Double tap: shout</span></div>
+        <div id="shout" hidden><i></i><span></span></div>
+        <div id="slots" hidden></div>
         <p id="hint"></p>
       </div>
       <section id="ask" hidden>
@@ -34,15 +39,21 @@
         <div></div>
       </section>
       <section id="menu">
-        <h1>Four rough demos</h1>
-        <p id="lead">Same flight, four different games. About 90 seconds each.</p>
+        <h1>The new core</h1>
+        <p id="lead">Shoot it to make the number go up. Grab it before it’s gone.</p>
+        <div class="town"></div>
         <div id="list"></div>
-        <a href="%BASE_URL%">The first game</a>
-        <a href="%BASE_URL%roam/">Free flight</a>
+        <button id="older" type="button">Earlier versions</button>
+        <div id="past" hidden>
+          <div id="demos"></div>
+          <a href="%BASE_URL%">The first game</a>
+          <a href="%BASE_URL%roam/">Free flight</a>
+        </div>
       </section>
       <section id="end" hidden>
         <h2></h2>
         <p></p>
+        <div class="town"></div>
         <button id="again" type="button">Again</button>
         <button id="swap" type="button">Pick another demo</button>
         <button id="mute" type="button"></button>

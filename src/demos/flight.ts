@@ -38,12 +38,12 @@ const FOES: Record<FoeKind, { hp: number; r: number; name: string }> = {
 };
 
 export interface Bullet { x: number; y: number; d: number; vx: number; vy: number; vd: number; life: number; near: boolean }
-export interface Shot extends Traits { x: number; y: number; d: number; vx: number; vy: number; vd: number; damage: number; life: number; colour: number; hit: number[]; homing: boolean }
+export interface Shot extends Traits { x: number; y: number; d: number; vx: number; vy: number; vd: number; damage: number; life: number; colour: number; hit: number[]; homing: boolean; by?: string }
 export interface Spot { x: number; y: number; d: number }
 export interface Effect extends Spot { kind: string; size: number; colour?: number; to?: Spot }
 
 /** A pause to think. The game waits until you pick. */
-export interface Choice { title: string; note: string; style: 'cards' | 'line'; options: { name: string; text: string; colour: number }[]; pick: (i: number) => void }
+export interface Choice { title: string; note: string; style: 'cards' | 'line'; options: { name: string; text: string; colour: number; icon?: string; tag?: string }[]; pick: (i: number) => void }
 
 /** A part of you that can be hit on its own: a ship in the tail, or something bolted on. */
 export interface Limb { x: number; y: number; d: number; r: number; id: number }
@@ -77,6 +77,8 @@ export abstract class Flight {
   holes: Hole[] = [];
   caves: { from: number; to: number }[] = [];
   smashed = new Set<number>();
+  /** Goes up when a fresh route is built mid-run, so the picture knows to follow. */
+  leg = 0;
   foes: Foe[] = [];
   bullets: Bullet[] = [];
   shots: Shot[] = [];
@@ -98,17 +100,26 @@ export abstract class Flight {
   protected gun = { damage: 7, every: 0.15 };
   /** How much sturdier enemies are by the end. */
   protected tough = 0.8;
+  /** How sturdy the big one is. */
+  protected giant = 0.6;
+  /** Speed at the start, and how much is added by the end. */
+  protected pace: readonly [number, number] = [68, 16];
+  /** Seconds between waves, at the start and at the end. */
+  protected rhythm: readonly [number, number] = [4.6, 3.2];
+  /** Where the two caves start, as shares of the route. */
+  protected caveAt: readonly number[] = [0.3, 0.62];
   /** Where the big one waits. */
   protected titanAt = 0.8;
 
   start(seed: number): void {
     this.rng = new Rng(seed);
     Object.assign(this, {
-      phase: 'running', s: 0, x: 0, y: 18, vx: 0, vy: 0, speed: 70, time: 0, safe: 1.5, rolling: 0, looping: 0, boost: 0, kills: 0, light: 0, hull: 4, skim: 0, lastHit: '',
+      phase: 'running', s: 0, x: 0, y: 18, vx: 0, vy: 0, speed: this.pace[0], time: 0, safe: 1.5, rolling: 0, looping: 0, boost: 0, kills: 0, light: 0, hull: 4, skim: 0, lastHit: '',
       blocks: [], holes: [], caves: [], foes: [], bullets: [], shots: [], effects: [], words: [], choice: null, gunIn: 0, waveIn: 3, wave: 0, titanCame: false,
       asked: { x: 0, y: 0 }, want: { x: 0, y: 0 }, glide: { x: 0, y: 0 }, rest: { roll: 0, loop: 0, double: 0 },
     });
     this.smashed = new Set();
+    this.leg = 0;
     this.build();
     this.begin();
   }
@@ -123,6 +134,7 @@ export abstract class Flight {
   protected limbs(): Limb[] { return []; }
   protected limbHit(_id: number, _by: string): void { /* As below. */ }
   protected looped(): void { /* Only some demos use the loop. */ }
+  protected landed(_by: string, _e: Foe): void { /* A shot from something named has hit. */ }
   protected killed(_e: Foe): void { /* As above. */ }
   protected trick(_kind: string, _at?: Spot): void { /* As above. */ }
   protected abstract spawn(wave: number): void;
@@ -181,6 +193,10 @@ export abstract class Flight {
   // ---- The route ----
 
   get me(): Spot { return { x: this.x, y: this.y, d: 0 }; }
+  /** How hard the world pushes back. 0 at the start, and it may climb for ever. */
+  protected get heat(): number { return this.done; }
+  /** The most enemies at once. */
+  protected get crowd(): number { return 16; }
   get done(): number { return clamp(this.s / this.length, 0, 1); }
   /** Which way the route points, in radians. It wanders, but never away from the horizon. */
   static heading(s: number): number { return 0.42 * Math.sin(s / 330) + 0.26 * Math.sin(s / 141 + 1); }
@@ -195,14 +211,36 @@ export abstract class Flight {
   floor(_s: number): number { return 0; }
   roof(s: number): number { return lerp(TOP + 40, 32, this.inCave(s)); }
 
+  /** Stretches the space between stones, for demos that fly faster. */
+  protected spread(_s: number): number { return 1; }
+  /** Somewhere tight to put something good, but never inside a stone. */
+  protected nook(s: number, rng: Rng, least = 4): { x: number; y: number; s: number } {
+    let best = { x: 0, y: 16, s }, tight = Infinity;
+    for (let i = 0; i < 60; i++) {
+      const p = { s: s + rng.range(0, 60), x: 0, y: rng.range(6, 34) };
+      p.x = rng.range(-1, 1) * (this.half(p.s) - 5);
+      const { gap } = this.room(p.x, p.y, p.s), room = Math.min(gap, this.roof(p.s) - p.y - 2);
+      if (room > least && room < tight) [best, tight] = [p, room];
+    }
+    return best;
+  }
+
+  /** A fresh route under you, without ending the run. */
+  protected onward(): void {
+    Object.assign(this, { s: 0, blocks: [], holes: [], foes: [], bullets: [], shots: [], waveIn: 2.5, titanCame: false });
+    this.smashed = new Set();
+    this.build();
+    this.leg++;
+  }
+
   private build(): void {
     const { rng } = this, L = this.length;
-    this.caves = [0.3, 0.62].map((k) => ({ from: L * k, to: L * k + 520 }));
+    this.caves = this.caveAt.map((k) => ({ from: L * k, to: L * k + 520 }));
     const add = (x0: number, x1: number, y0: number, y1: number, s: number, long: number): void => {
       this.blocks.push({ x0, x1, y0, y1, s0: s, s1: s + long, id: this.blocks.length });
     };
     let last = '';
-    for (let s = 300; s < L - 60; s += rng.range(84, 128) * (1 + 0.45 * this.inCave(s + 60))) {
+    for (let s = 300; s < L - 60; s += rng.range(84, 128) * (1 + 0.45 * this.inCave(s + 60)) * this.spread(s)) {
       const w = this.half(s), high = Math.min(this.roof(s), 62), long = rng.range(5, 13);
       const kinds = ['left', 'right', 'low', 'high', 'hole', 'pillar', 'steps'].filter((k) => k !== last);
       const kind = kinds[Math.floor(rng.next() * kinds.length)]!;
@@ -257,7 +295,7 @@ export abstract class Flight {
     this.boost = Math.max(0, this.boost - dt);
     this.looping = Math.max(0, this.looping - dt);
     // A little faster all the way to the end.
-    this.speed = lerp(this.speed, 68 + 16 * this.done + (this.boost > 0 ? 34 : 0), approach(dt, 0.12));
+    this.speed = lerp(this.speed, this.pace[0] + this.pace[1] * this.done + (this.boost > 0 ? 34 : 0), approach(dt, 0.12));
     this.s += this.speed * dt;
     if (this.rolling > 0) {
       this.rolling -= dt;
@@ -331,7 +369,7 @@ export abstract class Flight {
   // ---- The fight ----
 
   protected add(kind: FoeKind, x: number, y: number, holds = ''): Foe {
-    const f = FOES[kind], hp = f.hp * (1 + this.done * this.tough) * (kind === 'titan' ? 0.6 : 1), od = kind === 'titan' ? 74 : kind === 'mite' ? this.rng.range(34, 52) : this.rng.range(46, 62);
+    const f = FOES[kind], hp = f.hp * (1 + this.heat * this.tough) * (kind === 'titan' ? this.giant : 1), od = kind === 'titan' ? 74 : kind === 'mite' ? this.rng.range(34, 52) : this.rng.range(46, 62);
     const e: Foe = {
       id: this.nextId++, kind, x, y, d: 190, vx: 0, vy: 0, vd: 0, hp, max: hp, r: f.r, ox: x, oy: y, od, timer: this.rng.range(1.2, 2.6), age: 0, mode: 'hold',
       burn: 0, chill: 0, frozen: 0, wet: 0, flash: 0, aim: { x: 0, y: 0 }, holds,
@@ -346,12 +384,12 @@ export abstract class Flight {
   }
 
   private fight(dt: number): void {
-    if ((this.waveIn -= dt) <= 0 && this.foes.length < 16) {
+    if ((this.waveIn -= dt) <= 0 && this.foes.length < this.crowd) {
       const big = this.foes.some((e) => e.kind === 'titan');
-      this.waveIn = big ? 5 : lerp(4.6, 3.2, this.done);
+      this.waveIn = big ? 5 : lerp(...this.rhythm, this.done);
       if (this.s > this.length * this.titanAt && !big && !this.titanCame) {
         this.titanCame = true;
-        this.add('titan', 0, 26);
+        this.arrive();
         this.fx('titan', { x: 0, y: 26, d: 120 }, 1);
         this.say('A titan blocks the way', true);
       } else this.spawn(this.wave++);
@@ -360,9 +398,17 @@ export abstract class Flight {
     this.shotsFly(dt);
     if ((this.gunIn -= dt) <= 0) {
       this.gunIn = this.gun.every;
-      if (this.shoot({ x: this.x, y: this.y, d: 2 }, this.gun.damage, {}, 0xffe6b0)) this.fx('gun', this.me, 1);
+      if (this.fire()) this.fx('gun', this.me, 1);
     }
   }
+  /** Your own gun. */
+  protected fire(): boolean { return this.shoot({ x: this.x, y: this.y, d: 2 }, this.gun.damage, {}, 0xffe6b0); }
+
+  /** The big one comes. */
+  protected arrive(): void { this.add('titan', 0, 26); }
+  /** How fast their shots fly, in metres a second. */
+  protected get sting(): number { return 62; }
+
   private move(e: Foe, dt: number): void {
     e.age += dt;
     e.flash = Math.max(0, e.flash - dt * 6);
@@ -431,7 +477,7 @@ export abstract class Flight {
       e.aim = { x: this.x + clamp(this.vx, -40, 40) * 0.2, y: this.y };
       this.fx('aim', e, 1);
     } else if (e.kind === 'gunner' || e.kind === 'jailer') {
-      e.timer = this.rng.range(1.9, 2.8);
+      e.timer = this.rng.range(1.9, 2.8) * (62 / this.sting) ** 2;
       this.spit(e, 0, 0);
     } else if (e.kind === 'titan') {
       // Two clear attacks, in turn: a fan with gaps, then a ring with a hole.
@@ -442,8 +488,8 @@ export abstract class Flight {
     } else e.timer = 1;
   }
   private spit(e: Foe, ox: number, oy: number): void {
-    const t = e.d / 62;
-    this.bullets.push({ x: e.x, y: e.y, d: e.d - e.r, vx: (this.x + ox - e.x) / t, vy: (this.y + oy - e.y) / t, vd: -62, life: 3.2, near: false });
+    const v = this.sting, t = e.d / v;
+    this.bullets.push({ x: e.x, y: e.y, d: e.d - e.r, vx: (this.x + ox - e.x) / t, vy: (this.y + oy - e.y) / t, vd: -v, life: 3.2, near: false });
     this.fx('spit', e, 1);
   }
 
@@ -495,6 +541,7 @@ export abstract class Flight {
         if (Math.hypot(old.x + p.vx * dt * t - e.x, old.y + p.vy * dt * t - e.y, old.d + p.vd * dt * t - e.d) > e.r + 0.9) continue;
         p.hit.push(e.id);
         this.strike(e, p.damage, p);
+        if (p.by) this.landed(p.by, e);
         if (!p.wind || p.hit.length > 3) p.life = 0;
       }
     }
@@ -567,12 +614,12 @@ export abstract class Flight {
     }
     return best;
   }
-  shoot(from: Spot, damage: number, traits: Traits, colour: number, homing = false, spread = 0): boolean {
+  shoot(from: Spot, damage: number, traits: Traits, colour: number, homing = false, spread = 0, by = ''): boolean {
     const t = this.nearest(from, 100);
     if (!t || this.shots.length > 160) return false;
     const v = homing ? 120 : 260, time = Math.hypot(t.x - from.x, t.y - from.y, t.d - from.d) / v;
     const dx = t.x + t.vx * time - from.x + this.rng.range(-spread, spread), dy = t.y + t.vy * time - from.y + this.rng.range(-spread, spread), dd = t.d + t.vd * time - from.d, n = Math.hypot(dx, dy, dd) || 1;
-    this.shots.push({ ...from, vx: (dx / n) * v, vy: (dy / n) * v, vd: (dd / n) * v, damage, life: homing ? 1.8 : 0.6, colour, hit: [], homing, ...traits });
+    this.shots.push({ ...from, vx: (dx / n) * v, vy: (dy / n) * v, vd: (dd / n) * v, damage, life: homing ? 1.8 : 0.6, colour, hit: [], homing, by, ...traits });
     return true;
   }
   private kill(e: Foe): void {

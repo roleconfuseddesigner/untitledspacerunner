@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, color, dot, float, fract, max, mix, normalize, positionGeometry, positionLocal, positionView, screenCoordinate, sin, smoothstep, vec2, vec3 } from 'three/tsl';
+import { attribute, dot, float, fract, max, mix, normalize, positionGeometry, positionLocal, positionView, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import type { Pose } from '../render/parts';
 import type { Shader } from '../render/look';
 import type { Vec3 } from '../sim/track';
@@ -59,25 +59,48 @@ export class Route {
   private path = new Path(0);
   private blocks: THREE.InstancedMesh | null = null;
   private gone = 0;
+  /** The stone you are about to hit, and how brightly it warns you. */
+  private readonly warned = uniform(-1);
+  private readonly alarm = uniform(0);
+  // Made once and kept, so a new stretch never waits for a new shader.
+  private readonly plain = new THREE.MeshLambertNodeMaterial({ vertexColors: true, flatShading: true });
+  private readonly edged: THREE.MeshLambertNodeMaterial;
   private readonly sky: THREE.Mesh;
+  private readonly fog = new THREE.Fog(0, 90, 640);
+  private readonly sun = new THREE.DirectionalLight(0, 3.4);
+  private readonly fill = new THREE.DirectionalLight(0, 1.5);
+  private readonly dome = new THREE.HemisphereLight(0, 0, 1.5);
+  /** The colours of this land. They can change mid-run without a new shader. */
+  private readonly tint = Object.fromEntries(['sky', 'high', 'sun', 'near', 'rock', 'dark', 'floor', 'glint'].map((k) => [k, uniform(new THREE.Color())])) as unknown as Record<keyof Mood, Shader>;
 
-  constructor(scene: THREE.Scene, private readonly mood: Mood, private readonly back: number) {
+  constructor(scene: THREE.Scene, private mood: Mood, private readonly back: number) {
     scene.add(this.group);
-    scene.fog = new THREE.Fog(mood.near, 90, 640);
-    const sun = new THREE.DirectionalLight(mood.sun, 3.4);
+    const sun = this.sun, fill = this.fill;
+    scene.fog = this.fog;
     sun.position.set(-0.5, 0.75, -0.35);
-    const fill = new THREE.DirectionalLight(mood.high, 1.5);
     fill.position.set(0.4, 0.5, 1);
-    scene.add(sun, fill, new THREE.HemisphereLight(mood.near, mood.dark, 1.5));
+    scene.add(sun, fill, this.dome);
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
     const d = normalize(positionLocal) as Shader, to = vec3(0, 0.1, -1).normalize() as Shader, near = max(dot(d, to), 0) as Shader;
-    const air = mix(color(mood.near), mix(color(mood.sky), color(mood.high), smoothstep(0.25, 0.8, d.y)), smoothstep(-0.02, 0.32, d.y)) as Shader;
+    const air = mix(this.tint.near, mix(this.tint.sky, this.tint.high, smoothstep(0.25, 0.8, d.y)), smoothstep(-0.02, 0.32, d.y)) as Shader;
     const bands = smoothstep(0.55, 0.6, (d.y.mul(46).add(d.x.mul(5).sin().mul(1.4)) as Shader).sin()).mul(smoothstep(0.03, 0.1, d.y)).mul(smoothstep(0.4, 0.16, d.y)) as Shader;
-    m.colorNode = air.add(color(mood.sun).mul(near.pow(26).mul(0.75))).add(bands.mul(0.09)).add(color(mood.sun).mul(smoothstep(0.9915, 0.9925, near)).mul(2.6));
+    m.colorNode = air.add(this.tint.sun.mul(near.pow(26).mul(0.75))).add(bands.mul(0.09)).add(this.tint.sun.mul(smoothstep(0.9915, 0.9925, near)).mul(2.6));
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 20), m);
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -1;
     scene.add(this.sky);
+    this.edged = this.stoneLook();
+    this.paint(mood);
+  }
+  /** Moves to another land. Build the canyon afterwards. */
+  paint(mood: Mood): void {
+    this.mood = mood;
+    for (const k of Object.keys(mood) as (keyof Mood)[]) ((this.tint[k] as unknown as { value: THREE.Color }).value).set(mood[k]);
+    this.fog.color.set(mood.near);
+    this.sun.color.set(mood.sun);
+    this.fill.color.set(mood.high);
+    this.dome.color.set(mood.near);
+    this.dome.groundColor.set(mood.dark);
   }
 
   spot(s: number, x: number, y: number): Vec3 { return this.path.spot(s, x, y); }
@@ -121,40 +144,53 @@ export class Route {
         stone.quad(at(s, i), at(s, i + 1), at(s + LONG, i + 1), at(s + LONG, i), paint);
       }
     }
-    const m = new THREE.MeshLambertNodeMaterial({ vertexColors: true, flatShading: true });
-    const all = stone.mesh(m);
+    const all = stone.mesh(this.plain);
     all.frustumCulled = false;
     this.group.add(all, this.stones(g));
   }
 
-  /** The stones you dodge. Bright edges show exactly what counts as a hit. */
-  private stones(g: Flight): THREE.InstancedMesh {
-    const box = new THREE.BoxGeometry(1, 1, 1), n = g.blocks.length, { mood } = this;
-    const dims = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
-    box.setAttribute('dims', dims);
+  /** How a stone looks. Bright edges show exactly what counts as a hit. */
+  private stoneLook(): THREE.MeshLambertNodeMaterial {
     const m = new THREE.MeshLambertNodeMaterial({ flatShading: true });
-    const size: Shader = attribute('dims', 'vec3'), p: Shader = positionGeometry, off = size.mul(0.5).sub(p.mul(size).abs()) as Shader;
+    const dims: Shader = attribute('dims', 'vec4'), size = dims.xyz as Shader, p: Shader = positionGeometry, off = size.mul(0.5).sub(p.mul(size).abs()) as Shader;
     // Metres to the second nearest side: small only along an edge.
     const lo = off.x.min(off.y).min(off.z) as Shader, hi = off.x.max(off.y).max(off.z) as Shader, second = off.x.add(off.y).add(off.z).sub(lo).sub(hi) as Shader;
     const edge = smoothstep(0.55, 0.3, second) as Shader;
-    m.colorNode = mix(mix(color(mood.rock), color(mood.dark), 0.2), color(mood.rock).mul(1.25), smoothstep(0, 1, p.y.add(0.5)));
+    m.colorNode = mix(mix(this.tint.rock, this.tint.dark, 0.2), this.tint.rock.mul(1.25), smoothstep(0, 1, p.y.add(0.5)));
     // Their own faint light, as you mostly see their shaded side.
-    m.emissiveNode = color(mood.glint).mul(edge).mul(float(0.85)).add(color(mood.rock).mul(0.2));
+    const calm = this.tint.glint.mul(edge).mul(float(0.85)).add(this.tint.rock.mul(0.2)) as Shader;
+    // On your line, the whole stone turns red.
+    const hot = smoothstep(0.6, 0.4, dims.w.sub(this.warned).abs()).mul(this.alarm) as Shader;
+    m.emissiveNode = mix(calm, vec3(1, 0.03, 0.09).mul(edge.mul(2.4).add(0.5)), hot);
     // Stone between you and the camera thins out, so it never hides the ship.
     m.opacityNode = smoothstep(this.back * 0.3, this.back * 0.85, positionView.z.negate()).sub((fract(sin(dot(screenCoordinate.xy, vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader).mul(0.98)).add(0.5);
     m.alphaTest = 0.5;
-    const mesh = new THREE.InstancedMesh(box, m, Math.max(1, n)), pose = new Float64Array(12), t = new THREE.Matrix4();
+    return m;
+  }
+
+  /** The stones you dodge. */
+  private stones(g: Flight): THREE.InstancedMesh {
+    const box = new THREE.BoxGeometry(1, 1, 1), n = g.blocks.length;
+    const dims = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 4), 4);
+    box.setAttribute('dims', dims);
+    const mesh = new THREE.InstancedMesh(box, this.edged, Math.max(1, n)), pose = new Float64Array(12), t = new THREE.Matrix4();
     g.blocks.forEach((b: Block, i) => {
       const w = b.x1 - b.x0, h = b.y1 - b.y0, l = b.s1 - b.s0;
       this.pose(pose, (b.s0 + b.s1) / 2, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
       t.set(pose[0]! * w, 0, pose[6]! * l, pose[9]!, 0, h, 0, pose[10]!, pose[2]! * w, 0, pose[8]! * l, pose[11]!, 0, 0, 0, 1);
       mesh.setMatrixAt(i, t);
-      dims.setXYZ(i, w, h, l);
+      dims.setXYZW(i, w, h, l, i);
     });
     mesh.frustumCulled = false;
     this.blocks = mesh;
     this.gone = 0;
     return mesh;
+  }
+
+  /** Turns the stone you are about to hit red. */
+  warn(id: number | null, much: number): void {
+    if (id !== null) this.warned.value = id;
+    this.alarm.value = id === null ? 0 : much;
   }
 
   update(g: Flight, eye: THREE.Vector3): void {

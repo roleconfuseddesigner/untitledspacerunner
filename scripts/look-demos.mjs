@@ -22,8 +22,12 @@ for (const shot of shots) {
   }
   if (demo !== 'menu') await page.evaluate(([to, extra]) => {
     const g = window.__game;
+    if (extra.startsWith('late')) { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.stage = 4; g.deep = 3; g.turns = 2; g.land = Number(extra[4] ?? 0); g.firepower = 20000; g.carried = 340; for (const id of ['rockets', 'laser', 'drones', 'blades']) for (let i = 0; i < 4; i++) g.gain(id); g.leg = 9; g.phase = 'running'; g.choice = null; }
+    if (extra === 'fork') { for (let i = 0; i < 260; i++) { g.safe = 1; g.step(); if (g.phase === 'choosing') g.choose(0); } g.carried = 140; g.part(true); if (g.phase === 'choosing') g.choose(0); for (let i = 0; i < 170; i++) g.step(); g.effects.length = 0; return; }
+    if (extra === 'end') { g.safe = 0; for (let i = 0; i < 9 && g.phase !== 'lost'; i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } return; }
+    if (extra === 'link') { for (const id of ['rockets', 'laser', 'blades']) g.gain(id); g.offerLink('Titan down'); return; }
     // A simple autopilot: head for the roomiest nearby spot.
-    for (let t = 0; t < 9000 && g.s < to && !['won', 'lost'].includes(g.phase); t++) {
+    for (let t = 0; t < 9000 && (g.s < to || extra === 'stone') && !['won', 'lost'].includes(g.phase); t++) {
       if (g.phase === 'paused') g.resume();
       if (g.phase === 'choosing') { if (extra === 'ask') break; g.choose(Math.min(1, g.choice.options.length - 1)); }
       if (t % 10 === 0) {
@@ -35,13 +39,16 @@ for (const shot of shots) {
           if (c > best) { best = c; aim = [x, y]; }
         }
         const r = g.runes?.find((o) => !o.lit && o.s > g.s && o.s < g.s + 110);
-        g.aim_ = r ? [r.x, r.y] : aim;
+        const p = g.pickups?.find((o) => !o.gone && o.s > g.s && o.s < g.s + 170);
+        g.aim_ = r ? [r.x, r.y] : p ? [p.x, p.y] : aim;
       }
-      g.hull = 4; g.safe = Math.max(g.safe, 0.02);
+      g.hull = g.pickups ? 3 : 4; g.safe = Math.max(g.safe, 0.02);
       g.drag((g.aim_[0] - g.x) * 0.06, (g.aim_[1] - g.y) * 0.06);
       if (extra === 'cash' && g.s > to - 14) { g.double(); extra = ''; }
       if (extra === 'ring' && g.s > to - 22) { g.flick(0, 1); extra = ''; }
+      if (extra === 'hurt' && g.s > to - 8) { g.safe = 0; g.hurt('A charger', { x: g.x + 2, y: g.y + 1, d: 0 }); extra = 'x'; }
       if (extra === 'whip' && g.s > to - 22) g.drag(1.5, 0.5);
+      if (extra === 'stone' && g.s > to) { const b = g.blocks.find((o) => o.s0 > g.s + 40 && o.s0 < g.s + 110); if (b) { g.x = (Math.max(b.x0, -20) + Math.min(b.x1, 20)) / 2; g.y = Math.min(24, (b.y0 + Math.min(b.y1, 40)) / 2); g.vx = g.vy = 0; g.step(); g.effects.length = 0; g.pause(); g.phase = 'paused'; window.__view.draw(g, 0.016, true); document.getElementById('end').style.display = 'none'; break; } }
       g.step();
       if (t % 4 === 0) window.__view.sparks.hear(g);
       g.effects.length = 0;
