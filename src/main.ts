@@ -1,5 +1,6 @@
 import './style.css';
 import { enableOffline } from './platform/offline';
+import { CRASH_TAIL_MS, Sound } from './platform/sound';
 import { SaveStore } from './platform/storage';
 import { capture } from './render/capture';
 import { createGraphics, onGraphicsLost } from './render/renderer';
@@ -21,18 +22,21 @@ const newSeed = (): number => fixedSeed ?? (Math.random() * 2 ** 32) >>> 0;
 const store = new SaveStore(() => window.localStorage);
 const save = store.data;
 const hud = new Hud();
+const sound = new Sound(save);
 const game = new Game(newSeed(), save.mode, save.tuning);
 const app = document.getElementById('app')!;
 
 let started = false;
 let touched = false;
 let newBest = false;
+/** What there was to beat on the run that just ended. */
+let bestBefore = 0;
 let crashedAt = 0;
 let dirty = true;
 let lastTouchWasSwipe = false;
 
 const showState = (): void => {
-  hud.showScreen(game, newBest, save.best[game.mode]);
+  hud.showScreen(game, newBest, game.phase === 'crashed' ? bestBefore : save.best[game.mode]);
   dirty = true;
 };
 
@@ -45,6 +49,7 @@ const startRun = (): void => {
 const pause = (): void => {
   if (game.phase !== 'running') return;
   game.pause();
+  sound.rest();
   gestures.reset();
   showState();
 };
@@ -86,6 +91,12 @@ let homeArea = 0;
 const inPanel = (e: Event): boolean => (e.target as Element | null)?.closest?.('#panel') != null;
 const onButton = (e: Event): boolean => (e.target as Element | null)?.closest?.('button') != null;
 
+/** Phones only start audio during a real touch, so ask at the end of each one. */
+const allowSound = (): void => {
+  if (game.phase === 'running') sound.wake();
+};
+window.addEventListener('touchend', allowSound);
+
 let hold = { id: -1, timer: 0, x: 0, y: 0 };
 const endHold = (): void => {
   clearTimeout(hold.timer);
@@ -120,6 +131,7 @@ window.addEventListener('pointerup', (e) => {
   if (e.pointerId === hold.id) endHold();
   lastTouchWasSwipe = false;
   gestures.up(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+  allowSound();
 });
 window.addEventListener('pointercancel', (e) => {
   if (e.pointerId === hold.id) endHold();
@@ -158,12 +170,18 @@ window.addEventListener('keydown', (e) => {
   if (arrow && !e.repeat) game.flick(...arrow);
   else if (e.key === 'p' || e.key === 'Escape') pause();
   else if ((e.key === ' ' || e.key === 'Enter') && !onButton(e)) advance(Infinity);
+  allowSound();
 });
 
 // ---- Leaving the app ----
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-window.addEventListener('pagehide', pause);
+const leave = (): void => {
+  pause();
+  // The crash card may still be ringing out.
+  sound.rest();
+};
+document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+window.addEventListener('pagehide', leave);
 window.addEventListener('blur', pause);
 const sideways = matchMedia('(orientation: landscape) and (max-height: 500px) and (pointer: coarse)');
 sideways.addEventListener('change', () => { if (sideways.matches) pause(); });
@@ -235,9 +253,11 @@ async function main(): Promise<void> {
       if ((game.phase as string) === 'crashed') {
         owed = 0;
         crashedAt = now;
+        bestBefore = save.best[game.mode];
         newBest = store.record(game.mode, game.distance);
         gestures.reset();
         showState();
+        sound.rest(CRASH_TAIL_MS);
       }
       frames++;
       worst = Math.max(worst, gap);
@@ -253,6 +273,8 @@ async function main(): Promise<void> {
       since = now;
     }
 
+    // Drawing empties the list of effects, so listen to them first.
+    sound.update(game, dt);
     hud.update(game, dt);
     // Nothing moves while paused, so save battery.
     if (started && (dirty || game.phase === 'running' || game.phase === 'crashed')) {

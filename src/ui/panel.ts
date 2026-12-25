@@ -55,6 +55,12 @@ export class Panel {
     }
     kids.push(el('h3', { textContent: 'Controls' }), modes);
 
+    kids.push(
+      el('h3', { textContent: 'Sound' }),
+      el('p', { textContent: 'Plays alongside your audiobook and never stops it.' }),
+      ...this.switches([['sounds', 'Sounds'], ['music', 'Music']]),
+    );
+
     let group = '';
     for (const f of TUNING_FIELDS) {
       if (f.group !== group) {
@@ -75,15 +81,10 @@ export class Panel {
       kids.push(el('label', {}, f.label, out, input));
     }
 
-    kids.push(el('h3', { textContent: 'Display' }));
-    for (const [key, text] of [['showFps', 'Show frames per second'], ['showAim', 'Show aim marker']] as const) {
-      const box = el('input', { type: 'checkbox', checked: save[key] });
-      box.onchange = () => {
-        save[key] = box.checked;
-        onChange();
-      };
-      kids.push(el('label', {}, text, box));
-    }
+    kids.push(
+      el('h3', { textContent: 'Display' }),
+      ...this.switches([['showFps', 'Show frames per second'], ['showAim', 'Show aim marker']]),
+    );
 
     const copy = el('button', { type: 'button', className: 'main', textContent: 'Copy settings' });
     const actions = el('div', { className: 'actions' }, copy);
@@ -112,6 +113,18 @@ export class Panel {
       el('div', { className: 'actions' }, swap),
     );
     this.root.replaceChildren(...kids);
+  }
+
+  private switches(list: readonly (readonly ['sounds' | 'music' | 'showFps' | 'showAim', string])[]): Node[] {
+    const { save, onChange } = this.hooks;
+    return list.map(([key, text]) => {
+      const box = el('input', { type: 'checkbox', className: 'switch', checked: save[key] });
+      box.onchange = () => {
+        save[key] = box.checked;
+        onChange();
+      };
+      return el('label', {}, text, box);
+    });
   }
 
   private async copy(button: HTMLButtonElement, actions: HTMLElement): Promise<void> {
