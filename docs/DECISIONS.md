@@ -137,3 +137,31 @@ Newest last. Each entry says what was chosen and why.
   didn't help.
 - **Sound is made in code too.** Music is off by default and sound is set to mix
   with other audio. Still to be heard and checked on the iPhone.
+
+## The impact pass, after the owner played the first real look
+- **Owner's feedback:** too flat, 4 out of 10. Effects lack oomph, sounds are too
+  mellow, shards look flat, pillars make no sense in the world, and the demo was
+  almost clearer. Wants it like the boss picture in `reference/`, at 60 fps.
+- **What was wrong:** the middle tones were about 40% brighter than the picture,
+  and nothing glowed. Now the scene is drawn brighter than a screen can show and
+  `post.ts` turns the excess into glow, with deep contrast and dark corners.
+- **It replaces a copy Three.js made anyway,** so the extra cost is only the glow,
+  which works on pictures a quarter of the size or smaller. Still to be measured
+  on the iPhone.
+- **Haze never burns out.** Enemies appear in front of the sun, so only the sky
+  carries the hot light.
+- **Warnings ask the rules.** `threat.ts` says what will hit you if you hold this
+  line. The sight, the walls, the beams and the sound all use it, so a warning
+  is never a guess.
+- **The sight turns red, closes in and points at open lanes.** That is where the
+  eyes already are.
+- **Every power-up can be shot up to x5,** not only gates. The number means
+  something for each: Magnet's is what each shard is worth, Nova's is how many
+  blasts, Repair's is shields.
+- **Hit-stop:** big hits freeze the rules for 45 to 120 thousandths of a second,
+  never more than about twice a second.
+- **Obstacles belong to the world** and grow out of the side they block, running
+  off the edge, so it is plain there is no way round there.
+- **Upgrades feel predictable, and merging alone would not fix that** (owner's
+  view, agreed). A design with limited slots where order matters is proposed.
+  Not agreed yet.

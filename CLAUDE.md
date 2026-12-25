@@ -7,14 +7,15 @@
 Mood images are in `reference/`. Match them.
 
 ## Current stage
-The look, and level-ups. The owner loved the fun test, then asked for real art,
-level-up cards, builds, gold and things worth shooting.
-Status: built. Waiting for the owner's feedback.
+The impact pass: glow, darker land, explosions, clearer warnings, louder sound.
+Status: in progress on branch `impact`.
 
-Suggested next, not yet agreed: "the wing", small ships that fly beside you,
-merge in threes and share bonuses, as in auto battlers. Then rule-breakers after
-each boss, computer rivals, and the village (cargo can hold blueprints for it).
-Later: iPhone stress test, engine choice (Three.js or Godot), more biomes,
+Waiting for the owner's answer: replace the upgrade cards with "the chain", five
+slots where order matters and a full ship must sell to buy. The owner says the
+current upgrades are too predictable and not exclusive enough, and that merging
+alone is too simple. Do not build it without a yes.
+Later: rule-breakers after each boss, computer rivals, the village (cargo can
+hold blueprints for it), iPhone stress test, engine choice, more biomes, and a
 Capacitor app on TestFlight via a cloud Mac.
 
 ## Stack
@@ -41,8 +42,10 @@ URL options: `?webgl2`, `?seed=7`, `?debug` (test hooks).
 - `src/sim/`: the rules. No graphics or browser code. Runs at 120 steps a second.
   Combat is `combat.ts`. Paths, upgrades and fusions are `upgrades.ts`.
 - `src/render/`: draws the rules' state and never changes it. `look.ts` holds the
-  palette, light and haze that everything shares. Sky, land, ship, walls and
+  palette, light and haze that everything shares. `post.ts` makes the glow: colours above
+  1 shine, lit surfaces stay below 1. Sky, land, ship, walls and
   battle each have their own file.
+- `src/sim/threat.ts`: what is about to hit you. Every warning uses it.
 - `src/ui/`, `src/platform/`: screens, tuning panel, saving, offline.
 - `tests/bot.ts`: the automated player for obstacles, with human reactions.
 - `tests/fighter.ts`: the automated player for the full game. Use it to compare
