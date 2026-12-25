@@ -349,8 +349,8 @@ export function quadMaterial(): THREE.Material {
   const bubbleAlpha = within(0.97).mul(r.pow(6).mul(0.8).add(0.05).add(glint.mul(0.22)).add(band(0.9, 0.96).mul(0.4)));
 
   // A dark medal with a thin bright rim, so its sign shows on any background.
-  const badge = mix(rgb, plum, within(0.6));
-  const badgeAlpha = max(max(within(0.6).mul(0.5), band(0.6, 0.67)), halo.pow(1.5).mul(1.5).mul(float(1).sub(within(0.6))));
+  const badge = mix(mix(rgb, white, band(0.6, 0.67).mul(0.4)), plum, within(0.6));
+  const badgeAlpha = max(max(within(0.6).mul(0.6), band(0.6, 0.67)), halo.pow(1.5).mul(1.5).mul(float(1).sub(within(0.6))));
 
   const kinds: [number, Shader, Shader][] = [
     [QUAD.eye, eye, eyeAlpha], [QUAD.orb, orb, orbAlpha], [QUAD.ring, rgb, ringAlpha], [QUAD.glow, rgb, glowAlpha],

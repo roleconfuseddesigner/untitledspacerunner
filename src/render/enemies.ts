@@ -4,9 +4,9 @@ import type { Blasts } from './blasts';
 import { Carver, joint, newPose, type Parts, PLATE, QUAD, SHELL } from './parts';
 import type { Stage } from './stage';
 
-const CORAL = 0xff5a3c;
+/** An enemy's eye, and anything else you should shoot. */
+export const CORAL = 0xff5a3c;
 const DANGER = 0xffc21a;
-const INNER = 0x6a2a40;
 
 /** What the drawing remembers about each enemy, to give it weight. */
 interface Memory {
@@ -70,7 +70,7 @@ export class Enemies {
     m.y = e.y;
     if (e.kind === 'swarm') this.drawDart(e);
     else if (e.kind === 'shooter') this.drawSentinel(e, m, dt);
-    else if (e.kind === 'armoured') this.drawHulk(e, m, dt);
+    else if (e.kind === 'armoured') this.drawHulk(e, m);
   }
 
   private eye(x: number, y: number, z: number, size: number, colour: number): void {
@@ -105,12 +105,11 @@ export class Enemies {
     this.eye(0, 0, 1.5, 1.05 * (warning ? 1.35 + ready * 0.45 : 1), warning ? DANGER : CORAL);
   }
 
-  private drawHulk(e: Enemy, m: Memory, dt: number): void {
+  private drawHulk(e: Enemy, m: Memory): void {
     const { stage } = this;
     const flash = e.flash > 0 ? 1 : 0;
     const warning = e.charge < WARN_SECONDS;
     const ready = clamp(1 - e.charge / WARN_SECONDS, 0, 1);
-    void dt;
     joint(this.body, stage.at(this.body, e.d, e.x, e.y), 0, 0, 0, m.roll * 0.4, 0.05 * Math.sin(e.age * 1.3));
     this.hulks.add(this.body, stage.origin, 1, 1, 1, 0xffffff, flash);
     // One plate goes at each fifth of its health, so progress is easy to see.
@@ -127,5 +126,3 @@ export class Enemies {
     for (const n of [-1, 0, 1]) this.eye(0, n * 1.2, 1.5 + (n === 0 ? 0.25 : 0), size, warning ? DANGER : CORAL);
   }
 }
-
-export { CORAL, DANGER, INNER };
