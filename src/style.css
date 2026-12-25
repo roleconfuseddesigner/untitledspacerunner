@@ -87,8 +87,9 @@ input:focus-visible {
   position: absolute;
   z-index: -1;
   inset: calc(var(--top) * -1 - 10px) calc(var(--right) * -1 - 16px) auto calc(var(--left) * -1 - 16px);
-  height: calc(var(--top) + 170px);
-  background: linear-gradient(rgb(var(--dusk) / 62%), rgb(var(--dusk) / 34%) 60%, transparent);
+  height: calc(var(--top) + 190px);
+  /* Strong enough to read against the pale moon, then gone. */
+  background: linear-gradient(rgb(var(--dusk) / 62%) calc(var(--top) + 100px), transparent);
   pointer-events: none;
 }
 #score {
@@ -293,7 +294,10 @@ input:focus-visible {
 }
 #boss span {
   display: block;
-  margin-top: 5px;
+  width: fit-content;
+  margin: 5px auto 0;
+  padding: 0 10px 1px;
+  background: rgb(var(--dusk) / 60%);
 }
 
 
@@ -426,7 +430,7 @@ em {
 }
 #screen[data-phase='ready'],
 #screen[data-phase='loading'] {
-  background: linear-gradient(rgb(var(--dusk) / 30%), transparent 45%, transparent 62%, rgb(var(--dusk) / 78%) 82%);
+  background: linear-gradient(rgb(var(--dusk) / 45%) 30%, transparent 52%, transparent 62%, rgb(var(--dusk) / 78%) 82%);
 }
 #screen[data-phase='crashed'],
 #screen[data-phase='failed'] {
