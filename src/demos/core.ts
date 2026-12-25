@@ -1,20 +1,28 @@
 import { approach, clamp } from '../sim/maths';
 import { Rng } from '../sim/rng';
 import { Flight, type Block, type Foe, type FoeKind, type Readout, type Spot } from './flight';
-import type { BuildingId } from './town';
+import { type BuildingId, OPENS } from './town';
 
 // The new core. Shoot a prize to make its number go up, then grab it before it's
-// gone. What you grab is yours for the whole run, and the swarm grows to meet it.
-// After each titan the way opens: straight on is richer and harder, and a turn
-// saves your light and starts calmer in a new land. Nothing here levels off.
+// gone. What you grab is yours for the whole run. Enemies grow with the clock and
+// never with you, so getting stronger is always worth it. After each titan the way
+// opens: straight on is richer and harder, and a turn saves your light. The sun is
+// the clock. It sets after ten minutes, and if you are still flying, you go home.
 
+/** Seconds of daylight. The last minute is the wildest. */
+export const DAY = 600;
+export const LAST_LIGHT = DAY - 60;
+/** Metres of town you fly out over, and home through. */
+export const TOWN_LONG = 420;
 /** The most a prize can count up to. */
 export const MOST = 5;
 /** Drawn copies of one weapon. Past this, each one simply hits harder. */
 export const SHOWN = 5;
 export const SLOTS = 4;
-/** Where the titan waits, in metres. */
-const BOSS = 6400;
+/** Where the titan waits, as a share of the stretch. */
+const BOSS = 0.615;
+/** Metres to the first stone, once you leave the town. */
+const OPENING = TOWN_LONG + 200;
 /** Damage for one step up at the start. Later ones take more, so your guns must keep up. */
 const STEP_UP = 30;
 /** Firepower at the start. Everything you fire scales with it. */
@@ -66,9 +74,9 @@ export interface Pickup { id: number; kind: PickupKind; x: number; y: number; s:
 export interface Ring { x: number; y: number; d: number; wait: number; hit: number[] }
 
 export class Core extends Flight {
-  readonly length = 10400;
+  length = 10400;
   readonly hints = ['Line up. Your gun counts it up', 'Fly into it before it passes', 'Red stone is in your way', 'Double tap to boost through it'];
-  protected titanAt = BOSS / this.length;
+  protected titanAt = BOSS;
   protected caveAt = [0.17, 0.42];
   protected giant = 0.72;
   protected tough = 0;
@@ -83,9 +91,15 @@ export class Core extends Flight {
   carried = 0;
   saved = 0;
   /** Where the ways part, and what lies left and right. Straight on is always open. */
-  parting: { s: number; ways: [Turn, Turn] } | null = null;
+  parting: { s: number; ways: Turn[] } | null = null;
   /** Extra firepower to start with, from the ship upgrades. */
   headStart = 0;
+  /** What you built since the last run. It rises as you fly out. */
+  fresh: BuildingId | null = null;
+  /** The sun is down and you are on your way back. */
+  homeward = false;
+  /** Seconds left of the calm after a turn. */
+  private lull = 0;
   titans = 0;
   metres = 0;
   links: Link[] = [];
@@ -111,27 +125,32 @@ export class Core extends Flight {
   private reload: Record<WeaponId, number> = { rockets: 0, drones: 0, laser: 0, lightning: 0, blades: 0, wave: 0 };
 
   /** Stones sit further apart as you fly faster, but not by as much. So it still gets harder. */
-  protected spread(_s: number): number { return 1.3 * (this.swift / 78) ** 0.55; }
+  verge(s: number): number {
+    if (!this.homeward && this.stage !== 1) return 0;
+    return 46 * clamp((TOWN_LONG + 40 - s) / 90, 0, 1);
+  }
+  protected spread(_s: number): number { return 1.3 * (this.swift / 78) ** 0.62; }
   has(b: BuildingId): boolean { return this.town.includes(b); }
   get slots(): number { return SLOTS + (this.has('dock') ? 1 : 0); }
   get most(): number { return this.has('wall') ? 4 : 3; }
-  // Everything below climbs with the heat and never levels off. That is the promise.
-  /** Straight on adds a whole step. A turn drops you back, but each land starts a little hotter. */
-  get heat(): number { return this.deep - 1 + this.turns * (0.85 + this.turns * 0.035) + this.done; }
+  /** How far the sun has gone, from 0 at the start to 1 at sunset. */
+  get day(): number { return Math.min(1, this.time / DAY); }
+  get lastLight(): boolean { return this.time >= LAST_LIGHT && !this.homeward; }
+  // Enemies follow the clock. Nothing here looks at how strong you are.
+  get heat(): number { return this.time / 75 + (this.deep - 1) * 0.6 + (this.lastLight ? 1 : 0); }
+  /** What light is worth here. Every step straight on adds one more. */
+  get rate(): number { return this.deep; }
   /** How many times stronger than at the start your guns are. */
   get might(): number { return this.firepower / START; }
-  /** What light is worth here. It doubles with every step straight on. */
-  get rate(): number { return 2 ** (this.deep - 1); }
-  /** Metres a second. It keeps rising for as long as anyone could last. */
-  protected get swift(): number { return 80 + 120 * (1 - Math.exp(-this.heat / 7)); }
-  /** The swarm answers your firepower, in numbers first. */
-  protected get swarm(): number { return 1 + Math.log2(this.might) * 0.2 + this.heat * 0.22; }
-  protected get crowd(): number { return Math.min(74, 12 + this.swarm * 5); }
-  protected get sting(): number { return 58 + this.heat * 9; }
-  /** How sturdy they are, counted in what your guns do now. More firepower always helps, but never for free. */
-  private get grit(): number { return (1 + this.heat * 0.5) * 2.15 ** this.heat * this.might ** -0.3; }
+  /** Metres a second. It only ever goes up, until you glide home. */
+  protected get swift(): number { return this.homeward ? 90 : 100 + 110 * (1 - Math.exp(-this.time / 190)) + (this.lastLight ? 15 : 0); }
+  protected get swarm(): number { return (1 + this.heat * 0.42) * (this.lull > 0 ? 0.6 : 1) * (this.lastLight ? 1.4 : 1); }
+  protected get crowd(): number { return Math.min(74, 12 + this.swarm * 6); }
+  protected get sting(): number { return 62 + this.heat * 8; }
+  /** How sturdy they are, counted in what your guns do now. So x2 firepower is exactly twice as strong. */
+  private get grit(): number { return ((1 + this.heat * 0.5) * 2.85 ** this.heat) / this.might; }
   private harden(): void {
-    const quick = 1 / (1 + this.heat * 0.22);
+    const quick = (this.lull > 0 ? 1.4 : 1) / (1 + this.heat * 0.2);
     this.pace = [this.swift, 0];
     this.rhythm = [3.7 * quick, 3.7 * quick];
   }
@@ -150,17 +169,22 @@ export class Core extends Flight {
       e.max *= k;
     }
   }
-  get done(): number { return clamp(this.s / BOSS, 0, 1); }
+  get done(): number { return clamp(this.s / (this.length * BOSS), 0, 1); }
   get need(): number { return 5 + this.level * 3.6; }
-  /** Light you bring home: all you saved, and half of what was still on board. */
-  get haul(): number { return Math.floor(this.saved + this.carried / 2); }
+  /** Light you bring home: all you saved, and half of what was still on board. Home by sunset, and it's all of it, twice. */
+  get haul(): number { return Math.floor(this.homeward ? (this.saved + this.carried) * 2 : this.saved + this.carried / 2); }
   get boss(): Foe | undefined { return this.foes.find((e) => e.kind === 'titan'); }
   count(id: WeaponId): number { return this.weapons.find((w) => w.id === id)?.n ?? 0; }
 
+  start(seed: number): void {
+    this.clear = OPENING;
+    this.length = 10400;
+    super.start(seed);
+  }
   protected begin(): void {
     this.hull = this.most;
     this.gun = { damage: 7, every: 0.12 };
-    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, metres: 0, links: [], whirls: [], weapons: [], pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
+    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, metres: 0, links: [], whirls: [], weapons: [], pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
     this.reload = { rockets: 0.4, drones: 0, laser: 0.6, lightning: 0.5, blades: 0, wave: 0 };
     this.harden();
     this.stock();
@@ -172,16 +196,16 @@ export class Core extends Flight {
     this.pickups = [];
     const rng = new Rng(Math.floor(this.rng.next() * 2 ** 32));
     // The first is dead ahead, so its number starts climbing by itself.
-    this.pickups.push(this.prize(0, 'guns', 0, 18, 290));
+    this.pickups.push(this.prize(0, 'guns', 0, 18, this.stage === 1 ? TOWN_LONG + 60 : 300));
     let i = 1;
-    for (let s = 760; s < this.length - 200; s += rng.range(430, 590) * Math.sqrt(this.swift / 80), i++) {
+    for (let s = this.stage === 1 ? TOWN_LONG + 520 : 700; s < this.length - 200; s += rng.range(430, 590) * Math.sqrt(this.swift / 80), i++) {
       const kind = DEAL[(i - 1) % DEAL.length]!, hole = this.holes.find((h) => h.s > s - 140 && h.s < s + 200);
       // Threading a gap is worth a head start.
       const at = hole ?? this.nook(s, rng, 3.4);
       const p = this.prize(i, kind, at.x, at.y, at.s);
       if (hole) p.count = 2;
       // Once a stretch, through a gap late on: the big one.
-      if (hole && s > BOSS * 0.45 && s < BOSS && !this.pickups.some((o) => o.kind === 'double')) Object.assign(p, { kind: 'double', count: 1 });
+      if (hole && s > this.length * BOSS * 0.45 && s < this.length * BOSS && !this.pickups.some((o) => o.kind === 'double')) Object.assign(p, { kind: 'double', count: 1 });
       this.pickups.push(p);
       if (hole) s = Math.max(s, hole.s);
     }
@@ -189,7 +213,7 @@ export class Core extends Flight {
   private prize(id: number, kind: PickupKind, x: number, y: number, s: number): Pickup { return { id, kind, x, y, s, count: 1, filled: 0, pop: 0, gone: false }; }
 
   protected spawn(wave: number): void {
-    if (this.parting) return;
+    if (this.parting || this.homeward || (this.stage === 1 && this.s < TOWN_LONG - 160)) return;
     const n = (k: number): number => Math.max(1, Math.round(k * this.swarm)), { likes } = LANDS[this.land]!;
     // The land you are in sends extra of what lives there.
     if (likes && wave % 3 === 2) this.flock(likes, n(likes === 'mite' ? 4 : 1.2));
@@ -231,10 +255,10 @@ export class Core extends Flight {
     }
     return fired;
   }
-  /** What one step of a firepower prize adds. It keeps pace, so the last one matters as much as the first. */
+  /** What one step of a firepower prize adds. It grows with the clock, so falling behind never locks you out. */
   get notch(): number {
-    const raw = Math.max(10, this.firepower * 0.035), size = 10 ** Math.max(1, Math.floor(Math.log10(raw)));
-    return Math.max(10, Math.round((raw / size) * 2) * (size / 2));
+    const raw = 10 * 1.75 ** (this.time / 75), size = 10 ** Math.floor(Math.log10(raw));
+    return Math.round((raw / size) * 2) * (size / 2);
   }
   /** Exactly what you get. No small print. */
   worth(p: Pickup): string {
@@ -245,7 +269,7 @@ export class Core extends Flight {
   }
   private feed(p: Pickup, damage: number): void {
     if (p.count >= MOST) return;
-    p.filled += damage / (STEP_UP * (1 + this.heat * 0.35) * (0.7 + p.count * 0.2));
+    p.filled += damage / (STEP_UP * (1 + this.heat * 0.12) * (0.7 + p.count * 0.2));
     if (p.filled < 1) return;
     p.filled = 0;
     p.count++;
@@ -274,7 +298,6 @@ export class Core extends Flight {
     const n = p.count;
     this.highest = Math.max(this.highest, n);
     this.fx('grab', this.me, n, PICKUPS[p.kind].colour);
-    this.say(`${PICKUPS[p.kind].name} ${this.worth(p)}`, true);
     if (p.kind === 'guns') this.strengthen(this.firepower + n * this.notch);
     else if (p.kind === 'double') this.strengthen(this.firepower * (n >= MOST ? 3 : 2));
     else if (p.kind === 'light') this.carried += n * 6 * this.rate;
@@ -293,11 +316,14 @@ export class Core extends Flight {
     if (this.heat < 3) return super.arrive();
     for (const side of [-1, 1]) this.add('titan', side * 13, 26);
   }
+  /** The lands you can turn off to. Your town opens more. */
+  get lands(): number[] { return LANDS.map((_, i) => i).filter((i) => !OPENS[i] || this.has(OPENS[i])); }
   /** The titan is gone, so the ways part. The stones make room, and nothing attacks. */
   private part(beaten: boolean): void {
-    const s = this.s + PARTING, lands = LANDS.map((_, i) => i).filter((i) => i !== this.land), first = Math.floor(this.rng.next() * lands.length);
-    const x = this.half(s) * 0.62, y = 18;
-    this.parting = { s, ways: [{ x: -x, y, land: lands[first]! }, { x, y, land: lands[(first + 1) % lands.length]! }] };
+    const s = this.s + PARTING, lands = this.lands.filter((i) => i !== this.land), first = Math.floor(this.rng.next() * lands.length);
+    const x = this.half(s) * 0.62, y = 18, side = this.rng.next() < 0.5 ? -1 : 1;
+    // One way off for each other land you have opened, and never more than two.
+    this.parting = { s, ways: Array.from({ length: Math.min(2, lands.length) }, (_, i) => ({ x: x * (i ? -side : side), y, land: lands[(first + i) % lands.length]! })) };
     for (const b of this.blocks) if (b.s1 > this.s + 60) this.smashed.add(b.id);
     for (const p of this.pickups) if (p.s > this.s) p.gone = true;
     for (const e of this.foes) this.fx('boom', e, e.r);
@@ -318,6 +344,7 @@ export class Core extends Flight {
       this.deep = 1;
       this.turns++;
       this.land = way.land;
+      this.lull = 16;
     } else {
       this.deep++;
       this.say(`Deeper. Light x${this.rate}`, true);
@@ -326,11 +353,31 @@ export class Core extends Flight {
     this.rings = [];
     this.whirls = [];
     this.s = 0;
+    this.clear = 300;
+    this.length = Math.round(10400 * Math.sqrt(this.swift / 100));
     this.harden();
     this.onward();
     this.stock();
     this.safe = 2.5;
     this.effects.push({ kind: 'stage', ...this.me, size: this.stage });
+  }
+
+  /** Sunset. Whatever is chasing you gives up, and the road leads home. */
+  private goHome(): void {
+    this.homeward = true;
+    this.parting = null;
+    this.over = 0;
+    Object.assign(this, { land: 0, rings: [], whirls: [], pickups: [], s: 0 });
+    this.clear = TOWN_LONG + 900;
+    this.length = TOWN_LONG + 800;
+    this.onward();
+    this.blocks = [];
+    this.holes = [];
+    this.caves = [];
+    this.pickups = [];
+    this.safe = 99;
+    this.effects.push({ kind: 'stage', ...this.me, size: 9 });
+    this.say('Sunset. You made it', true);
   }
 
   // ---- Cards ----
@@ -476,6 +523,17 @@ export class Core extends Flight {
   }
 
   protected tick(dt: number): void {
+    this.lull = Math.max(0, this.lull - dt);
+    if (this.homeward) {
+      if (this.s >= TOWN_LONG) this.phase = 'won';
+      return;
+    }
+    const before = this.time - dt;
+    if (this.time >= DAY) return this.goHome();
+    if (before < LAST_LIGHT && this.time >= LAST_LIGHT) {
+      this.say('Last light. Hold on', true);
+      this.effects.push({ kind: 'titan', ...this.me, d: 60, size: 1 });
+    }
     this.harden();
     this.metres += this.speed * dt;
     this.ready = Math.min(1, this.ready + dt / 7);
@@ -590,6 +648,7 @@ export class Core extends Flight {
   readout(): Readout { return { lives: this.hull, most: this.most, big: '', small: '', timer: 0, target: 0 }; }
   ending(): string {
     const t = `${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`, n = this.titans;
+    if (this.homeward) return `Home by sunset${n ? `, ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}. All your light, doubled`;
     return `${this.lastHit} got you after ${t}${n ? `. ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}`;
   }
 }

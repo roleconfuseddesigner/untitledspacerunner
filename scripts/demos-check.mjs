@@ -8,8 +8,9 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const GPU = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'];
 mkdirSync('artifacts', { recursive: true });
 setTimeout(() => { console.log('Gave up after 100 s'); process.exit(1); }, 100_000).unref();
-const server = await preview({ preview: { port: 4188, strictPort: true } });
-const url = 'http://localhost:4188/untitledspacerunner/';
+const port = Number(process.env.PORT ?? 4188);
+const server = await preview({ preview: { port, strictPort: true } });
+const url = `http://localhost:${port}/untitledspacerunner/`;
 const problems = [], requests = [];
 const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 25_000, polling: 30 });
 
@@ -91,11 +92,11 @@ async function play(name) {
     if (demo === 'core') {
       // The road goes on, and what you see is still what you hit.
       await page.evaluate(() => { const g = window.__game; g.power = 0; g.breath = 9; g.s = g.length - 520; });
-      await until(page, () => document.querySelectorAll('#tags .way').length === 3);
+      await until(page, () => document.querySelectorAll('#tags .way').length === 2);
       await page.waitForTimeout(150);
       writeFileSync(`artifacts/demo-${name}-core-parting.png`, await page.screenshot());
-      // Take the turn to the right.
-      await page.evaluate(() => { const g = window.__game, w = g.parting.ways[1]; g.carried = 33.5; window.__land = w.land; const go = setInterval(() => { if (!g.parting) clearInterval(go); else { g.x = w.x; g.y = w.y; } }, 5); });
+      // Take the turn.
+      await page.evaluate(() => { const g = window.__game, w = g.parting.ways[0]; g.carried = 33.5; window.__land = w.land; const go = setInterval(() => { if (!g.parting) clearInterval(go); else { g.x = w.x; g.y = w.y; } }, 5); });
       await until(page, () => window.__game.stage === 2);
       assert.ok(await page.evaluate(() => window.__game.land === window.__land && window.__game.saved >= 33));
       await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home') ?? '{}').light >= 33);
@@ -115,7 +116,16 @@ async function play(name) {
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('untitled-flight:core:home')).built), ['storm']);
       await page.locator('#again').tap();
       await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
-      assert.ok(await page.evaluate(() => window.__game.has('storm') && window.__game.stage === 1));
+      assert.ok(await page.evaluate(() => window.__game.has('storm') && window.__game.fresh === 'storm' && window.__game.stage === 1));
+      // The sun sets, and you glide home over your town.
+      await page.evaluate(() => { const g = window.__game; g.carried = 50; g.time = 599.9; });
+      await until(page, () => window.__game.homeward && window.__game.s > 60);
+      writeFileSync(`artifacts/demo-${name}-core-home.png`, await page.screenshot());
+      await page.getByText('You made it', { exact: true }).waitFor();
+      assert.ok(await page.evaluate(() => window.__game.haul >= 100 && window.__game.blocks.length === 0));
+      await page.waitForTimeout(500);
+      await page.locator('#again').tap();
+      await until(page, () => window.__game.phase === 'running' && !window.__game.homeward);
       await page.locator('#pause').tap();
       await page.locator('#swap').tap();
       await page.getByRole('heading', { name: 'The new core' }).waitFor();

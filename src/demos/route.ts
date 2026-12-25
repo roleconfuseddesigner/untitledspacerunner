@@ -9,6 +9,8 @@ import { Flight, type Block } from './flight';
 // low sun. It is built once per run and never moves. The camera does.
 
 export interface Mood { sky: number; high: number; sun: number; near: number; rock: number; dark: number; floor: number; glint: number }
+/** What every land turns into once the sun is down. Edges stay bright, so stone always reads. */
+const NIGHT: Mood = { sky: 0x3a2468, high: 0x08081f, sun: 0xff6a4a, near: 0x7a3a6c, rock: 0x33285e, dark: 0x100e2e, floor: 0x2a2458, glint: 0xffc89a };
 const EVERY = 4, AHEAD = 1000, BEFORE = 80;
 const ROWS = [0, 5, 12, 21, 32, 46, 64] as const;
 
@@ -30,6 +32,10 @@ class Path {
   }
 }
 
+const smooth = (a: number, b: number, v: number): number => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 const roll = (n: number): number => {
   const v = Math.sin(n * 127.1) * 43758.5453;
   return v - Math.floor(v);
@@ -66,6 +72,8 @@ export class Route {
   private readonly plain = new THREE.MeshLambertNodeMaterial({ vertexColors: true, flatShading: true });
   private readonly edged: THREE.MeshLambertNodeMaterial;
   private readonly sky: THREE.Mesh;
+  /** Which way the sun is. In the new core it sinks as the day goes. */
+  private readonly sunAt = uniform(new THREE.Vector3(0, 0.1, -1));
   private readonly fog = new THREE.Fog(0, 90, 640);
   private readonly sun = new THREE.DirectionalLight(0, 3.4);
   private readonly fill = new THREE.DirectionalLight(0, 1.5);
@@ -81,7 +89,7 @@ export class Route {
     fill.position.set(0.4, 0.5, 1);
     scene.add(sun, fill, this.dome);
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
-    const d = normalize(positionLocal) as Shader, to = vec3(0, 0.1, -1).normalize() as Shader, near = max(dot(d, to), 0) as Shader;
+    const d = normalize(positionLocal) as Shader, to = normalize(this.sunAt) as Shader, near = max(dot(d, to), 0) as Shader;
     const air = mix(this.tint.near, mix(this.tint.sky, this.tint.high, smoothstep(0.25, 0.8, d.y)), smoothstep(-0.02, 0.32, d.y)) as Shader;
     const bands = smoothstep(0.55, 0.6, (d.y.mul(46).add(d.x.mul(5).sin().mul(1.4)) as Shader).sin()).mul(smoothstep(0.03, 0.1, d.y)).mul(smoothstep(0.4, 0.16, d.y)) as Shader;
     m.colorNode = air.add(this.tint.sun.mul(near.pow(26).mul(0.75))).add(bands.mul(0.09)).add(this.tint.sun.mul(smoothstep(0.9915, 0.9925, near)).mul(2.6));
@@ -91,6 +99,20 @@ export class Route {
     scene.add(this.sky);
     this.edged = this.stoneLook();
     this.paint(mood);
+  }
+  /** How far the day has gone, from 0 to 1. The sun is the only clock there is. */
+  day(k: number): void {
+    const dusk = smooth(0.35, 1, k), { mood } = this, mix = new THREE.Color();
+    this.sunAt.value.y = 0.36 - 0.4 * k;
+    for (const key of Object.keys(mood) as (keyof Mood)[]) ((this.tint[key] as unknown as { value: THREE.Color }).value).set(mood[key]).lerp(mix.set(NIGHT[key]), dusk * 0.88);
+    const at = (key: keyof Mood): THREE.Color => (this.tint[key] as unknown as { value: THREE.Color }).value;
+    this.fog.color.copy(at('near'));
+    this.sun.color.copy(at('sun'));
+    this.fill.color.copy(at('high'));
+    this.dome.color.copy(at('near'));
+    this.dome.groundColor.copy(at('dark'));
+    this.sun.intensity = 3.4 - 2.2 * dusk;
+    this.sun.position.y = 0.75 - 0.5 * k;
   }
   /** Moves to another land. Build the canyon afterwards. */
   paint(mood: Mood): void {
@@ -121,7 +143,7 @@ export class Route {
     const stone = new Facets(), LONG = 11;
     const wall = (s: number, side: number, j: number): Vec3 => {
       const i = Math.round(s / LONG), bump = roll(i * 3.1 + j * 17.3 + side * 5) * (3 + j * 1.6), y = ROWS[j]! * (j === 6 ? 0.8 + roll(i * 1.7 + side) * 0.6 : 1);
-      return this.path.spot(s, side * (g.half(s) + bump + Math.max(0, j - 3) * 2 * (1 - g.inCave(s))), y);
+      return this.path.spot(s, side * (g.half(s) + g.verge(s) + bump + Math.max(0, j - 3) * 2 * (1 - g.inCave(s))), y);
     };
     for (let s = -66; s < g.length + AHEAD - 40; s += LONG) {
       for (const side of [-1, 1]) for (let j = 0; j < ROWS.length - 1; j++) {
@@ -138,7 +160,7 @@ export class Route {
       }
       // The floor, with bright streaks that rush past.
       for (let i = -4; i < 4; i++) {
-        const at = (t: number, k: number): Vec3 => this.path.spot(t, (k / 4) * (g.half(t) + 10), -0.4 + roll(t * 1.3 + k * 11) * 0.7);
+        const at = (t: number, k: number): Vec3 => this.path.spot(t, (k / 4) * (g.half(t) + g.verge(t) + 10), -0.4 + roll(t * 1.3 + k * 11) * 0.7);
         paint.set(mood.floor).lerp(dark, 0.45 * roll(s * 7 + i));
         if (roll(s * 1.9 + i * 13) > 0.8) paint.lerp(glint, 0.4);
         stone.quad(at(s, i), at(s, i + 1), at(s + LONG, i + 1), at(s + LONG, i), paint);

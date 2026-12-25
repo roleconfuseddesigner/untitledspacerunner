@@ -67,6 +67,8 @@ const home = readHome(kept);
 let brought = 0, settled = 0, bestLine = '';
 const saveHome = (): void => { try { localStorage.setItem(HOME, JSON.stringify(home)); } catch { /* Private browsing. It still works for this visit. */ } };
 /** Light you saved by turning off is safe at once, even if the app closes. */
+/** Built since the last run. You see it rise as you fly out. */
+let fresh: BuildingId | null = null;
 const bank = (amount: number): void => {
   if (amount <= settled) return;
   home.light += amount - settled;
@@ -76,7 +78,7 @@ const bank = (amount: number): void => {
 const comeHome = (g: Core): void => {
   bank(g.haul);
   brought = g.haul;
-  bestLine = g.time > home.best ? (home.best ? ' Your longest yet.' : '') : ` Your longest: ${Math.floor(home.best / 60)}:${String(Math.floor(home.best % 60)).padStart(2, '0')}.`;
+  bestLine = g.time > home.best ? (home.best ? ' Your longest yet.' : '') : g.homeward ? '' : ` Your longest: ${clock(home.best)}.`;
   home.best = Math.max(home.best, g.time);
   saveHome();
 };
@@ -99,23 +101,31 @@ function town(fresh?: BuildingId): void {
   for (const el of document.querySelectorAll<HTMLElement>('.town')) el.innerHTML = `${skyline(home.built, fresh)}<p>${gain}${short(home.light)} light to spend</p>${next}`;
 }
 
+const clock = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+/** Your weapons in their places. A dot for each weapon one sets off, in that weapon's colour. */
+const kit = (g: Core): string => Array.from({ length: g.slots }, (_, i) => {
+  const w = g.weapons[i], dots = w ? g.links.filter((l) => l.from === w.id).map((l) => `<u style="--d:#${WEAPONS[l.to].colour.toString(16)}"></u>`).join('') : '';
+  return w ? `<i style="--c:#${WEAPONS[w.id].colour.toString(16)}">${drawing(w.id)}x${w.n}<s>${dots}</s></i>` : '<i></i>';
+}).join('');
+
 function screens(): void {
   const p = game?.phase ?? 'ready';
   $('menu').hidden = current >= 0;
-  $('play').classList.toggle('off', current < 0 || (game instanceof Core && p === 'lost'));
+  $('play').classList.toggle('off', current < 0 || (game instanceof Core && (p === 'lost' || p === 'won')));
   $('play').parentElement!.classList.toggle('core', game instanceof Core);
   $('ask').hidden = p !== 'choosing';
   $('end').hidden = current < 0 || !(p === 'won' || p === 'lost' || p === 'paused');
-  for (const el of document.querySelectorAll<HTMLElement>('.town')) el.hidden = el.closest('#end') !== null && !(game instanceof Core && p === 'lost');
+  for (const el of document.querySelectorAll<HTMLElement>('.town')) el.hidden = el.closest('#end') !== null && !(game instanceof Core && (p === 'lost' || p === 'won'));
   $('swap').textContent = game instanceof Core ? 'Menu' : 'Pick another demo';
   town();
   $('mute').textContent = store.data.sounds ? 'Sound: on' : 'Sound: off';
   if (!game) return;
   if (p === 'paused' || p === 'won' || p === 'lost') {
     $('end').querySelector('h2')!.textContent = p === 'paused' ? 'Paused' : p === 'won' ? 'You made it' : 'Run over';
-    $('end').querySelector('p')!.textContent = p === 'paused' ? DEMOS[current]!.text : `${game.ending()}.${game instanceof Core ? bestLine : ''}`;
+    $('end').querySelector('p')!.textContent = p === 'paused' ? (game instanceof Core ? `${clock(game.time)} flown. ${short(game.carried)} light on board.` : DEMOS[current]!.text) : `${game.ending()}.${game instanceof Core ? bestLine : ''}`;
     $('again').textContent = p === 'paused' ? 'Carry on' : 'Again';
   }
+  for (const el of document.querySelectorAll<HTMLElement>('.kit')) html(el, game instanceof Core && (p === 'paused' || p === 'choosing') ? kit(game) : '');
   const c = game.choice;
   if (p !== 'choosing' || !c) return;
   const ask = $('ask');
@@ -143,6 +153,8 @@ function begin(i: number): void {
   }
   if (game instanceof Core) {
     game.town = home.built;
+    game.fresh = fresh;
+    fresh = null;
     game.headStart = home.guns * GUNS_ADD;
     settled = 0;
   }
@@ -253,6 +265,7 @@ for (const el of document.querySelectorAll<HTMLElement>('.town')) pressed(el, (e
   const id = (e.target as Element).closest<HTMLElement>('[data-build]')?.dataset.build as BuildingId | 'guns' | undefined;
   if (!id || !(id === 'guns' ? betterGuns(home) : build(home, id))) return;
   saveHome();
+  if (id !== 'guns') fresh = id;
   town(id === 'guns' ? undefined : id);
 });
 pressed($('mute'), () => {
@@ -305,26 +318,12 @@ function readout(g: Flight, dt: number): void {
     html($('feed'), g.feed[0] && g.feed[0].age < 1.2 ? g.feed[0].text : '');
     hot.className = g.times > 15 ? 'hot' : g.times > 7 ? 'warm' : '';
   }
-  const wide = (el: HTMLElement, k: number): void => { el.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`; };
-  $('next').hidden = $('slots').hidden = !(g instanceof Core);
-  $('titan').hidden = !(g instanceof Core && g.boss);
-  // Light on board, and what it is worth here.
-  html($('stretch'), g instanceof Core && !g.boss ? `${drawing('light')}${short(g.carried)}${g.rate > 1 ? `<b>x${g.rate}</b>` : ''}` : '');
-  if (g instanceof Core) bank(g.saved);
   if (g instanceof Core) {
-    wide($('next').firstElementChild as HTMLElement, g.power / g.need);
-    if (g.boss) wide($('titan').querySelector('i')!, g.boss.hp / g.boss.max);
-    html($('slots'), Array.from({ length: g.slots }, (_, i) => {
-      const w = g.weapons[i];
-      // A dot for each weapon this one sets off, in that weapon's colour.
-      const dots = w ? g.links.filter((l) => l.from === w.id).map((l) => `<u style="--d:#${WEAPONS[l.to].colour.toString(16)}"></u>`).join('') : '';
-      return w ? `<i style="--c:#${WEAPONS[w.id].colour.toString(16)}">${drawing(w.id)}x${w.n}<s>${dots}</s></i>` : '<i></i>';
-    }).join(''));
+    bank(g.saved);
     tags(g);
-  }
-  html(shout.querySelector('span')!, g instanceof Core ? (g.ready >= 1 && g.time < 40 ? 'Double tap: boost' : '') : 'Double tap: shout');
-  wide(shout.firstElementChild as HTMLElement, g instanceof Core ? g.ready : 1);
-  shout.hidden = !(g instanceof Core) && !(g instanceof Wake && g.shout >= 1 && g.runes.some((o) => !o.lit && o.s > g.s && o.s < g.s + 260));
+  } else $('ring').replaceChildren();
+  html(shout.querySelector('span')!, 'Double tap: shout');
+  shout.hidden = !(g instanceof Wake && g.shout >= 1 && g.runes.some((o) => !o.lit && o.s > g.s && o.s < g.s + 260));
 
   const word = g.words.splice(0).at(-1), say = $('say');
   if (word) {
@@ -335,10 +334,26 @@ function readout(g: Flight, dt: number): void {
   // One hint at a time, early on, and then never again.
   hintAt += dt;
   const n = Math.floor(hintAt / (g instanceof Core ? 4.5 : 5.5));
-  html($('hint'), hot.hidden || n > 0 ? g.hints[n] ?? '' : '');
+  html($('hint'), (hot.hidden || n > 0) && !(g instanceof Core && g.homeward) ? g.hints[n] ?? '' : '');
 }
 
-let shownPower = 0, grewAt = -9;
+let shownPower = 0, grewAt = -9, shownLight = 0, litAt = -9;
+/** A piece of a circle round the ship. Angles in degrees, clockwise from the right. */
+const arc = (from: number, to: number, r: number): string => {
+  const at = (a: number): string => `${(Math.cos((a * Math.PI) / 180) * r).toFixed(1)} ${(Math.sin((a * Math.PI) / 180) * r).toFixed(1)}`;
+  return `M${at(from)}A${r} ${r} 0 0 ${to > from ? 1 : 0} ${at(to)}`;
+};
+/** Everything you need to know, round the ship, so your eyes never leave it. */
+function ring(g: Core, x: number, y: number): void {
+  const el = $('ring'), each = 72 / g.most, left = Math.min(app.clientWidth - 104, Math.max(104, x));
+  const part = (cls: string, from: number, to: number, r = 124): string => `<path class="${cls}" d="${arc(from, to, r)}"/>`;
+  const filled = (k: number, from: number, to: number): number => from + (to - from) * Math.min(1, Math.max(0, k));
+  // Left: shields, from the bottom up. Right: the next card. Below: boost.
+  html(el, Array.from({ length: g.most }, (_, i) => part(i < g.hull ? `shield${g.hull === 1 ? ' last' : ''}` : 'gone', 144 + i * each + 2.5, 144 + (i + 1) * each - 2.5)).join('')
+    + part('gone', 36, -36) + (g.power > 0 ? part('card', 36, Math.round(filled(g.power / g.need, 36, -36) * 2) / 2 - 0.01) : '')
+    + part('gone', 116, 64) + part(g.ready >= 1 ? 'boost' : 'boost wait', 116, Math.round(filled(g.ready, 116, 64) * 2) / 2 - 0.01));
+  el.style.transform = `translate(${left.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+}
 /** The numbers on the prizes, and what just hit you. */
 function tags(g: Core): void {
   if (!view) return;
@@ -348,8 +363,19 @@ function tags(g: Core): void {
     if (at) list.push({ text: `${p.kind === 'double' ? '' : drawing(p.kind)}${g.worth(p)}`, colour: `#${PICKUPS[p.kind].colour.toString(16).padStart(6, '0')}`, cls: p.count >= 5 || p.kind === 'double' ? 'most' : '', x: at.x, y: at.y, size: Math.min(1.9, Math.max(0.62, 58 / at.away)) * (1 + p.pop * 0.55) });
   }
   // Your firepower rides with the ship, so you never have to look for it.
-  const me = view.glass(g.s, g.x, g.y - 2.3);
-  if (me) {
+  const me = view.glass(g.s, g.x, g.y - 2.3), ship = view.glass(g.s, g.x, g.y);
+  $('ring').toggleAttribute('hidden', g.phase === 'lost' || g.phase === 'won' || g.homeward);
+  if (ship) ring(g, ship.x, ship.y);
+  // Light only shows when you gain a good handful, or the ways part.
+  if (Math.abs(g.carried - shownLight) >= 4) litAt = g.time;
+  shownLight = g.carried;
+  if (me && (g.time - litAt < 1.8 || g.parting)) list.push({ text: `${drawing('light')}${short(g.carried)}`, colour: '#fff0a0', cls: 'mine', x: me.x, y: me.y + 54, size: 0.56 });
+  // The titan wears its own health.
+  for (const e of g.foes) if (e.kind === 'titan') {
+    const at = view.glass(g.s + e.d, e.x, e.y + 15);
+    if (at) list.push({ text: `<i style="transform:scaleX(${Math.max(0, e.hp / e.max).toFixed(2)})"></i>`, colour: '#ff2a48', cls: 'foe', x: Math.min(app.clientWidth - 70, Math.max(70, at.x)), y: Math.max(60, at.y), size: 1 });
+  }
+  if (me && !g.homeward) {
     if (g.firepower !== shownPower) {
       shownPower = g.firepower;
       grewAt = g.time;
@@ -364,9 +390,9 @@ function tags(g: Core): void {
       if (at) list.push({ text: `<span>${land.name}</span>Save ${short(g.carried)}`, colour: `#${land.colour.toString(16)}`, cls: 'way', x: w.x < 0 ? Math.max(78, Math.min(mid - 72, at.x)) : Math.min(app.clientWidth - 78, Math.max(mid + 72, at.x)), y: at.y, size: 1 });
     }
     const on = view.glass(g.parting.s, 0, 33);
-    if (on) list.push({ text: `<span>Straight on</span>Light x${g.rate * 2}`, colour: '#ff6a7a', cls: 'way', x: on.x, y: Math.min(on.y, app.clientHeight * 0.42) - 70, size: 1 });
+    if (on) list.push({ text: `<span>Straight on</span>Light x${g.rate + 1}`, colour: '#ff6a7a', cls: 'way', x: on.x, y: Math.min(on.y, app.clientHeight * 0.42) - 70, size: 1 });
   }
-  if (g.phase === 'lost') list.length = 0;
+  if (g.phase === 'lost' || g.phase === 'won') list.length = 0;
   else if (g.blame) {
     const at = view.glass(g.s, g.blame.x, g.blame.y + 3.4);
     if (at) list.push({ text: g.blame.by, colour: '#fff', cls: 'why', x: Math.min(app.clientWidth - 90, Math.max(90, at.x)), y: at.y, size: 1 });

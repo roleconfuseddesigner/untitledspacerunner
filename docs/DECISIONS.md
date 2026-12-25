@@ -267,21 +267,36 @@ ground." It was replaced.
 - **Prizes are permanent for the run.** Shoot one and its number climbs, then fly into
   it. Firepower +N, firepower x2 (or x3) in a gap once a stretch, light, or a shield.
   The label is exactly what you get. No timed boosts.
-- **The swarm answers your firepower,** first in numbers, then in toughness.
+- **Enemies follow the clock, never you.** The first version made the swarm tougher as
+  your firepower grew. The owner found that discouraging, and they were right: a x2 only
+  made you about 1.2 times stronger. Now x2 is exactly x2. Getting ahead feels strong,
+  and falling behind gets you swamped. Prizes grow with the clock too, so nobody is
+  locked out.
+- **A run is one day.** The sun is the clock. It sinks as you fly, the last minute is the
+  wildest, and after ten minutes you glide home over your town with all your light,
+  doubled. This ends every run, so a great build is allowed to feel great.
+- **Speed belongs to the clock too.** It starts about 25% faster than before and climbs
+  all day. A turn never slows you down.
 - **The ways part after each titan. Choosing is optional.** Straight on is the default:
-  light is worth double, and it gets a full step harder. A turn saves your light at once
-  and starts calmer in another land, though never as calm as the start. Dying costs
-  half of the light you had not saved.
-- **No plateau.** Speed, swarm, shots and toughness all keep climbing. A test sits still
-  with every weapon maxed, and must die. Another plays full towns, and must lose.
+  light is worth one more each time, and it gets harder. A turn saves your light at once
+  and gives a short calm in another land. The clock keeps running, or turning for ever
+  would be the safe way to play. Dying costs half of the light you had not saved.
+- **The HUD rides round the ship.** Shields on the left, the next card on the right, boost
+  and firepower below, and the titan wears its own health. Only pause is at the top.
 - **Red stone is in your way.** Whatever you would hit turns red all over, with a cross
   where you would strike it. A hit names what did it.
 - **The picture is rebuilt with the rules.** New stretches first kept the old stones on
   screen, which made real invisible walls. A browser check now compares the two.
 - **Upgrades are weapons that count up** without a limit, in four slots, plus links:
   "Rocket hits fire a laser onward". One rule, and it changes with what you own.
+- **The town is a real place.** You fly out over it and come home to it. Everything you
+  build stands there, hangs its lanterns over the street and lights the walls of every
+  land. A new building rises as you leave. The Lookout and the Observatory open lands.
+  The cliffs stand back so you can never clip through a building.
 - **The town and the ship** are what light is for. Each building changes what a run is.
   Better guns have no last level.
-- **Balance, by test pilot, 48 runs:** all end. New players that fly well last about 1 to
-  11 minutes, and a full town with 20 gun levels about 9 to 19. Cards come about every
-  15 s. Kept gentle on purpose until the owner has tried the permanent upgrades.
+- **Balance, by test pilot, 48 runs:** a fresh, skilled pilot lasts about 2 to 10 minutes
+  and only saw the sunset by always turning off (four in eight). A clumsy one lasts about 20 s to 2
+  minutes. A full town with 20 gun levels lasts 8 minutes or more, and three in eight
+  reach the sunset. Going for prizes gives about 4.6 times the firepower by 70 s, playing
+  safe about 3.2 times.

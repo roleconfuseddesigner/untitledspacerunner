@@ -22,8 +22,10 @@ for (const shot of shots) {
   }
   if (demo !== 'menu') await page.evaluate(([to, extra]) => {
     const g = window.__game;
-    if (extra.startsWith('late')) { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.stage = 4; g.deep = 3; g.turns = 2; g.land = Number(extra[4] ?? 0); g.firepower = 20000; g.carried = 340; for (const id of ['rockets', 'laser', 'drones', 'blades']) for (let i = 0; i < 4; i++) g.gain(id); g.leg = 9; g.phase = 'running'; g.choice = null; }
-    if (extra === 'fork') { for (let i = 0; i < 260; i++) { g.safe = 1; g.step(); if (g.phase === 'choosing') g.choose(0); } g.carried = 140; g.part(true); if (g.phase === 'choosing') g.choose(0); for (let i = 0; i < 170; i++) g.step(); g.effects.length = 0; return; }
+    if (extra === 'town' || extra === 'half') { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock'].slice(0, extra === 'half' ? 2 : 7); g.fresh = 'storm'; }
+    if (extra === 'home') { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.time = 600; g.step(); for (let i = 0; i < 40; i++) g.step(); g.effects.length = 0; return; }
+    if (extra.startsWith('late')) { g.time = Number(extra.slice(6) || 300); g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.stage = 4; g.deep = 3; g.turns = 2; g.land = Number(extra[4] ?? 0); g.firepower = 20000; g.carried = 340; for (const id of ['rockets', 'laser', 'drones', 'blades']) for (let i = 0; i < 4; i++) g.gain(id); g.leg = 9; g.phase = 'running'; g.choice = null; }
+    if (extra === 'fork') { g.town = ['lookout']; for (let i = 0; i < 260; i++) { g.safe = 1; g.step(); if (g.phase === 'choosing') g.choose(0); } g.carried = 140; g.part(true); if (g.phase === 'choosing') g.choose(0); for (let i = 0; i < 170; i++) g.step(); g.effects.length = 0; return; }
     if (extra === 'end') { g.safe = 0; for (let i = 0; i < 9 && g.phase !== 'lost'; i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } return; }
     if (extra === 'link') { for (const id of ['rockets', 'laser', 'blades']) g.gain(id); g.offerLink('Titan down'); return; }
     // A simple autopilot: head for the roomiest nearby spot.

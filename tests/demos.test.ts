@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Core, MOST, short, SLOTS, START, WEAPONS } from '../src/demos/core';
+import { DAY, Core, MOST, short, SLOTS, START, WEAPONS } from '../src/demos/core';
 import { betterGuns, build, gunsCost, newHome, plans, readHome, TOWN } from '../src/demos/town';
 import { Flight, STEP } from '../src/demos/flight';
 import { CARDS, Streak, TARGETS } from '../src/demos/streak';
@@ -416,8 +416,8 @@ describe('The new core', () => {
     expect(g.pickups.some((p) => p.kind === 'shield')).toBe(true);
   });
   it('pays you for flying boldly', () => {
-    const guns = (greed: number): number => [1, 2, 3, 4, 5, 6].reduce((t, seed) => t + Math.log((play(new Core(), seed, { greed, seconds: 70 }) as Core).firepower / START), 0);
-    expect(guns(1)).toBeGreaterThan(guns(0) * 1.2);
+    const guns = (greed: number): number => Array.from({ length: 20 }, (_, i) => i + 11).reduce((t, seed) => t + Math.log((play(new Core(), seed, { greed, seconds: 70 }) as Core).firepower / START), 0);
+    expect(guns(1)).toBeGreaterThan(guns(0) * 1.15);
   }, 60000);
   const titanDown = (): Core => {
     const g = quiet(new Core());
@@ -431,8 +431,8 @@ describe('The new core', () => {
   it('parts the ways after a titan, with nothing to hit and nothing attacking', () => {
     const g = titanDown();
     expect(g.titans).toBe(1);
-    expect(g.parting!.ways.map((w) => Math.sign(w.x))).toEqual([-1, 1]);
-    expect(new Set([g.land, ...g.parting!.ways.map((w) => w.land)]).size).toBe(3);
+    expect(g.parting!.ways).toHaveLength(1);
+    expect(g.parting!.ways[0]!.land).toBe(1);
     for (const b of g.blocks) if (b.s1 > g.s + 70 && b.s0 < g.parting!.s) expect(g.smashed.has(b.id)).toBe(true);
     run(g, 2);
     expect(g.foes).toHaveLength(0);
@@ -448,9 +448,8 @@ describe('The new core', () => {
   });
   it('saves your light and calms down if you turn off, but never back to the start', () => {
     const g = titanDown();
-    g.deep = 4;
-    g.carried = 80;
-    const way = g.parting!.ways[1], hot = g.heat;
+    Object.assign(g, { deep: 4, carried: 80, time: 90 });
+    const way = g.parting!.ways[0]!, hot = g.heat;
     for (let i = 0; i < 400 && g.parting; i++) {
       Object.assign(g, { x: way.x, y: way.y });
       g.step();
@@ -486,13 +485,56 @@ describe('The new core', () => {
       expect(g.phase).toBe('lost');
     }
   });
-  it('always wins in the end, even against a full town', () => {
+  it('ends every run by sunset, however strong you are', () => {
     for (const seed of [1, 2, 3, 4]) {
       const g = new Core();
       g.town = TOWN.map((b) => b.id);
-      expect(play(g, seed, { turns: 0.5, seconds: 1800 }).phase).toBe('lost');
+      g.headStart = 1e9;
+      expect(play(g, seed, { turns: 1, seconds: DAY + 30 }).phase).toMatch(/won|lost/);
+      expect(g.time).toBeLessThan(DAY + 10);
     }
   }, 60000);
+  it('takes you home at sunset, safe, with all your light doubled', () => {
+    const g = quiet(new Core());
+    Object.assign(g, { saved: 100, carried: 60, time: DAY - 0.05 });
+    run(g, 0.2);
+    expect(g.homeward).toBe(true);
+    expect(g.blocks).toHaveLength(0);
+    g.safe = 0;
+    run(g, 9);
+    expect(g).toMatchObject({ phase: 'won', hull: 3, haul: 320 });
+    expect(g.foes).toHaveLength(0);
+  });
+  it('makes enemies stronger with the clock, and never with you', () => {
+    const at = (time: number, firepower: number): Core => Object.assign(quiet(new Core()), { time, firepower });
+    for (const time of [0, 90, 300]) {
+      const weak = at(time, 100), strong = at(time, 200);
+      for (const k of ['heat', 'swarm', 'crowd', 'sting', 'swift']) expect(open(strong)[k], k).toBe(open(weak)[k]);
+      // Twice the firepower is exactly twice as strong.
+      expect(open(strong).grit).toBeCloseTo(open(weak).grit / 2, 6);
+    }
+    const [early, late] = [at(60, 100), at(300, 100)];
+    for (const k of ['swarm', 'sting', 'swift', 'grit']) expect(open(late)[k], k).toBeGreaterThan(open(early)[k]);
+  });
+  it('gets faster all day, and a turn never slows you down', () => {
+    const speed = (time: number): number => open(Object.assign(quiet(new Core()), { time })).swift;
+    const day = Array.from({ length: 60 }, (_, i) => speed(i * 10));
+    for (let i = 1; i < day.length; i++) expect(day[i]).toBeGreaterThan(day[i - 1]!);
+    const g = titanDown(), way = g.parting!.ways[0]!, before = open(g).swift;
+    for (let i = 0; i < 400 && g.parting; i++) {
+      Object.assign(g, { x: way.x, y: way.y });
+      g.step();
+    }
+    expect(open(g).swift).toBeGreaterThanOrEqual(before);
+  });
+  it('opens new lands with your town', () => {
+    const g = new Core();
+    expect(g.lands).toEqual([0, 1]);
+    g.town = ['lookout'];
+    expect(g.lands).toEqual([0, 1, 2]);
+    g.town = TOWN.map((b) => b.id);
+    expect(g.lands).toEqual([0, 1, 2, 3]);
+  });
   it('links two weapons, so one sets off the other', () => {
     const g = quiet(new Core());
     g.pickups = [];

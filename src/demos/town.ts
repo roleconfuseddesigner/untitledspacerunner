@@ -4,13 +4,16 @@
 export type BuildingId = 'storm' | 'lookout' | 'bell' | 'smith' | 'observatory' | 'wall' | 'dock';
 export const TOWN: readonly { id: BuildingId; name: string; text: string; cost: number; colour: number }[] = [
   { id: 'storm', name: 'Storm tower', text: 'Adds Lightning to the cards', cost: 120, colour: 0xffe14d },
-  { id: 'lookout', name: 'Lookout', text: 'Start every run with a card', cost: 260, colour: 0x6dffc4 },
+  { id: 'lookout', name: 'Lookout', text: 'Start with a card. Opens the Green valley', cost: 260, colour: 0x6dffc4 },
   { id: 'bell', name: 'Bell tower', text: 'Adds Shock wave to the cards', cost: 450, colour: 0xb8a0ff },
   { id: 'smith', name: 'Smithy', text: 'Start every run with a link', cost: 750, colour: 0xff8a4a },
-  { id: 'observatory', name: 'Observatory', text: 'Choose from four cards, not three', cost: 1100, colour: 0x7ab8ff },
+  { id: 'observatory', name: 'Observatory', text: 'A fourth card to pick from. Opens the Gold dunes', cost: 1100, colour: 0x7ab8ff },
   { id: 'wall', name: 'Shield wall', text: 'A fourth shield', cost: 1600, colour: 0xff6a7a },
   { id: 'dock', name: 'Great dock', text: 'A fifth weapon slot', cost: 2400, colour: 0xffd98a },
 ];
+
+/** Which building opens each land, in the order of LANDS. The first two are open from the start. */
+export const OPENS: readonly (BuildingId | null)[] = [null, null, 'lookout', 'observatory'];
 
 export interface Home { light: number; built: BuildingId[]; best: number; guns: number }
 export const newHome = (): Home => ({ light: 0, built: [], best: 0, guns: 0 });

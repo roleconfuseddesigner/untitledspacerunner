@@ -7,12 +7,13 @@ import { Trail, type TrailPoint } from '../render/trails';
 import { CARD, light, STREAK, type Fire } from '../roam/fire';
 import { approach, clamp, lerp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
-import { Core, LANDS, PICKUPS, WEAPONS } from './core';
+import { Core, LANDS, PICKUPS, TOWN_LONG, WEAPONS } from './core';
 import { Flight, TRAITS } from './flight';
 import { Route, type Mood } from './route';
 import { Sparks } from './sparks';
 import { Streak } from './streak';
 import { Tail } from './tail';
+import { TOWN } from './town';
 import { SLEEPERS, Wake, type SleeperKind } from './wake';
 import { CELL, KINDS, Wear } from './wear';
 
@@ -149,6 +150,7 @@ export class View {
     camera.updateMatrixWorld();
 
     this.route.update(g, camera.position);
+    if (g instanceof Core) this.route.day(g.day);
     this.placeShip(g, dt);
     this.actors(g);
     this.flood(g);
@@ -234,7 +236,10 @@ export class View {
         put('hoop', pose, 0, 0, 0, 3.4 + Math.sin(time * 8) * 0.3, k.colour);
       }
     } else if (g instanceof Wake) this.sleepers(g, put);
-    else if (g instanceof Core) this.kit(g, put);
+    else if (g instanceof Core) {
+      this.kit(g, put);
+      this.home(g, put);
+    }
     for (const p of all) p.end();
   }
 
@@ -283,6 +288,87 @@ export class View {
       route.pose(pose, g.s + r.d, r.x, r.y);
       for (let i = 0; i < 3; i++) put('hoop', pose, 0, 0, i * 1.6, 15 - i * 0.8, WEAPONS.wave.colour);
     }
+  }
+
+  /** What you build, in the world: your town at both ends of the day, and its lanterns through every land. */
+  private home(g: Core, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
+    const { pose, route, time } = this, { town } = g, dim = 0x4a3f78;
+    const here = (s: number, x: number, y = 0): Pose => route.pose(pose, s, x, y), fade = (s: number): number => -clamp((s - g.s - 200) / 300, 0, 0.6);
+    // Each building sends its light down the walls of every land.
+    if (town.length) for (let k = Math.floor((g.s - 10) / 46); k * 46 < g.s + 400; k++) {
+      const s = k * 46, b = TOWN[((k % 7) + 7) % 7]!;
+      if (s < 0 || (g.stage === 1 && s < TOWN_LONG) || g.homeward || !town.includes(b.id)) continue;
+      for (const side of [-1, 1]) {
+        here(s, side * (g.half(s) - 0.5));
+        put('tower', pose, 0, 0, 0, 0.42, dim, fade(s));
+        put('lamp', pose, 0, 10.4, 0, 1.1 + 0.12 * Math.sin(time * 4 + k), b.colour);
+      }
+    }
+    if (!(g.homeward || (g.stage === 1 && g.s < TOWN_LONG + 20))) return;
+    const edge = (s: number, side: number): number => side * (g.half(s) + 13);
+    // Buildings stand well over the ship, so the town feels like a place.
+    let big = 2.1;
+    const raise = (shape: Shape | 'lamp' | 'hoop', x: number, y: number, z: number, size: number, colour = PALE, extra = 0, roll = 0, pitch = 0, yaw = 0): void => put(shape, pose, x * big, y * big, z * big, size * big, colour, extra, roll, pitch, yaw);
+    // Windows shine brighter as the sun goes, so coming home is the warmest sight there is.
+    const window = 0.8 + g.day * 1.1;
+    for (let s = Math.max(12, Math.floor((g.s - 10) / 24) * 24); s < Math.min(TOWN_LONG, g.s + 420); s += 24) for (const side of [-1, 1]) {
+      here(s, side * (g.half(s) + 1));
+      put('tower', pose, 0, 0, 0, 0.3, dim, fade(s));
+      put('lamp', pose, 0, 7.4, 0, window * 0.9, 0xffc070);
+    }
+    // Houses. More come to live here with everything you build.
+    for (let i = 0; i < 8 + town.length * 5; i++) {
+      const s = 24 + ((i * 97.3) % (TOWN_LONG - 60)), side = i % 2 ? 1 : -1, size = 7 + ((i * 13) % 7) * 0.8, back = ((i * 5) % 3) * 11;
+      if (s < g.s - 20 || s > g.s + 480) continue;
+      here(s, side * (g.half(s) + 6 + back));
+      const high = size * (0.5 + (i % 3) * 0.28);
+      put('cell', pose, 0, high - size * 0.3, 0, size, [0x8a6aa8, 0xa87890, 0x6a7ab0][i % 3], fade(s));
+      if (i % 3) put('cell', pose, 0, high + size * 0.4, 0, size * 0.72, [0xb87a9a, 0x7a8ac0, 0x9a7ab8][i % 3], fade(s));
+      for (const z of [-0.24, 0.24]) put('lamp', pose, -side * size * 0.42, high, size * z, window, 0xffd08a);
+      put('lamp', pose, 0, high * 0.8, size * 0.42, window, 0xffd08a);
+    }
+    TOWN.forEach((b, i) => {
+      const s = 135 + i * 37, side = i % 2 ? 1 : -1, c = b.colour, f = fade(s);
+      if (!town.includes(b.id) || s < g.s - 20) return;
+      // What you just built rises as you fly out.
+      const t = clamp((g.time - 0.2) / 0.6, 0, 1);
+      big = 2.1 * (b.id === g.fresh ? 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2 : 1);
+      if (big < 0.05) return;
+      // Its lanterns hang over the street.
+      for (let k = -4; k <= 4; k++) put('lamp', here(s, k * 9, 43 + k * k * 0.75), 0, 0, 0, window * 1.1, c);
+      here(s, edge(s, side));
+      if (b.id === 'storm') {
+        raise('tower', 0, 0, 0, 1.25, PALE, f);
+        raise('lamp', 0, 29, 0, 2 + 0.5 * Math.sin(time * 23) * Math.sin(time * 7), c);
+        raise('hoop', 0, 29, 0, 4.4, c, 0, 0, Math.PI / 2 + Math.sin(time * 2) * 0.3);
+      } else if (b.id === 'lookout') {
+        raise('tower', 0, 0, 0, 0.95, PALE, f);
+        raise('cell', 0, 19, 0, 5, c, f);
+        raise('lamp', -side * 2.6, 19, Math.sin(time) * 1.6, 0.8, PALE);
+      } else if (b.id === 'bell') {
+        for (const k of [-1, 1]) raise('tower', 0, 0, k * 5, 1, PALE, f);
+        raise('lamp', 0, 17, Math.sin(time * 2.4) * 2.2, 2.2, c);
+      } else if (b.id === 'smith') {
+        raise('cell', 0, 4.5, 0, 9, 0x8a5a4a, f);
+        for (const k of [-1, 1]) raise('tower', side * 2, 0, k * 3, 0.75, PALE, f);
+        raise('lamp', -side * 4.6, 3, 0, 1.6 + 0.3 * Math.sin(time * 17), c);
+      } else if (b.id === 'observatory') {
+        raise('cell', 0, 4, 0, 8, PALE, f);
+        raise('lamp', 0, 9, 0, 4, c);
+        raise('barrel', 0, 13, 0, 4.4, PALE, f, 0, -0.8 + 0.2 * Math.sin(time * 0.5));
+      } else if (b.id === 'wall') {
+        for (let k = -2; k <= 2; k++) {
+          raise('cell', 0, k % 2 ? 4 : 5.5, k * 6.4, k % 2 ? 8 : 9, 0xa89ab8, f);
+          if (k % 2 === 0) raise('lamp', 0, 11.6, k * 6.4, 0.9, c);
+        }
+      } else {
+        raise('tower', 0, 0, 0, 1.4, PALE, f);
+        raise('hoop', -side * 5, 24, 0, 6, c, 0, 0, Math.PI / 2);
+        for (let k = 0; k < 4; k++) raise('mate', -side * 5 + Math.cos(time * 0.7 + k * 1.57) * 9, 25 + Math.sin(time * 1.3 + k), Math.sin(time * 0.7 + k * 1.57) * 9, 1.4, c, 0.1, 0, 0, -(time * 0.7 + k * 1.57));
+      }
+    });
+    // The gate out into the world. One ring for everything you have built.
+    for (let i = 0; i <= town.length; i++) put('hoop', here(TOWN_LONG + i * 5, 0, 18), 0, 0, 0, 15, i ? TOWN.find((b) => b.id === town[i - 1])!.colour : PALE);
   }
 
   private sleepers(g: Wake, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {

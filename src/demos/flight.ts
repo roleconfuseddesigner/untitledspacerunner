@@ -108,6 +108,8 @@ export abstract class Flight {
   protected rhythm: readonly [number, number] = [4.6, 3.2];
   /** Where the two caves start, as shares of the route. */
   protected caveAt: readonly number[] = [0.3, 0.62];
+  /** Metres before the first stone. */
+  protected clear = 300;
   /** Where the big one waits. */
   protected titanAt = 0.8;
 
@@ -207,6 +209,8 @@ export abstract class Flight {
   }
   /** Half the width of the way through. */
   half(s: number): number { return lerp(31 + 7 * Math.sin(s / 190), 19 + 2 * Math.sin(s / 40), this.inCave(s)); }
+  /** How far the cliffs stand back from the edge you fly to, to leave room for a town. */
+  verge(_s: number): number { return 0; }
   /** The ground, or the water over it. */
   floor(_s: number): number { return 0; }
   roof(s: number): number { return lerp(TOP + 40, 32, this.inCave(s)); }
@@ -240,7 +244,7 @@ export abstract class Flight {
       this.blocks.push({ x0, x1, y0, y1, s0: s, s1: s + long, id: this.blocks.length });
     };
     let last = '';
-    for (let s = 300; s < L - 60; s += rng.range(84, 128) * (1 + 0.45 * this.inCave(s + 60)) * this.spread(s)) {
+    for (let s = this.clear; s < L - 60; s += rng.range(84, 128) * (1 + 0.45 * this.inCave(s + 60)) * this.spread(s)) {
       const w = this.half(s), high = Math.min(this.roof(s), 62), long = rng.range(5, 13);
       const kinds = ['left', 'right', 'low', 'high', 'hole', 'pillar', 'steps'].filter((k) => k !== last);
       const kind = kinds[Math.floor(rng.next() * kinds.length)]!;

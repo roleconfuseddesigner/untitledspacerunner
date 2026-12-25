@@ -60,16 +60,9 @@
 .demos #tags b.most { color: #ffe9a0; }
 .demos #tags b.why { padding: 7px 12px; font-size: 20px; font-weight: 800; letter-spacing: 0; background: #d3163a; text-shadow: none; }
 .demos svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.demos #next { position: absolute; left: calc(var(--left) + 20px); top: calc(var(--top) + 70px); width: 118px; height: 7px; background: rgb(var(--dusk) / 60%); overflow: hidden; }
-.demos #next i { display: block; height: 100%; background: var(--shard); transform-origin: left; }
-.demos #titan { position: absolute; left: 41%; right: calc(var(--right) + 66px); top: calc(var(--top) + 38px); text-align: center; font-size: 17px; font-weight: 750; }
-.demos #titan div { height: 8px; margin-top: 4px; background: rgb(var(--dusk) / 70%); box-shadow: 0 0 0 1px rgb(255 200 205 / 45%); }
-.demos #titan i { display: block; height: 100%; background: #ff2a48; transform-origin: left; }
-.demos #slots { position: absolute; left: 0; right: 0; bottom: calc(var(--bottom) + 20px); display: flex; justify-content: center; gap: 10px; }
-.demos #slots i { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 62px; height: 62px; font-style: normal; font-size: 19px; font-weight: 850; line-height: 1.1; color: var(--c, #fff); background: rgb(var(--dusk) / 62%); border-bottom: 4px solid var(--c, rgb(255 255 255 / 25%)); text-shadow: none; }
-.demos #slots i svg { width: 27px; height: 27px; }
-.demos .core #hint { bottom: calc(var(--bottom) + 138px); font-size: 21px; }
-.demos .core #shout { bottom: calc(var(--bottom) + 94px); }
+.demos .kit { display: flex; justify-content: center; gap: 8px; margin-top: 6px; }
+.demos .kit i { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 62px; height: 62px; font-style: normal; font-size: 19px; font-weight: 850; line-height: 1.1; color: var(--c, #fff); background: rgb(var(--dusk) / 62%); border-bottom: 4px solid var(--c, rgb(255 255 255 / 25%)); text-shadow: none; }
+.demos .kit i svg { width: 27px; height: 27px; }
 .demos #ask.cards button.pick { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; column-gap: 14px; min-height: 92px; }
 .demos #ask.cards button.pick svg { width: 44px; height: 44px; color: var(--c); }
 .demos #ask.cards button.pick em { font-style: normal; font-size: 27px; font-weight: 900; color: var(--c); background: none; padding: 0; }
@@ -79,9 +72,8 @@
 .demos #older { min-height: 44px; text-align: center; border: 0; background: none; font-size: 17px; }
 .demos #demos button, .demos #past a { min-height: 44px; padding: 7px 16px; margin-bottom: 6px; }
 .demos #demos button strong { font-size: 18px; }
-.demos #stretch { position: absolute; left: calc(var(--left) + 146px); top: calc(var(--top) + 63px); font-size: 16px; font-weight: 750; }
-.demos #slots s { display: flex; gap: 4px; height: 7px; text-decoration: none; }
-.demos #slots u { width: 7px; height: 7px; background: var(--d); transform: rotate(45deg); }
+.demos .kit s { display: flex; gap: 4px; height: 7px; text-decoration: none; }
+.demos .kit u { width: 7px; height: 7px; background: var(--d); transform: rotate(45deg); }
 .demos #ask.cards button.pick i { display: flex; align-items: center; gap: 6px; font-style: normal; font-size: 32px; font-weight: 800; }
 
 /* The town */
@@ -98,9 +90,24 @@
 .demos .town button em { flex: none; padding: 0; background: none; color: var(--c); font-style: normal; font-size: 18px; font-weight: 800; }
 .demos .town button.can em { padding: 8px 13px; background: var(--c); color: #22153a; }
 
-.demos #stretch { display: flex; align-items: center; gap: 5px; top: calc(var(--top) + 60px); font-size: 19px; font-weight: 800; color: #fff0a0; }
-.demos #stretch svg { width: 19px; height: 19px; }
-.demos #stretch b { padding: 1px 6px; font-weight: 850; color: #2a1c40; background: #fff0a0; text-shadow: none; }
 .demos #tags b.mine { color: #ffe2b0; }
 .demos #tags b.way { flex-direction: column; gap: 1px; padding: 8px 12px; font-size: 21px; letter-spacing: 0; line-height: 1.15; text-shadow: none; background: rgb(var(--dusk) / 82%); border-top: 5px solid var(--c); }
 .demos #tags b.way span { font-size: 16px; font-weight: 700; color: var(--c); }
+
+/* The HUD rides round the ship. The top of the glass is empty. */
+.demos .kit:empty { display: none; }
+.demos .core #way, .demos .core #lives, .demos .core #score { display: none; }
+.demos #ring { position: absolute; left: 0; top: 0; width: 280px; height: 280px; pointer-events: none; overflow: visible; }
+.demos #ring[hidden] { display: none; }
+.demos #ring path { stroke-width: 7; stroke-linecap: butt; filter: drop-shadow(0 0 2px rgb(var(--dusk) / 90%)); }
+.demos #ring .gone { stroke: rgb(var(--dusk) / 50%); }
+.demos #ring .shield { stroke: #ff5a70; stroke-width: 9; }
+.demos #ring .last { stroke: #fff; animation: beat 0.45s infinite alternate; }
+@keyframes beat { to { stroke: #ff2a48; } }
+.demos #ring .card { stroke: var(--shard); }
+.demos #ring .boost { stroke: #f4ffd0; }
+.demos #ring .wait { opacity: 0.55; }
+.demos #tags b.foe { width: 130px; height: 9px; background: rgb(var(--dusk) / 75%); box-shadow: 0 0 0 1.5px rgb(255 200 205 / 60%); }
+.demos #tags b.foe i { width: 100%; height: 100%; background: #ff2a48; transform-origin: left; }
+.demos .core #say { top: auto; bottom: calc(var(--bottom) + 96px); font-size: 24px; }
+.demos .core #hint { bottom: calc(var(--bottom) + 44px); font-size: 21px; }
