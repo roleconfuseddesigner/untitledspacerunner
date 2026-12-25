@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <title>Untitled Flight</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#3a2350" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Untitled Flight" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/png" href="%BASE_URL%icon-192.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+  </head>
+  <body class="demos">
+    <div id="app">
+      <div id="stage" aria-hidden="true"></div>
+      <div id="play">
+        <div id="way" aria-hidden="true"><i></i></div>
+        <div id="lives" role="img"></div>
+        <div id="score"><strong></strong><span></span><div><i></i></div></div>
+        <div id="clock"></div>
+        <div id="fps"></div>
+        <button id="pause" type="button" aria-label="Pause"><i></i><i></i></button>
+        <p id="say" aria-live="polite"></p>
+        <div id="hot" hidden><div id="feed"></div><strong></strong><span></span></div>
+        <div id="shout" hidden><i></i><span>Double tap: shout</span></div>
+        <p id="hint"></p>
+      </div>
+      <section id="ask" hidden>
+        <h2></h2>
+        <p></p>
+        <div></div>
+      </section>
+      <section id="menu">
+        <h1>Four rough demos</h1>
+        <p id="lead">Same flight, four different games. About 90 seconds each.</p>
+        <div id="list"></div>
+        <a href="%BASE_URL%">The first game</a>
+        <a href="%BASE_URL%roam/">Free flight</a>
+      </section>
+      <section id="end" hidden>
+        <h2></h2>
+        <p></p>
+        <button id="again" type="button">Again</button>
+        <button id="swap" type="button">Pick another demo</button>
+        <button id="mute" type="button"></button>
+      </section>
+      <div id="turn">Turn your phone upright</div>
+    </div>
+    <script type="module" src="/src/demos/main.ts"></script>
+  </body>
+</html>

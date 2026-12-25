@@ -238,3 +238,22 @@ ground." It was replaced.
   the clouds once instead of every frame. The owner measures the phone.
 - The canyon, the Hollow, the Boneyard and the city are out for now. They are in the
   history (`a375a1b`) and can come back as other biomes.
+
+## Four rough demos
+
+- **Why:** the owner felt free flight lost direction and purpose, and that "immersive
+  and linear don't need to exclude each other". Four ideas were pitched. The owner
+  asked to play all four before choosing. They live at `/demos/`, in `src/demos/`.
+- **Shared by all four** (`flight.ts`): a wide route that winds towards a low sun, stone
+  walls you scrape along but never die on, no invisible walls, no orbs, automatic guns,
+  the slide from free flight, flick up or down to loop, about 90 seconds a run.
+- **The Long Tail:** freed ships follow in a line. Each borrows the power of the one
+  behind it, so order matters. Any hit breaks the last ship loose, with 5 s to catch it.
+- **Kill It, Wear It:** weapons break off what you kill and bolt on where you catch them.
+  Touching parts share powers. Stone knocks off exactly the part it touches.
+- **Hot Streak:** points times tricks. Double tap cashes in. A bump loses it. Five
+  sections, each with a score to beat, and a rule card between them.
+- **Wake the World:** touch a rune and light runs ahead, waking cannons, towers, giants,
+  a flood or a flock. One place you woke stays awake for the next run.
+- **Plain shapes on purpose.** No art until one idea wins.
+- **A way through, always:** a test walks every route and checks it at an easy slide.

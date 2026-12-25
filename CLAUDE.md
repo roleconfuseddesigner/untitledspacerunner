@@ -9,6 +9,7 @@ Mood images are in `reference/`. Match them.
 ## Current stage
 Major change of direction. Read `docs/DIRECTION.md`: it overrides older docs.
 The free flight game (open map, real turning, first finished biome "the Rift") is built, in `src/roam/`, and lives at `/roam/`.
+Four rough gameplay demos are in `src/demos/`, at `/demos/`. The owner picks one before any art goes on.
 Waiting for the owner's feedback. Do not build the base, more planets or
 finished art without it. The first game stays playable at the main address.
 
@@ -22,6 +23,7 @@ to force WebGL2. Hosted on GitHub Pages.
 - `npm test`: rules, controls, fairness, combat, balance, framing and saving
 - `npm run build`: type check and production build, into `dist/`
 - `npm run check:roam`: play free flight in headless Chrome, all versions
+- `npm run check:demos`: play the four rough demos (add `webgl2`, `webgpu` or `offline` to run one part)
 - `npm run check:browser`: play the build in headless Chrome (WebGPU, WebGL2
   and offline). Build first. Screenshots go to `artifacts/`. Playwright isn't a
   project dependency; if it's installed globally, prefix with

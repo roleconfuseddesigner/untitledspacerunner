@@ -34,7 +34,7 @@ function offline(): Plugin {
 export default defineConfig({
   base: BASE,
   define: { __BUILD__: JSON.stringify((process.env.GITHUB_SHA ?? 'local').slice(0, 7)) },
-  build: { rollupOptions: { input: ['index.html', 'roam/index.html'] }, target: 'es2022', chunkSizeWarningLimit: 1500 },
+  build: { rollupOptions: { input: ['index.html', 'roam/index.html', 'demos/index.html'] }, target: 'es2022', chunkSizeWarningLimit: 1500 },
   plugins: [offline()],
   test: { include: ['tests/**/*.test.ts'] },
 });

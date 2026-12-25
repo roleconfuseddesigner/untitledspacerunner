@@ -1,0 +1,314 @@
+import * as THREE from 'three/webgpu';
+import { Carver, joint, lightMaterial, newPose, Parts, shellMaterial, type Pose } from '../render/parts';
+import { Post } from '../render/post';
+import { Quality } from '../render/quality';
+import { ENGINE, Ship } from '../render/ship';
+import { Trail, type TrailPoint } from '../render/trails';
+import { CARD, light, STREAK, type Fire } from '../roam/fire';
+import { approach, clamp, lerp } from '../sim/maths';
+import type { Vec3 } from '../sim/track';
+import { Flight, TRAITS } from './flight';
+import { Route, type Mood } from './route';
+import { Sparks } from './sparks';
+import { Streak } from './streak';
+import { Tail } from './tail';
+import { SLEEPERS, Wake, type SleeperKind } from './wake';
+import { CELL, KINDS, Wear } from './wear';
+
+const ZERO: Vec3 = [0, 0, 0];
+const PALE = 0xffffff;
+
+/** How each demo sees the world: far enough back to show what matters in it. */
+export const LOOKS: Record<string, { back: number; high: number; mood: Mood }> = {
+  tail: { back: 27, high: 10.5, mood: { sky: 0xf08a7a, high: 0x5a4a92, sun: 0xffe0a8, near: 0xffb08c, rock: 0xc06a6a, dark: 0x55306a, floor: 0xd98a86, glint: 0xffe2b0 } },
+  wear: { back: 14.5, high: 4.6, mood: { sky: 0xe8a050, high: 0x3f5a7a, sun: 0xfff0b8, near: 0xf6c27a, rock: 0xb0764a, dark: 0x4a3348, floor: 0xc99a66, glint: 0xffe6a8 } },
+  streak: { back: 12, high: 3.6, mood: { sky: 0xb04ab0, high: 0x231a5c, sun: 0xffb0d0, near: 0xe070b0, rock: 0x6a4ab0, dark: 0x241a5a, floor: 0x5a3aa8, glint: 0x6ff0ff } },
+  wake: { back: 13, high: 4.2, mood: { sky: 0x6ab0a0, high: 0x27506e, sun: 0xfff2c0, near: 0xbfe0b8, rock: 0x6f9a86, dark: 0x2a4a5a, floor: 0x7fb09a, glint: 0xf4ffd0 } },
+};
+
+const C = (): Carver => new Carver();
+/** Simple shapes, one draw call for each. */
+const SHAPES = {
+  mite: () => C().crystal([[-1.3, 0, 0], [0.2, 1.5, 0.5], [1.6, 0, 0]], { colour: 0xd05a6a }),
+  gunner: () => C().crystal([[-1.6, 0.8, 0.8], [0, 2.2, 1.9], [1, 1.6, 1.4]], { sides: 6, colour: 0x8a5a9a }).crystal([[0.8, 0.5, 0.5], [2.8, 0.38, 0.38]], { sides: 6, colour: 0x3a2a4a }).pair((c, k) => c.blade([k * 1.8, 0, -0.4], [k * 4, 1.4, -1.4], [0, 0, 1], 0.8, 0.2, { colour: 0x6a4a80 })),
+  ram: () => C().crystal([[-2.2, 1.2, 1.2], [0, 2.3, 1.8], [3.8, 0, 0]], { sides: 5, colour: 0xe04a4a }).pair((c, k) => c.blade([k * 1.6, 0, 0], [k * 3.8, 0.4, 2.4], [0, 1, 0], 0.7, 0.2, { colour: 0xff8a6a })),
+  jailer: () => {
+    const c = C();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      c.blade([Math.cos(a) * 2.5, -3, Math.sin(a) * 2.5], [Math.cos(a) * 0.9, 4.2, Math.sin(a) * 0.9], [Math.sin(a), 0, -Math.cos(a)], 0.4, 0.3, { colour: 0x6a6f9a });
+    }
+    return c.crystal([[-2.9, 0, 0], [0, 2.9, 0.5], [2.9, 0, 0]], { sides: 6, colour: 0x4a4a72, place: ([x, y, z]) => [x, y - 3, z] });
+  },
+  titan: () => C().crystal([[-6, 3, 3], [-1, 9, 10], [3, 6, 7], [5, 0, 2]], { sides: 7, colour: 0x7a3a6a, rim: 0.2 })
+    .pair((c, k) => c.blade([k * 6, 5, -1], [k * 15, 17, -4], [0, 0, 1], 3, 1.2, { colour: 0xc0606a, rim: 0.15 }).blade([k * 6, -4, 0], [k * 13, -14, 3], [0, 0, 1], 2.4, 1, { colour: 0x9a4a6a, rim: 0.15 })),
+  mate: () => C().crystal([[-1.6, 0, 0], [-0.2, 0.42, 0.34], [1, 0.3, 0.26]], { colour: PALE, rim: 0.05 }).pair((c, k) => c.blade([k * 0.3, 0, 0.1], [k * 1.35, 0.12, 0.9], [0, 0, 1], 0.42, 0.1, { colour: 0xb8b0c8, rim: 0 })),
+  cell: () => C().crystal([[-0.5, 0.42, 0.42], [-0.4, 0.5, 0.5], [0.4, 0.5, 0.5], [0.5, 0.42, 0.42]], { sides: 4, colour: PALE, rim: 0, place: ([x, y, z]) => [(x - y) * 1, (x + y) * 1, z] }),
+  barrel: () => C().crystal([[-1.9, 0.26, 0.26], [-1.6, 0.3, 0.3], [0, 0.2, 0.2]], { sides: 6, colour: 0xd8d0e0, rim: 0.04 }),
+  tower: () => C().crystal([[0, 3, 3], [9, 1.6, 1.6], [22, 0.7, 0.7]], { sides: 5, colour: PALE, rim: 0.12, place: ([x, y, z]) => [x, z, y] }),
+  giant: () => C().crystal([[0, 4, 3], [12, 5.4, 3.6], [21, 6.5, 3.4], [24, 2, 2]], { sides: 6, colour: PALE, rim: 0.16, place: ([x, y, z]) => [x, z, y] }).crystal([[23, 1.6, 1.8], [26, 2.6, 2.8], [30, 1.4, 1.4]], { sides: 5, colour: PALE, rim: 0.16, place: ([x, y, z]) => [x, z, y] }),
+  arm: () => C().crystal([[0, 1.6, 1.6], [12, 1.3, 1.3], [16, 2.6, 2.6], [20, 0, 0]], { sides: 5, colour: PALE, rim: 0.14, place: ([x, y, z]) => [z, x, y] }),
+} as const;
+type Shape = keyof typeof SHAPES;
+const MANY: Record<Shape, number> = { mite: 60, gunner: 24, ram: 24, jailer: 6, titan: 2, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
+
+/** The world in plain shapes. Never changes the rules. */
+export class View {
+  readonly camera = new THREE.PerspectiveCamera(76, 1, 0.5, 1100);
+  readonly route: Route;
+  readonly sparks: Sparks;
+  private readonly scene = new THREE.Scene();
+  private readonly ship = new Ship();
+  private readonly trails = [new Trail(), new Trail()] as const;
+  private readonly quality = new Quality();
+  private readonly parts: Record<Shape, Parts>;
+  private readonly lamp: Parts;
+  private readonly hoop: Parts;
+  private readonly water: THREE.Mesh;
+  private readonly look: (typeof LOOKS)[string];
+  private readonly pose = newPose();
+  private readonly pose2 = newPose();
+  private past: { x: number; y: number; s: number; roll: number }[] = [];
+  private cam = { x: 0, y: 18, roll: 0, back: 0 };
+  private lean = { x: 0, y: 0 };
+  private bank = 0;
+  private hurt = 0;
+  private time = 0;
+  private size = { w: 1, h: 1 };
+
+  constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string) {
+    this.look = LOOKS[name]!;
+    this.route = new Route(this.scene, this.look.mood, this.look.back);
+    const shell = shellMaterial(), glow = lightMaterial();
+    this.parts = Object.fromEntries((Object.keys(SHAPES) as Shape[]).map((k) => [k, new Parts(this.scene, MANY[k], SHAPES[k]().geometry(), shell)])) as Record<Shape, Parts>;
+    this.lamp = new Parts(this.scene, 260, C().crystal([[-1, 0, 0], [0, 1, 1], [1, 0, 0]], { sides: 6, colour: PALE, rim: 0, glow: true }).geometry(), glow);
+    this.hoop = new Parts(this.scene, 40, hoop(), glow);
+    this.sparks = new Sparks(this.scene, this.route);
+    this.water = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertNodeMaterial({ color: 0x5ad0e8, emissive: 0x1a5a78, flatShading: true, transparent: true, opacity: 0.82 }));
+    this.water.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(40 * 6 * 6 * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    this.water.geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(40 * 6 * 6 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    this.water.frustumCulled = false;
+    this.scene.add(this.water, this.ship.group, ...this.trails.map((t) => t.group));
+  }
+
+  resize(w: number, h: number): void {
+    this.size = { w, h };
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * this.quality.scale);
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+  reset(g: Flight): void {
+    this.route.build(g);
+    this.sparks.reset();
+    this.past = [];
+    this.cam = { x: 0, y: g.y, roll: 0, back: 0 };
+    this.lean = { x: 0, y: 0 };
+    this.bank = this.hurt = 0;
+  }
+
+  draw(g: Flight, dt: number, moving: boolean): void {
+    if (this.quality.frame(moving ? dt * 1000 : 0)) this.resize(this.size.w, this.size.h);
+    this.time += dt;
+    if (g.effects.some((e) => e.kind === 'hurt')) this.hurt = 1;
+    this.hurt = Math.max(0, this.hurt - dt * 1.7);
+    const { cam, camera, look } = this;
+    if (dt > 0) {
+      cam.x = lerp(cam.x, g.x, approach(dt, 0.07));
+      cam.y = lerp(cam.y, g.y, approach(dt, 0.08));
+      this.lean.x = lerp(this.lean.x, g.vx, approach(dt, 0.045));
+      this.lean.y = lerp(this.lean.y, g.vy, approach(dt, 0.045));
+      this.bank = lerp(this.bank, clamp(-this.lean.x * 0.016, -1.1, 1.1), approach(dt, 0.03));
+      cam.roll = lerp(cam.roll, clamp(this.lean.x * -0.003, -0.2, 0.2), approach(dt, 0.1));
+      cam.back = lerp(cam.back, g.boost > 0 ? 3 : 0, approach(dt, 0.12));
+    }
+    const wide = g instanceof Wear ? Math.max(0, g.width - 5) * 0.5 : 0, back = look.back + wide + cam.back, soft = (v: number, most: number): number => most * Math.tanh(v / most);
+    const roof = g.roof(g.s - back) - 1.5, side = g.half(g.s - back) - 1.5, shake = this.sparks.shake ** 2 * 0.7;
+    const eye = this.route.spot(g.s - back, clamp(g.x + soft(cam.x - g.x, 3.4), -side, side), Math.min(roof, g.y + look.high + wide * 0.4 + soft(cam.y - g.y, 2.6)));
+    camera.position.set(eye[0] + Math.sin(this.time * 71) * shake, eye[1] + Math.sin(this.time * 83) * shake, eye[2]);
+    const to = this.route.spot(g.s + 42, g.x * 0.86, g.y * 0.92 + 1.4);
+    camera.lookAt(...to);
+    camera.rotateZ(cam.roll);
+    camera.fov = 76 + (g.boost > 0 ? 8 : 0) + (g.speed - 68) * 0.2;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+
+    this.route.update(g, camera.position);
+    this.placeShip(g, dt);
+    this.actors(g);
+    this.flood(g);
+    this.sparks.update(g, dt, (fire, at) => this.glows(g, fire, at));
+    const { mood } = this.post;
+    mood.flash = this.sparks.flash * 0.4;
+    mood.ink = 0;
+    mood.hurt = this.hurt;
+    mood.rush = g.boost > 0 ? 0.8 : g.rolling > 0 ? 0.5 : 0;
+    mood.lines = clamp((g.speed - 66) / 60, 0, 0.5) + g.skim * 0.35;
+    mood.danger = 0;
+    this.post.render(this.scene, camera);
+  }
+
+  private placeShip(g: Flight, dt: number): void {
+    const { group } = this.ship, h = Flight.heading(g.s), at = this.route.spot(g.s, g.x, g.y);
+    const spin = g.rolling > 0 ? (1 - g.rolling / 0.26) * Math.PI * 2 * -g.rollWay.x : 0, turn = g.looping > 0 ? (1 - g.looping / 0.8) * Math.PI * 2 * g.loopWay : 0;
+    group.position.set(...at);
+    // A loop is a real circle, so you leave your line and come back to it.
+    group.position.y += (1 - Math.cos(turn)) * 5 * g.loopWay;
+    group.rotation.set(clamp(this.lean.y * 0.0105, -0.45, 0.45) + turn, -h - clamp(this.lean.x * 0.005, -0.35, 0.35), this.bank + spin, 'YXZ');
+    group.visible = g.phase !== 'lost';
+    this.ship.setState(g.safe > 0 && g.rolling <= 0 && g.looping <= 0 && g.boost <= 0 && Math.sin(this.time * 38) > 0, 0);
+    if (dt > 0) this.past.unshift({ x: g.x, y: group.position.y, s: g.s, roll: this.bank + spin });
+    if (this.past.length > 34) this.past.pop();
+    const p = this.past;
+    this.trails.forEach((t, k) => {
+      // The tail needs that space on the glass.
+      t.group.visible = p.length > 2 && group.visible && !(g instanceof Tail);
+      if (!t.group.visible) return;
+      const points: TrailPoint[] = Array.from({ length: Trail.points }, (_, i) => {
+        const o = p[Math.min(p.length - 1, Math.round((i / (Trail.points - 1)) * 20))]!, cr = Math.cos(o.roll), sr = Math.sin(o.roll), out = (k ? 1 : -1) * ENGINE.x, s = g.s - (g.s - o.s) * 0.5 - ENGINE.z, a = Flight.heading(s);
+        return { centre: this.route.spot(s, g.x + (o.x - g.x) * 0.55 + out * cr, o.y + out * sr), right: [cr * Math.cos(a) * 0.62, sr * 0.62, cr * Math.sin(a) * 0.62] as Vec3 };
+      });
+      t.update(points, ZERO);
+    });
+  }
+
+  /** Everything solid that moves. */
+  private actors(g: Flight): void {
+    const { parts, lamp, hoop: ring, route, pose, pose2, time } = this, all = [...Object.values(parts), lamp, ring];
+    for (const p of all) p.begin();
+    const put = (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour = PALE, extra = 0, roll = 0, pitch = 0, yaw = 0, long = 1): void =>
+      (shape === 'lamp' ? lamp : shape === 'hoop' ? ring : parts[shape]).add(joint(pose2, from, x, y, z, roll, pitch, yaw), ZERO, size, size, size * long, colour, shape === 'lamp' ? 1 : extra);
+    for (const e of g.foes) {
+      route.pose(pose, g.s + e.d, e.x, e.y);
+      const ice = e.frozen > 0, tint = ice ? 0x9fe8ff : e.burn > 0 ? 0xffb090 : PALE, extra = e.flash > 0 ? e.flash : -clamp((e.d - 90) / 160, 0, 0.75), lean = clamp(-e.vx * 0.02, -0.7, 0.7);
+      put(e.kind, pose, 0, 0, 0, 1, tint, extra, e.kind === 'jailer' ? 0 : lean, 0, e.kind === 'jailer' ? time * 0.7 : 0);
+      if (e.kind === 'jailer') put('mate', pose, 0, 0, 0, 1.5, TRAITS[e.holds as 'fire']?.colour ?? PALE, 0.2, 0, 0, time);
+      else put('lamp', pose, 0, e.kind === 'titan' ? 2 : 0.3, e.kind === 'mite' ? 0.9 : e.r * (e.kind === 'ram' ? 0.8 : 0.62), e.kind === 'titan' ? 2 : 0.55, e.mode === 'aim' ? 0xffffff : ice ? 0xbff4ff : 0xff3a50, 0);
+      const k = g instanceof Wear ? KINDS[e.holds] : undefined;
+      if (k) for (const [x, y] of k.cells) put('cell', pose, (x - 0.5) * 1.5, y * 1.5 + 2.6, 0.6, 1.45, k.colour, 0.12);
+      // Wounded things show it: a small bar would be one more thing to read.
+      if (e.hp < e.max * 0.5 && e.kind !== 'mite') this.sparks.bit(CARD.smoke, e.x, e.y + 1, g.s + e.d, 0.4, 0.8, 2.6, [0.25, 0.18, 0.28], g.speed * 0.8);
+    }
+    for (const b of g.bullets) put('lamp', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, 0.62, 0xff3048);
+
+    if (g instanceof Tail) {
+      for (const [i, m] of g.mates.entries()) put('mate', route.pose(pose, g.s + m.d, m.x, m.y), 0, 0, 0, 1.15, TRAITS[m.trait].colour, m.reload > 0.4 ? 0 : 0.1, g.ring ? time * 12 + i : clamp((g.x - m.x) * -0.08, -0.9, 0.9));
+      for (const l of g.loose) {
+        put('mate', route.pose(pose, g.s + l.d, l.x, l.y), 0, 0, 0, 1.6, TRAITS[l.trait].colour, 0.2, time * 3, time * 2);
+        put('hoop', pose, 0, 0, 0, 3.4 + Math.sin(time * 9) * 0.4, l.left < 2 ? 0xff5a5a : PALE);
+      }
+      if (g.ring) put('hoop', route.pose(pose, g.s + g.ring.d, g.ring.x, g.ring.y), 0, 0, 0, g.ring.r, 0xffe6b0);
+    } else if (g instanceof Wear) {
+      const roll = this.bank * 0.55;
+      route.pose(pose, g.s, g.x, g.y);
+      for (const p of g.parts) {
+        const k = KINDS[p.kind]!, pop = 1 + Math.max(0, 0.25 - p.age) * 3, power = Object.keys(p.traits)[0] as keyof typeof TRAITS | undefined;
+        const c = Math.cos(roll), n = Math.sin(roll);
+        for (const [i, [x, y]] of p.cells.entries()) {
+          const px = (x * c - y * n) * CELL, py = (x * n + y * c) * CELL;
+          put('cell', pose, px, py, 0.2, CELL * 0.94 * pop, k.colour, Math.max(0, 0.5 - p.age), roll);
+          if (k.gun && (i === 0 || p.kind === 'rockets')) put('barrel', pose, px, py, -0.5, p.kind === 'cannon' ? 1.9 : 1.1, power ? TRAITS[power].colour : PALE, p.reload > k.gun.every * 0.8 ? 0.6 : 0, roll);
+          if (power && i === 0) put('lamp', pose, px, py + 0.1, 0.85, 0.3, TRAITS[power].colour);
+        }
+      }
+      for (const a of g.adrift) {
+        route.pose(pose, g.s + a.d, a.x, a.y);
+        const k = KINDS[a.kind]!, c = Math.cos(a.spin * 0.4), n = Math.sin(a.spin * 0.4);
+        for (const [x, y] of k.cells) put('cell', pose, (x * c - y * n) * CELL, (x * n + y * c) * CELL, 0, CELL * 0.95, k.colour, 0.15, a.spin * 0.4);
+        put('hoop', pose, 0, 0, 0, 3.4 + Math.sin(time * 8) * 0.3, k.colour);
+      }
+    } else if (g instanceof Wake) this.sleepers(g, put);
+    for (const p of all) p.end();
+  }
+
+  private sleepers(g: Wake, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
+    const { pose, route, time } = this, asleep = 0x6a7a80;
+    for (const r of g.runes) {
+      const d = r.s - g.s, { colour } = SLEEPERS[r.kind];
+      if (d > -20 && d < 420) {
+        route.pose(pose, r.s, r.x, r.y);
+        const pulse = 1 + Math.sin(time * 5) * 0.05;
+        put('hoop', pose, 0, 0, 0, r.r * pulse, r.lit ? PALE : colour, r.lit ? 0 : 1);
+        put('hoop', pose, 0, 0, 0, r.r * 0.62 * pulse, colour, 1, time);
+        put('lamp', pose, 0, 0, 0, 1 + 0.2 * Math.sin(time * 6), colour, 0);
+      }
+      for (const w of r.row) {
+        const away = w.s - g.s;
+        if (away < -25 || away > 460) continue;
+        route.pose(pose, w.s, w.x, w.y);
+        const tint = new THREE.Color(asleep).lerp(new THREE.Color(colour), w.awake * 0.75).getHex(), far = -clamp((away - 150) / 300, 0, 0.7);
+        if (r.kind === 'cannon') {
+          put('cell', pose, w.side * 0.6, 0, 0, 4.4, tint, far);
+          put('barrel', pose, -w.side * 1.8, 0, 0, 4, tint, w.reload > 0.42 && w.awake > 0.5 ? 0.7 : far, 0, 0, w.side * 0.5 * w.awake);
+          put('lamp', pose, -w.side * 1.2, 2.4, 0.5, 0.7 * w.awake + 0.01, colour);
+        } else if (r.kind === 'tower') {
+          put('tower', pose, 0, 0, 0, 1.1, tint, far);
+          put('lamp', pose, 0, 25.5, 0, 0.6 + 1.3 * w.awake, w.awake > 0 ? colour : asleep, w.awake > 0 ? 0 : 1);
+        } else if (r.kind === 'giant') {
+          put('giant', pose, w.side * 1.5, w.awake * 2 - 2, 0, 1, tint, far, 0, 0, -w.side * 0.5);
+          put('lamp', pose, -w.side * 0.6, 28 + w.awake * 2 - 2, 2.4, 0.9 * w.awake + 0.01, colour);
+          // Arm raised when awake, and down across the canyon on the blow.
+          const lift = w.awake * (1 - Math.sin(Math.min(1, w.swing * 1.4) * Math.PI) * 1.5) * 1.1 - 0.9 * (1 - w.awake);
+          put('arm', pose, -w.side * 3, 21, 1, 1, tint, w.swing > 0.6 ? 0.5 : far, w.side > 0 ? Math.PI - lift : lift);
+        } else if (w.reload !== Infinity) put('mite', pose, -w.side * 1, 0, 0, 0.8, tint, far, 0, 1.2);
+      }
+    }
+    for (const b of g.birds) {
+      route.pose(pose, g.s + b.d, b.x, b.y);
+      put('mite', pose, 0, 0, 0, 0.62, 0x9dffb8, 0.1, Math.sin(b.phase * 14) * 0.7, 0, Math.PI);
+    }
+  }
+
+  private glows(g: Flight, fire: Fire, at: (x: number, y: number, d: number) => Vec3): void {
+    if (g instanceof Tail) {
+      for (const m of g.mates) fire.streak(STREAK.comet, at(m.x, m.y, m.d - 3.4), at(m.x, m.y, m.d - 1), 0.04, 0.4, light(TRAITS[m.trait].colour, 2), 0.8);
+      // A thread joins the tail, so it always reads as one thing.
+      let last: Vec3 = at(g.x, g.y, -1.2);
+      if (!g.ring) for (const m of g.mates) {
+        const p = at(m.x, m.y, m.d);
+        fire.streak(STREAK.hot, last, p, 0.05, 0.05, light(0xffe6b0, 1.4), 0.8);
+        last = p;
+      }
+    } else if (g instanceof Streak && g.times > 2) {
+      const heat = clamp((g.times - 2) / 20, 0, 1), c = light(g.times > 15 ? 0xff4a8a : g.times > 7 ? 0xffb040 : 0x6ff0ff, 1.6);
+      fire.card(CARD.glow, at(g.x, g.y, -0.6), 3.4 + heat * 7, c, 0.25 + heat * 0.45);
+      for (let i = 0; i < 2 + heat * 6; i++) {
+        const a = this.time * 5 + i * 1.05, r = 1.7 + heat;
+        fire.streak(STREAK.hot, at(g.x + Math.cos(a - 0.5) * r, g.y + Math.sin(a - 0.5) * r, -4), at(g.x + Math.cos(a) * r, g.y + Math.sin(a) * r, 0), 0.02, 0.16, c, 0.9);
+      }
+    } else if (g instanceof Wake) for (const r of g.runes) if (r.lit && r.run < 720) {
+      // The light that runs along both walls.
+      const { colour } = SLEEPERS[r.kind as SleeperKind], c = light(colour, 3), head = r.s - g.s + r.run;
+      for (const side of [-1, 1]) for (let i = 0; i < 9; i++) {
+        const a = head - i * 12, b = a - 12;
+        if (b < r.s - g.s || b < -10) break;
+        fire.streak(STREAK.hot, at(side * (g.half(g.s + b) - 0.6), 15 + Math.sin((g.s + b) / 17) * 4, b), at(side * (g.half(g.s + a) - 0.6), 15 + Math.sin((g.s + a) / 17) * 4, a), 0.5 * (1 - (i + 1) / 9), 0.5 * (1 - i / 9), c, 1 - i / 9);
+      }
+    }
+  }
+
+  private flood(g: Flight): void {
+    this.water.visible = false;
+    if (!(g instanceof Wake)) return;
+    const a = this.water.geometry.getAttribute('position') as THREE.BufferAttribute, put = a.array as Float32Array, LONG = 16, first = Math.floor((g.s - 40) / LONG) * LONG;
+    let n = 0;
+    const spot = (s: number, k: number): Vec3 => this.route.spot(s, (k / 3) * (g.half(s) + 8), g.water(s) + Math.sin(s * 0.13 + k * 2.1 + this.time * 5) * 0.6 - 0.8);
+    for (let i = 0; i < 40; i++) {
+      const s = first + i * LONG;
+      if (g.water(s) <= 0 && g.water(s + LONG) <= 0) continue;
+      for (let k = -3; k < 3; k++) for (const p of [spot(s, k), spot(s, k + 1), spot(s + LONG, k + 1), spot(s, k), spot(s + LONG, k + 1), spot(s + LONG, k)]) put.set(p, n++ * 3);
+    }
+    if (!n) return;
+    this.water.visible = true;
+    this.water.geometry.setDrawRange(0, n);
+    a.needsUpdate = true;
+  }
+}
+
+/** A thin glowing ring of radius 1. */
+function hoop(): THREE.BufferGeometry {
+  const g = new THREE.TorusGeometry(1, 0.045, 5, 36).toNonIndexed(), n = g.getAttribute('position').count;
+  g.deleteAttribute('uv');
+  g.setAttribute('look', new THREE.Float32BufferAttribute(Float32Array.from({ length: n * 4 }, () => 1), 4));
+  return g;
+}
