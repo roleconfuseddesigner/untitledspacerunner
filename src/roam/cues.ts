@@ -21,7 +21,7 @@ export class RoamCues {
     for (const e of g.effects) {
       const kind = SOUND[e.kind];
       if (!kind || now - (this.last.get(kind) ?? -9) < (GAP[kind] ?? 0.03)) continue;
-      const away = Math.hypot(e.x - g.x, e.y - g.y, e.d);
+      const away = Math.hypot(e.x, e.y - g.y, e.d);
       if (away > 170) continue;
       this.last.set(kind, now);
       if (kind === 'shard') {
@@ -29,7 +29,7 @@ export class RoamCues {
         this.chainAt = now;
       }
       const size = e.kind === 'boom' ? Math.min(5, 0.6 + e.size * 0.42) : e.kind === 'meteor' ? 3.4 : e.kind === 'burst' ? Math.min(4, e.size * 0.13) : 1;
-      out.push({ kind, size, pan: Math.max(-1, Math.min(1, (e.x - g.x) / 60)), step: this.chain, delay: 0 });
+      out.push({ kind, size, pan: Math.max(-1, Math.min(1, e.x / 60)), step: this.chain, delay: 0 });
     }
     return out;
   }

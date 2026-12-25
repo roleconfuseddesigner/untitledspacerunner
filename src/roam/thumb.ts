@@ -1,7 +1,7 @@
-/** Hold the thumb this far to one side, in pixels, and the ship starts to glide that way. */
-const REST = 30;
-/** Full glide. Beyond it the centre follows, so coming back always answers at once. */
-const REACH = 88;
+/** Hold the thumb this far to one side, in pixels, and the ship keeps turning that way. */
+const REST = 16;
+/** Full turn. Beyond it the centre follows, so coming back always answers at once. */
+const REACH = 84;
 const FLICK = 30;
 
 interface Sample { x: number; y: number; t: number }
@@ -12,7 +12,7 @@ interface Sample { x: number; y: number; t: number }
  * nothing else is, so a fast slide never rolls by accident.
  */
 export class Thumb {
-  /** The glide, -1 to 1 sideways. Height always stays where you leave it. Null when lifted. */
+  /** The turn, -1 to 1 sideways. Height always stays where you leave it. Null when lifted. */
   stick: { x: number; y: number } | null = null;
   private id: number | null = null;
   private origin = 0;
@@ -45,7 +45,7 @@ export class Thumb {
     if (x !== last.x || y !== last.y) this.onDrag(x - last.x, y - last.y, (Math.hypot(x - from.x, y - from.y) * 1000) / Math.max(16, t - from.t));
     const dx = x - this.origin, far = Math.abs(dx);
     if (far > REACH) this.origin = x - Math.sign(dx) * REACH;
-    this.stick = { x: Math.sign(dx) * Math.min(1, Math.max(0, far - REST) / (REACH - REST)) ** 1.25, y: 0 };
+    this.stick = { x: Math.sign(dx) * Math.min(1, Math.max(0, far - REST) / (REACH - REST)) ** 1.35, y: 0 };
   }
 
   up(id: number, x: number, y: number, t: number): void {

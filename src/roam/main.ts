@@ -33,8 +33,6 @@ const held = new Set<string>();
 /** How far the ship flies for each pixel of slide. */
 const STEERING = [{ name: 'calm', metres: 0.11 }, { name: 'normal', metres: 0.135 }, { name: 'sharp', metres: 0.18 }] as const;
 let steering = loadSteering(STEERING.length, 1);
-/** Holding a turn must out-turn the tightest canyon. */
-const GLIDE = 0.98;
 
 const hud = new RoamHud((i) => {
   if (game.phase !== 'choosing') return;
@@ -198,7 +196,7 @@ async function main(): Promise<void> {
       rest -= dt;
       if (hold === 0) owed += dt * settle(sinceChoice);
       const keys = keyStick();
-      game.steer(thumb.stick ? { x: thumb.stick.x * GLIDE, y: 0 } : keys ? { x: keys.x, y: -keys.y } : null);
+      game.steer(thumb.stick ? { x: thumb.stick.x, y: 0 } : keys ? { x: keys.x, y: -keys.y } : null);
       while (owed >= STEP * 0.999 && game.phase === 'running') {
         game.step();
         owed -= STEP;

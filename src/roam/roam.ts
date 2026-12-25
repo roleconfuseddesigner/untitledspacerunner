@@ -1,10 +1,11 @@
 import { approach, clamp, lerp } from '../sim/maths';
 import { Rng } from '../sim/rng';
-import { along, CEILING, EXPOSED, gapTo, LAP, placeAt, RING, SIDE, type Beam, type Place, type Planet, type Prize } from './planet';
+import { CEILING, EXPOSED, gapTo, RING, short, START, touch, TOWER, type Beam, type Planet, type Point, type Prize } from './planet';
 import { known, noParts, offer, type Build, type PartId } from './parts';
 
-// Always forward, flat out. `s` is metres flown and only ever grows. Things that
-// fly with you are measured by `d`, how far ahead of you they are.
+// Always forward, flat out, any way you point. The ship has a place on the map
+// (x east, s north) and a heading. Everything that moves is measured from the
+// ship instead: x to its right, d ahead. When you turn, they swing round you.
 
 export const STEP = 1 / 60;
 export const HULL = 5;
@@ -18,6 +19,16 @@ const FOLLOW = 0.035;
 const FASTEST = 190;
 /** Never owes you more than this, so a wild swipe can't play out late. */
 const QUEUE = 24;
+/** Radians a second at full turn. At cruising speed that is a circle about 65 m wide each way. */
+export const TURN = 1.25;
+/** A slide points the nose too, this far for each metre it moves the ship. */
+const NOSE = 0.026;
+/** The Warden stirs when you come this close to its tower, and sleeps this long after. */
+export const WAKES = 380;
+/** Until you are worth eating, it only stirs if you come this close. */
+const POKED = 95;
+const WORTH = 4;
+const SLEEPS = 70;
 export const SALVAGE = 1 / 3;
 /** Kills alone feed you poorly. The multiplier is what makes them pay. */
 const KILL_PAYS = 0.34;
@@ -35,7 +46,7 @@ export const KINDS: Record<EnemyKind, { hp: number; r: number; shards: number }>
   brood: { hp: 95, r: 6, shards: 6 },
   net: { hp: 12, r: 2.4, shards: 1 },
   turret: { hp: 34, r: 3.6, shards: 3 },
-  warden: { hp: 1500, r: 12, shards: 30 },
+  warden: { hp: 1500, r: 20, shards: 30 },
 };
 
 export interface Spot { x: number; y: number; d: number }
@@ -56,8 +67,8 @@ export interface Meteor extends Spot { in: number }
 export interface Moon extends Spot { hot: number }
 export interface Ghost { x: number; y: number }
 export interface Drop extends Spot { value: number; age: number; kind: 'shard' | 'ore' | 'repair' }
-/** A worm leaping out of the ground and back, across your path. */
-export interface Worm { s: number; from: number; to: number; top: number; t: number; hit: boolean }
+/** A worm leaping out of the water and back, across your path. Its two ends are places on the map. */
+export interface Worm { from: { x: number; s: number }; to: { x: number; s: number }; top: number; t: number; hit: boolean }
 /** A beam from the Warden. It turns from warning to deadly at `warn` 0. */
 export interface Ray { across: boolean; at: number; move: number; warn: number; life: number }
 export interface Effect extends Spot {
@@ -85,10 +96,18 @@ const len = Math.hypot;
 export class Roam {
   phase: Phase = 'ready';
   time = 0;
-  /** Metres flown. Laps never reset it. */
-  s = 0;
-  x = 0;
-  y = 24;
+  /** Where you are on the map. It grows past the edge, and `short` brings it back. */
+  x: number = START.x;
+  y: number = START.y;
+  s: number = START.s;
+  /** Which way you point: 0 is north, and right is more. */
+  heading = 0;
+  /** How fast you are turning, in radians a second. */
+  turning = 0;
+  /** Metres flown. */
+  flown = 0;
+  /** Metres slid sideways, so echoes can copy it. */
+  private slid = 0;
   vx = 0;
   vy = 0;
   speed = 80;
@@ -103,7 +122,7 @@ export class Roam {
   drive = 0;
   /** How close the nearest rock is, 0 to 1, and which way. */
   skim = 0;
-  skimAt: { x: number; y: number } = { x: 1, y: 0 };
+  skimAt: Spot = { x: 1, y: 0, d: 0 };
   loot = 0;
   kept = 0;
   shards = 0;
@@ -133,7 +152,7 @@ export class Roam {
   wardenHp = 1;
   private want: { x: number; y: number } | null = null;
   /** Metres your thumb has asked for that the ship hasn't flown yet. */
-  private asked = { x: 0, y: 0 };
+  private asked = { x: 0, y: 0, nose: 0 };
   /** Steady sideways or upward speed, in metres a second. */
   private glide = { x: 0, y: 0 };
   private rng = new Rng(1);
@@ -148,13 +167,11 @@ export class Roam {
   private risen = 0;
   private owed: number[] = [];
   private path: Ghost[] = [];
-  private place: Place | '' = '';
   private seenHigh = false;
-  private prizeFrom = 0;
+  /** Seconds until the Warden is back on its tower. */
+  private sleep = 0;
 
-  constructor(readonly planet: Planet, public career: Career) {
-    planet.prizes.sort((a, b) => a.s - b.s);
-  }
+  constructor(readonly planet: Planet, public career: Career) {}
 
   start(seed: number): void {
     const { planet: _p, career: _c, ...state } = new Roam(this.planet, this.career) as unknown as Record<string, unknown>;
@@ -174,9 +191,10 @@ export class Roam {
     if (this.phase !== 'running' || this.rolling > 0) return;
     this.asked.x = clamp(this.asked.x + dx, -QUEUE, QUEUE);
     this.asked.y = clamp(this.asked.y + dy, -QUEUE, QUEUE);
+    this.asked.nose = clamp(this.asked.nose + dx * NOSE, -0.6, 0.6);
   }
 
-  /** Keep gliding this way. Each from -1 to 1. Up is positive. */
+  /** Keep turning this way, and climbing or diving. Each from -1 to 1. Up is positive. */
   steer(want: { x: number; y: number } | null): void { this.want = want; }
 
   dodge(dx: number, dy: number): void {
@@ -186,7 +204,7 @@ export class Roam {
     this.rolling = ROLL.time;
     this.rollRest = ROLL.rest;
     this.safe = Math.max(this.safe, ROLL.safe);
-    this.fx('roll', this, 1);
+    this.fx('roll', this.me, 1);
     // Leeches can't hold on to a spinning ship.
     for (const e of this.enemies) {
       if (e.latched < 0) continue;
@@ -196,8 +214,7 @@ export class Roam {
       this.warm(6);
     }
     for (let i = 0; i < this.build.meteor; i++) {
-      const t = this.nearest(this.x, this.y, 60, 90, this.meteors.map((m) => Math.round(m.in * 1000)));
-      const at = t ?? { x: this.x, y: this.y, d: 70 };
+      const at = this.nearest(0, this.y, 60, 90) ?? { x: 0, y: this.y, d: 70 };
       this.meteors.push({ x: at.x + this.rng.range(-1, 1) * 8 * i, y: at.y, d: at.d, in: 0.5 + i * 0.16 });
     }
   }
@@ -218,10 +235,23 @@ export class Roam {
 
   // ---- How hard it is, and what risk pays ----
 
-  get threat(): number { return this.s / 6500 + Math.min(3, this.career.trips * 0.3) + this.laps * 0.6; }
+  get threat(): number { return this.flown / 6500 + Math.min(3, this.career.trips * 0.3) + this.laps * 0.6; }
   get multiplier(): number { return this.drive > 0 ? 5 : 1 + Math.min(4, Math.floor(this.heat / 25)); }
   get needed(): number { return 2 + this.level * 6; }
-  get lapDone(): number { return along(this.s) / LAP; }
+  /** You, in your own measure. */
+  get me(): Spot { return { x: 0, y: this.y, d: 0 }; }
+  /** The Warden sits on its tower, waiting. */
+  get asleep(): boolean { return this.sleep <= 0; }
+  /** From the ship's measure to the map. */
+  place(x: number, d: number): { x: number; s: number } {
+    const c = Math.cos(this.heading), n = Math.sin(this.heading);
+    return { x: this.x + x * c + d * n, s: this.s - x * n + d * c };
+  }
+  /** From the map to the ship's measure, the short way round. */
+  seen(x: number, s: number): { x: number; d: number } {
+    const dx = short(x - this.x), ds = short(s - this.s), c = Math.cos(this.heading), n = Math.sin(this.heading);
+    return { x: dx * c - ds * n, d: dx * n + ds * c };
+  }
   get latched(): number { return this.enemies.reduce((n, e) => n + (e.latched >= 0 ? 1 : 0), 0); }
 
   private warm(by: number): void {
@@ -230,7 +260,7 @@ export class Roam {
     if (this.heat < 100) return;
     this.heat = 100;
     this.drive = DRIVE_SECONDS;
-    this.fx('drive', this, 1);
+    this.fx('drive', this.me, 1);
   }
 
   private fx(kind: Effect['kind'], at: { x: number; y: number; d?: number }, size: number, to?: Spot): void {
@@ -282,9 +312,15 @@ export class Roam {
     if (this.drive > 0 && (this.drive -= dt) <= 0) this.heat = 30;
     const cruise = 78 + Math.min(34, this.threat * 7);
     this.speed = lerp(this.speed, cruise * (this.drive > 0 ? 1.5 : 1), approach(dt, this.drive > 0 ? 0.15 : 0.6));
-    this.s += this.speed * dt;
+    this.flown += this.speed * dt;
     // Every leech makes her heavier.
     const grip = 1 / (1 + this.latched * 0.16);
+    const quick = approach(dt, 0.06), now = approach(dt, FOLLOW);
+    this.turning += ((this.want?.x ?? 0) * TURN * grip - this.turning) * quick;
+    const nose = this.asked.nose * now;
+    this.asked.nose -= nose;
+    const turn = this.turning * dt + nose * grip;
+    this.heading += turn;
     if (this.rolling > 0) {
       this.rolling -= dt;
       this.vx = this.roll.x * ROLL.speed;
@@ -292,32 +328,67 @@ export class Roam {
       if (this.rolling <= 0) {
         // It ends where it ends. No sliding on afterwards.
         this.glide = { x: this.roll.x * 14, y: this.roll.y * 10 };
-        this.asked = { x: 0, y: 0 };
+        this.asked = { x: 0, y: 0, nose: 0 };
       }
     } else {
-      // The slide itself lands almost at once. Gliding is only for long turns.
-      const k = approach(dt, 0.05), now = approach(dt, FOLLOW);
-      this.glide.x += ((this.want?.x ?? 0) * 62 * grip - this.glide.x) * k;
-      this.glide.y += ((this.want?.y ?? 0) * 46 * grip - this.glide.y) * k;
+      // The slide itself lands almost at once.
+      this.glide.x -= this.glide.x * quick;
+      this.glide.y += ((this.want?.y ?? 0) * 46 * grip - this.glide.y) * quick;
       const most = FASTEST * dt, mx = clamp(this.asked.x * now, -most, most), my = clamp(this.asked.y * now, -most, most);
       this.asked.x -= mx;
       this.asked.y -= my;
       this.vx = this.glide.x + (mx / dt) * grip;
       this.vy = this.glide.y + (my / dt) * grip;
     }
-    this.x += this.vx * dt;
     this.y += this.vy * dt;
-    // The world closes softly: mountains at the sides, thin air above.
-    if (Math.abs(this.x) > SIDE) this.x = lerp(this.x, Math.sign(this.x) * SIDE, approach(dt, 0.05));
+    // Thin air above.
     if (this.y > CEILING) this.y = lerp(this.y, CEILING, approach(dt, 0.05));
+    Object.assign(this, this.place(this.vx * dt, this.speed * dt));
+    this.swing(this.vx * dt, turn, this.speed * dt);
 
-    this.path.unshift({ x: this.x, y: this.y });
+    this.slid += this.vx * dt;
+    this.path.unshift({ x: this.slid, y: this.y });
     if (this.path.length > 200) this.path.pop();
-    this.ghosts = Array.from({ length: this.build.echo }, (_, i) => this.path[Math.min(this.path.length - 1, 38 * (i + 1))]!);
+    this.ghosts = Array.from({ length: this.build.echo }, (_, i) => {
+      const p = this.path[Math.min(this.path.length - 1, 38 * (i + 1))]!;
+      return { x: p.x - this.slid, y: p.y };
+    });
+  }
+
+  /** You moved and turned, so everything else shifts round you. */
+  private swing(slide: number, turn: number, ahead: number): void {
+    const round = (p: { x: number; d: number }, share = 1): void => {
+      const c = Math.cos(turn * share), n = Math.sin(turn * share), { x } = p;
+      p.x = x * c - p.d * n - slide;
+      p.d = x * n + p.d * c;
+    };
+    for (const e of this.enemies) {
+      if (e.latched >= 0) continue;
+      // What flies with you mostly turns with you, so a fight stays in front.
+      const share = e.kind === 'warden' ? 0.12 : e.kind === 'turret' || e.kind === 'net' || e.mode === 'charge' ? 1 : 0.45;
+      if (e.kind === 'net') {
+        const middle = { x: e.ox, d: e.d };
+        round(middle);
+        [e.ox, e.d] = [middle.x, middle.d];
+      } else round(e, share);
+      if (e.kind === 'turret') e.d -= ahead;
+      round(e.aim, share);
+      const c = Math.cos(turn * share), n = Math.sin(turn * share), vx = e.vx;
+      e.vx = vx * c - e.vd * n;
+      e.vd = vx * n + e.vd * c;
+    }
+    for (const b of [...this.bullets, ...this.shots]) {
+      round(b);
+      const c = Math.cos(turn), n = Math.sin(turn), vx = b.vx;
+      b.vx = vx * c - b.vd * n;
+      b.vd = vx * n + b.vd * c;
+    }
+    for (const list of [this.drops, this.wells, this.meteors]) for (const p of list) round(p, 0.6);
+    for (const q of this.rays) if (!q.across) q.at -= slide;
   }
 
   /** How far a point is from a beam's skin, and where the closest part is. */
-  private gap(b: Beam, index: number, x: number, y: number, s: number): { gap: number; x: number; y: number } {
+  private gap(b: Beam, index: number, x: number, y: number, s: number): { gap: number } & Point {
     const { a } = b;
     let end = b.b;
     const fall = this.falling.get(index);
@@ -328,80 +399,59 @@ export class Roam {
     return gapTo(a, end, b.ra, b.rb, x, y, s);
   }
 
-  /** Room between a point and the nearest standing rock. Used by the test pilot. */
+  /** Room between a place on the map and the nearest solid thing. Used by the test pilot. */
   clearance(x: number, y: number, s: number): number {
     let best = Infinity;
-    this.planet.near(s, (b, i) => { if (!this.smashed.has(i) && b.look !== 'fall') best = Math.min(best, this.gap(b, i, x, y, s).gap); });
+    this.planet.near(x, s, (k, i) => { if (!k.loose || !this.smashed.has(i)) best = Math.min(best, touch(k, x, y, s).gap); });
+    for (const i of this.planet.beamGrid.near(x, s)) if (!this.smashed.has(-1 - i)) best = Math.min(best, this.gap(this.planet.beams[i]!, i, x, y, s).gap);
     return best;
   }
 
+  /** Something small enough to break is in the way. */
+  private crash(id: number, at: Spot, size: number): void {
+    if (this.drive <= 0 && this.safe > 0) return;
+    this.smashed.add(id);
+    this.fx('smash', { ...at, d: 4 }, size);
+    // In overdrive you go straight through.
+    if (this.drive > 0) for (let k = 0; k < 3; k++) this.drop('shard', { ...at, d: 20 }, 5);
+    else this.hurt();
+  }
+
   private feelRock(dt: number): void {
-    let best = Infinity, at = { x: 0, y: 0 };
-    this.planet.near(this.s, (b, i) => {
-      if (this.smashed.has(i) || b.look === 'fall') return;
-      const g = this.gap(b, i, this.x, this.y, this.s);
+    const { planet } = this;
+    let best = Infinity, at: Spot = this.me;
+    planet.near(this.x, this.s, (k, i) => {
+      if (k.loose && this.smashed.has(i)) return;
+      const g = touch(k, this.x, this.y, this.s);
+      if (g.gap > SKIM) return;
+      const spot = { ...this.seen(this.x - g.nx * g.gap, this.s - g.ns * g.gap), y: this.y - g.ny * g.gap };
       if (g.gap < SHIP) {
-        if (this.drive > 0) {
-          // In overdrive you go straight through.
-          this.smashed.add(i);
-          this.fx('smash', { x: g.x, y: g.y, d: 4 }, Math.max(b.ra, b.rb));
-          for (let k = 0; k < 3; k++) this.drop('shard', { x: g.x, y: g.y, d: 20 }, 5);
-          return;
-        }
-        if (this.safe <= 0) {
-          this.smashed.add(i);
-          this.fx('smash', { x: g.x, y: g.y, d: 4 }, b.ra);
-          this.hurt();
-        }
-        return;
+        if (k.loose) return this.crash(i, spot, k.r);
+        this.meet(g, spot, dt);
       }
-      if (g.gap < best) [best, at] = [g.gap, { x: g.x, y: g.y }];
+      // A flat top is easy flying, so it pays nothing. Walls and undersides do.
+      if (g.ny < 0.7 && g.gap < best) [best, at] = [Math.max(SHIP, g.gap), spot];
     });
-    // The ground itself never kills. You slide over it, but a cliff in the face hurts.
-    const { planet, s } = this;
-    // Walls beside you scrape and throw you back. They never lift you out of the canyon.
-    const lean = (planet.height(this.x + 3, s) - planet.height(this.x - 3, s)) / 6, over = planet.height(this.x, s) + 2.2 - this.y;
-    if (over > 1 && Math.abs(lean) > 0.9) {
-      const away = -Math.sign(lean);
-      this.x += away * Math.min(5, over / Math.abs(lean));
-      this.glide.x = away * 26;
-      this.asked.x = 0;
-      if (this.rolling <= 0 && this.drive <= 0) this.heat = Math.max(0, this.heat - 12);
-      this.fx('skim', { x: this.x - away * 2, y: this.y, d: 2 }, 1);
+    for (const i of planet.beamGrid.near(this.x, this.s)) {
+      if (this.smashed.has(-1 - i)) continue;
+      const b = planet.beams[i]!, g = this.gap(b, i, this.x, this.y, this.s);
+      if (g.gap > SKIM) continue;
+      const spot = { ...this.seen(g.x, g.s), y: g.y };
+      if (g.gap < SHIP) this.crash(-1 - i, spot, Math.max(b.ra, b.rb));
+      else if (g.gap < best) [best, at] = [g.gap, spot];
     }
-    const x = this.x, low = planet.height(x, s) + 2.2;
-    if (this.y < low) {
-      const climb = low - (planet.height(x, s - this.speed * 0.1) + 2.2);
-      if (climb > 14 && this.drive <= 0) this.hurt();
-      this.y = climb > 14 ? low + 3 : lerp(this.y, low, 0.6);
-      this.glide.y = Math.max(this.glide.y, climb > 6 ? 26 : 0);
+    // The water never kills. You skate over it.
+    if (this.y < 2.2) {
+      this.y = lerp(this.y, 2.2, 0.6);
+      this.glide.y = Math.max(0, this.glide.y);
       this.asked.y = Math.max(0, this.asked.y);
-    }
-    // A roof eases you down before you reach it, and scrapes if you insist.
-    const top = Math.min(planet.roof(x, s), planet.roof(x, s + 45) + 9) - 2.4;
-    if (this.y > top) {
-      if (this.y > planet.roof(x, s) - 3) this.fx('skim', { x, y: this.y + 2, d: 2 }, 0.8);
-      this.y = Math.max(low, lerp(this.y, top, 0.35));
-      this.glide.y = Math.min(0, this.glide.y);
-      this.asked.y = Math.min(0, this.asked.y);
-    }
-    const above = planet.roof(x, s) - this.y;
-    if (above < SKIM && above - 1 < best) [best, at] = [Math.max(SHIP, above - 1), { x, y: this.y + above }];
-    // Canyon walls count as rock to skim. Flat ground doesn't: that would be free.
-    for (const side of [1, -1]) {
-      for (let r = 2; r <= SKIM; r += 1.8) {
-        if (planet.height(x + side * r, s) > this.y + 1.5) {
-          if (r - 1 < best) [best, at] = [Math.max(SHIP, r - 1), { x: x + side * r, y: this.y }];
-          break;
-        }
-      }
     }
     const was = this.skim;
     this.skim = best < SKIM ? 1 - (best - SHIP) / (SKIM - SHIP) : 0;
     if (this.skim > 0) {
       this.skimAt = at;
       this.warm((18 + 62 * this.skim) * dt);
-      if (was === 0 || this.rng.next() < dt * 26) this.fx('skim', { ...at, d: 2 }, this.skim);
+      if (was === 0 || this.rng.next() < dt * 26) this.fx('skim', at, this.skim);
       if (this.build.flint > 0 && (this.sparkIn -= dt) <= 0) {
         this.sparkIn = 0.09 / this.build.flint;
         this.shoot({ x: at.x, y: at.y, d: 2 }, 5, 'spark', 90);
@@ -409,28 +459,46 @@ export class Roam {
     } else if (this.drive <= 0) this.heat = Math.max(0, this.heat - (this.y > EXPOSED ? 16 : 3.5) * dt);
   }
 
-  /** New places, the end of a lap, and the ring that takes you home. */
-  private travel(): void {
-    const here = placeAt(this.s);
-    if (here.id !== this.place) {
-      this.place = here.id;
-      if (here.id === 'home') this.notes.push({ title: 'Home ahead', detail: 'Through the ring to keep it all. Past it to push on.' });
-      else if (here.id === 'lair') this.wakeWarden();
-      else this.notes.push({ title: here.name, detail: this.laps > 0 ? `Lap ${this.laps + 1}. Angrier.` : '' });
+  /** Solid stone. It pushes you out and turns you along it. Head on, it also hurts. */
+  private meet(g: { gap: number; nx: number; ny: number; ns: number }, spot: Spot, dt: number): void {
+    const out = SHIP - g.gap;
+    this.x += g.nx * out;
+    this.s += g.ns * out;
+    this.y += g.ny * out;
+    if (Math.abs(g.ny) > 0.7) {
+      this.glide.y = 0;
+      this.asked.y = g.ny > 0 ? Math.max(0, this.asked.y) : Math.min(0, this.asked.y);
+      return;
     }
+    const n = Math.hypot(g.nx, g.ns) || 1, into = -(Math.sin(this.heading) * g.nx + Math.cos(this.heading) * g.ns) / n;
+    this.fx('skim', spot, 1);
+    this.asked.x = 0;
+    if (into <= 0) return;
+    if (into > 0.62 && this.safe <= 0 && this.drive <= 0) {
+      this.fx('smash', { ...spot, d: 4 }, 4);
+      this.hurt();
+    } else if (this.rolling <= 0 && this.drive <= 0) this.heat = Math.max(0, this.heat - 60 * dt);
+    // Come round to fly along the wall, whichever way is shorter.
+    const wall = Math.atan2(g.nx, g.ns), side = Math.sin(this.heading - wall) >= 0 ? 1 : -1;
+    const off = Math.atan2(Math.sin(wall + side * 1.4 - this.heading), Math.cos(wall + side * 1.4 - this.heading));
+    const turn = off * approach(dt, 0.09);
+    this.heading += turn;
+    this.asked.nose = 0;
+    this.swing(0, turn, 0);
+  }
+
+  /** The tower, the thin air, and the ring that takes you home. */
+  private travel(): void {
     if (!this.seenHigh && this.y > EXPOSED + 4 && this.time > 12) {
       this.seenHigh = true;
       this.notes.push({ title: 'Too high', detail: 'The sky burns anything that stays up here' });
     }
-    if (Math.floor(this.s / LAP) <= this.laps) return;
-    if (len(this.x, this.y - RING.y) < RING.r + 3) return this.finish('home');
-    this.laps++;
-    this.taken.clear();
-    this.falling.clear();
-    this.smashed.clear();
-    this.prizeFrom = 0;
-    this.wardenHp = 1;
-    this.fx('lap', this, 1);
+    this.sleep = Math.max(0, this.sleep - STEP);
+    const tower = this.seen(TOWER.x, TOWER.s);
+    if (this.asleep && len(tower.x, tower.d, this.y - TOWER.y) < (this.level >= WORTH ? WAKES : POKED) && tower.d > 60 && this.time > 4) this.wakeWarden(tower);
+    // Through the ring from either side, once you have been somewhere.
+    const off = short(this.s - RING.s), was = off - Math.cos(this.heading) * this.speed * STEP;
+    if (this.flown > 600 && off * was <= 0 && Math.abs(off) < 40 && len(short(this.x - RING.x), this.y - RING.y) < RING.r + 3) this.finish('home');
   }
 
   // ---- Harm ----
@@ -440,7 +508,7 @@ export class Roam {
     this.hull--;
     this.safe = 1.5;
     this.heat = Math.max(0, this.heat - 35);
-    this.fx('hurt', this, 1);
+    this.fx('hurt', this.me, 1);
     if (this.hull <= 0) this.finish('dead');
   }
 
@@ -464,7 +532,8 @@ export class Roam {
     let best: Enemy | null = null, cost = Infinity;
     for (const e of this.enemies) {
       if (e.hp <= 0 || e.friend > 0 || e.latched >= 0 || e.d < 3 || skip.includes(e.id)) continue;
-      const side = len(e.x - x, e.y - y), away = Math.abs(e.d - from);
+      // The Warden keeps its distance but is far too big to miss.
+      const vast = e.kind === 'warden' ? 85 : 0, side = Math.max(0, len(e.x - x, e.y - y) - vast * 0.3), away = Math.max(0, Math.abs(e.d - from) - vast);
       const c = side * 1.6 + away * 0.6;
       if (away < reach && side < 14 + e.d * 0.62 && c < cost) [best, cost] = [e, c];
     }
@@ -488,7 +557,7 @@ export class Roam {
         this.died(e);
       }
     }
-    this.enemies = this.enemies.filter((e) => e.age >= 0 && e.d > -14 && e.d < 420);
+    this.enemies = this.enemies.filter((e) => e.age >= 0 && (e.d > -14 || e.kind === 'warden') && e.d < 420);
   }
 
   private died(e: Enemy): void {
@@ -501,12 +570,19 @@ export class Roam {
     if (e.elite || (e.kind === 'brood' && this.rng.next() < 0.5)) this.drop('repair', e, 2);
     if (e.kind === 'warden') {
       this.wardenHp = 0;
+      // The world fills up again, and it is angrier.
+      this.sleep = SLEEPS * 2;
+      this.laps++;
+      this.taken.clear();
+      this.falling.clear();
+      this.smashed.clear();
+      this.fx('lap', this.me, 1);
       this.owed.push(2);
       this.bullets = [];
       this.rays = [];
       for (let i = 0; i < 22; i++) this.drop('ore', e, 16);
       this.drop('repair', e, 6);
-      this.notes.push({ title: 'Warden down', detail: 'Now carry it home' });
+      this.notes.push({ title: 'Warden down', detail: 'New treasure everywhere. Or carry it home.' });
     }
     if (e.burn > 0 && build.keg > 0) this.blast(e, 11 + 4 * build.keg, 10 + 7 * build.keg, true);
     if (e.frozen > 0 && build.frost > 0) {
@@ -541,15 +617,15 @@ export class Roam {
 
   private spawn(dt: number): void {
     const { threat, rng } = this;
-    if (this.time < 4 || this.place === 'home') return;
+    if (this.time < 4) return;
     // Up high they come faster. Down in the rock you have cover.
     const seen = this.y > EXPOSED ? 1.9 : 1;
     if ((this.waveIn -= dt * seen) > 0) return;
     const fighting = this.enemies.filter((e) => e.friend <= 0).length;
     if (fighting > 8 + threat * 9) return;
-    this.waveIn = Math.max(1.1, 3.4 - threat * 0.34) * (this.place === 'lair' ? 2.2 : 1);
+    this.waveIn = Math.max(1.1, 3.4 - threat * 0.34) * (this.enemies.some((e) => e.kind === 'warden') ? 2.2 : 1);
     const pick = rng.next() * Math.min(5, 1.6 + threat * 1.2);
-    const x = clamp(this.x + rng.range(-26, 26), -SIDE, SIDE), y = clamp(this.y + rng.range(-8, 18), 14, CEILING);
+    const x = rng.range(-26, 26), y = clamp(this.y + rng.range(-8, 18), 14, CEILING);
     const elite = threat > 0.9 && rng.next() < 0.09;
     if (pick < 1.2) {
       const n = 3 + Math.floor(threat * 2.2);
@@ -561,24 +637,28 @@ export class Roam {
     } else if (pick < 4) this.add('brood', x, y + 8, 260, elite);
     else {
       // A net: a turning ring you must thread or go round.
-      const cx = clamp(this.x + rng.range(-10, 10), -SIDE, SIDE), cy = clamp(this.y, 22, 80), n = 12;
+      const cx = rng.range(-10, 10), cy = clamp(this.y, 22, 80), n = 12;
       for (let i = 0; i < n; i++) {
         const e = this.add('net', cx, cy, 250);
         if (e) Object.assign(e, { ox: cx, oy: cy, od: (i / n) * 6.283 });
       }
     }
-    // Guns on the ground, where the land is high enough to matter.
-    if (rng.next() < 0.3 + threat * 0.08) {
-      const tx = clamp(this.x + rng.range(-34, 34), -SIDE, SIDE), h = this.planet.height(tx, this.s + 260);
-      this.add('turret', tx, h + 4, 260);
+    // Guns on the stones, where there is a flat top to stand on.
+    if (rng.next() < 0.3 + threat * 0.08) for (let i = 0; i < 5; i++) {
+      const tx = rng.range(-80, 80), at = this.place(tx, 270), h = this.planet.floor(at.x, EXPOSED, at.s);
+      if (h < 4) continue;
+      this.add('turret', tx, h + 4, 270);
+      break;
     }
   }
 
-  private wakeWarden(): void {
-    const e = this.add('warden', 0, 60, 330);
+  /** It tears loose from its tower and flies before you. */
+  private wakeWarden(at: { x: number; d: number }): void {
+    const e = this.add('warden', at.x, TOWER.y, at.d);
     if (!e) return;
-    Object.assign(e, { od: 118, ox: 0, oy: 12, timer: 2.4 });
-    this.fx('wake', { x: 0, y: 50, d: 160 }, 1);
+    this.sleep = 9999;
+    Object.assign(e, { od: 172, ox: 0, oy: 26, timer: 2.4 });
+    this.fx('wake', { x: at.x, y: TOWER.y, d: at.d }, 1);
     this.notes.push({ title: 'The Warden', detail: 'It eats ships' });
   }
 
@@ -603,7 +683,7 @@ export class Roam {
       if (e.latched >= 0) {
         // Clamped on. It bites unless you roll.
         const a = (slot++ / 5) * 6.283 + 0.6;
-        e.x = this.x + Math.cos(a) * 2.6;
+        e.x = Math.cos(a) * 2.6;
         e.y = this.y + Math.sin(a) * 1.6;
         e.d = 0.6;
         if (this.drive > 0) e.hp = 0;
@@ -630,7 +710,7 @@ export class Roam {
         // Straight at you, steering a little. A swerve beats one, not ten.
         const t = Math.max(0.25, e.d / 60);
         const k2 = approach(dt, 0.35);
-        e.vx += (clamp((this.x - e.x) / t, -34, 34) * heave - e.vx) * k2;
+        e.vx += (clamp(-e.x / t, -34, 34) * heave - e.vx) * k2;
         e.vy += (clamp((this.y - e.y) / t, -28, 28) * heave - e.vy) * k2;
         e.vd = -62 * heave;
       } else if (e.kind === 'net') {
@@ -639,7 +719,6 @@ export class Roam {
         e.x = e.ox + Math.cos(a) * 15;
         e.y = e.oy + Math.sin(a) * 15;
       } else if (e.kind === 'turret') {
-        e.d -= this.speed * dt;
         if ((e.timer -= dt) <= 0 && e.d < 190 && e.d > 28) {
           e.timer = Math.max(0.6, 1.4 - threat * 0.1);
           this.spit(e, 58, 0, 0);
@@ -664,9 +743,9 @@ export class Roam {
       if (e.kind !== 'net' && e.kind !== 'turret') {
         if (e.chill > 0) e.vd *= 0.8;
         this.shift(e, dt);
-        if (e.kind !== 'warden' && e.mode !== 'charge') e.y = Math.max(Math.min(e.y, this.planet.roof(e.x, this.s + e.d) - k.r - 2), this.planet.height(e.x, this.s + e.d) + k.r + 1.5);
+        if (e.kind !== 'warden' && e.mode !== 'charge') this.dodgeRock(e, k.r, dt);
       }
-      const near = len(e.x - this.x, e.y - this.y, e.d) - k.r;
+      const near = len(e.x, e.y - this.y, e.d) - k.r;
       if (near < SHIP + 0.5) {
         if (this.drive > 0 && e.kind !== 'warden') {
           e.hp = 0;
@@ -696,9 +775,17 @@ export class Roam {
     e.d += e.vd * dt;
   }
 
+  /** They climb over stone rather than fly through it. */
+  private dodgeRock(e: Enemy, r: number, dt: number): void {
+    e.y = Math.max(e.y, r + 1.5);
+    if (e.d < 8 || e.d > 300) return;
+    const at = this.place(e.x, e.d);
+    if (this.planet.solid(at.x, e.y - r, at.s)) e.y += 70 * dt;
+  }
+
   /** Keeps station ahead of you, drifting. */
   private hold(e: Enemy, dt: number, lag: number): void {
-    const tx = clamp(this.x + e.ox + Math.sin(e.age * 0.9 + e.id) * 10, -SIDE - 20, SIDE + 20), ty = clamp(this.y + e.oy + Math.sin(e.age * 1.3 + e.id * 2) * 5, 10, 105);
+    const tx = e.ox + Math.sin(e.age * 0.9 + e.id) * 10, ty = clamp(this.y + e.oy + Math.sin(e.age * 1.3 + e.id * 2) * 5, 10, CEILING);
     const k = approach(dt, 0.3);
     e.vx += (clamp((tx - e.x) / lag, -58, 58) - e.vx) * k;
     e.vy += (clamp((ty - e.y) / lag, -40, 40) - e.vy) * k;
@@ -712,7 +799,7 @@ export class Roam {
       if (e.d < 110 && (e.timer -= dt) <= 0) {
         e.mode = 'aim';
         e.timer = 0.62;
-        e.aim = { x: this.x + clamp(this.vx, -62, 62) * 0.25, y: this.y + clamp(this.vy, -46, 46) * 0.25, d: 0 };
+        e.aim = { x: clamp(this.vx, -62, 62) * 0.25, y: this.y + clamp(this.vy, -46, 46) * 0.25, d: 0 };
         this.fx('charge', e, 1);
       }
     } else if (e.mode === 'aim') {
@@ -731,7 +818,7 @@ export class Roam {
     if (this.bullets.length >= MAX_BULLETS || e.d < 14) return;
     const t = e.d / speed;
     // Leads you a little, so standing still and drifting both get hit.
-    const dx = this.x + clamp(this.vx, -62, 62) * t * 0.35 + ox - e.x, dy = this.y + clamp(this.vy, -46, 46) * t * 0.35 + oy - e.y, n = len(dx, dy, e.d);
+    const dx = clamp(this.vx, -62, 62) * t * 0.35 + ox - e.x, dy = this.y + clamp(this.vy, -46, 46) * t * 0.35 + oy - e.y, n = len(dx, dy, e.d);
     this.bullets.push({ x: e.x, y: e.y, d: e.d, vx: (dx / n) * speed, vy: (dy / n) * speed, vd: (-e.d / n) * speed, life: 5, near: false });
     this.fx('spit', e, 1);
   }
@@ -739,16 +826,16 @@ export class Roam {
   private warden(e: Enemy, dt: number): void {
     this.hold(e, dt, 1.4);
     this.wardenHp = Math.max(0, e.hp / e.max);
-    if (along(this.s) > 11150 && e.age > 6) {
-      // It lets you go, and takes its treasure with it.
+    if (e.age > 75) {
+      // It loses interest and goes back to its tower.
+      if (this.sleep > SLEEPS) this.sleep = SLEEPS;
       e.od = 700;
-      e.age = Math.max(e.age, 0);
       return;
     }
-    if (e.d > 170 || (e.timer -= dt) > 0) return;
+    if (e.d > 235 || (e.timer -= dt) > 0) return;
     const angry = 1 - this.wardenHp, turn = Math.floor(e.age / 5.5) % 4;
     const throwOut = (a: number, wide: number, speed: number): void => {
-      if (this.bullets.length < MAX_BULLETS) this.bullets.push({ x: e.x + Math.cos(a) * 9, y: e.y + Math.sin(a) * 9, d: e.d - 6, vx: Math.cos(a) * wide + (this.x - e.x) / 2.4, vy: Math.sin(a) * wide + (this.y - e.y) / 2.4, vd: -speed, life: 5, near: false });
+      if (this.bullets.length < MAX_BULLETS) this.bullets.push({ x: e.x + Math.cos(a) * 10, y: e.y + Math.sin(a) * 10, d: e.d - 12, vx: Math.cos(a) * wide - e.x / 2.7, vy: Math.sin(a) * wide + (this.y - e.y) / 2.7, vd: -speed * 1.25, life: 5, near: false });
     };
     if (turn === 0) {
       // A spiral that opens like a flower.
@@ -760,8 +847,8 @@ export class Roam {
       // Beams across the sky. They glow first, then burn.
       e.timer = 1.7 - angry * 0.6;
       const across = this.rng.next() < 0.5;
-      this.rays.push({ across, at: across ? this.y : this.x, move: this.rng.range(-5, 5), warn: 0.95, life: 0.85 });
-      if (angry > 0.45) this.rays.push({ across: !across, at: across ? this.x : this.y, move: 0, warn: 1.25, life: 0.85 });
+      this.rays.push({ across, at: across ? this.y : 0, move: this.rng.range(-5, 5), warn: 0.95, life: 0.85 });
+      if (angry > 0.45) this.rays.push({ across: !across, at: across ? 0 : this.y, move: 0, warn: 1.25, life: 0.85 });
     } else if (turn === 2) {
       // Rings with one way through.
       e.timer = 1.15 - angry * 0.3;
@@ -792,10 +879,10 @@ export class Roam {
 
   private useParts(dt: number): void {
     const { build } = this;
-    const from: Spot[] = [{ x: this.x, y: this.y, d: 2 }, ...this.ghosts.map((g) => ({ ...g, d: 4 }))];
+    const from: Spot[] = [{ x: 0, y: this.y, d: 2 }, ...this.ghosts.map((g) => ({ ...g, d: 4 }))];
     if ((this.gun -= dt) <= 0) {
       this.gun = this.drive > 0 ? 0.065 : 0.15;
-      from.forEach((p, i) => { if (this.shoot(p, i ? 3 : 4, 'gun') && i === 0) this.fx('gun', this, 1); });
+      from.forEach((p, i) => { if (this.shoot(p, i ? 3 : 4, 'gun') && i === 0) this.fx('gun', this.me, 1); });
     }
     if (build.undertow > 0 && (this.wellIn -= dt) <= 0) {
       this.wellIn = 4.6 - build.undertow * 0.9;
@@ -847,7 +934,7 @@ export class Roam {
     const n = this.build.moons * 2;
     this.moons = Array.from({ length: n }, (_, i) => {
       const a = this.time * 4.2 + (i / n) * 6.283, was = this.moons[i];
-      const m: Moon = { x: this.x + Math.cos(a) * 7.5, y: this.y + Math.sin(a) * 6.5, d: 5 + Math.sin(a * 2) * 3, hot: Math.max(0, (was?.hot ?? 0) - dt) };
+      const m: Moon = { x: Math.cos(a) * 7.5, y: this.y + Math.sin(a) * 6.5, d: 5 + Math.sin(a * 2) * 3, hot: Math.max(0, (was?.hot ?? 0) - dt) };
       this.around(m, 3, (e) => {
         if (e.touch > 0 || e.friend > 0) return;
         e.touch = 0.25;
@@ -884,7 +971,7 @@ export class Roam {
   }
 
   private bowl(): void {
-    this.around({ x: this.x, y: this.y, d: 2 }, 6, (e) => {
+    this.around({ x: 0, y: this.y, d: 2 }, 6, (e) => {
       if (e.thrown > 0 || e.friend > 0 || e.kind === 'warden' || e.kind === 'turret') return;
       this.throwIt(e, this.roll.x * 0.7 + this.rng.range(-0.3, 0.3), this.roll.y * 0.7 + this.rng.range(-0.3, 0.3));
       this.warm(5);
@@ -911,7 +998,7 @@ export class Roam {
   private steal(): void {
     const reach = 8 + this.build.thief * 5;
     this.bullets = this.bullets.filter((b) => {
-      if (len(b.x - this.x, b.y - this.y, b.d) > reach) return true;
+      if (len(b.x, b.y - this.y, b.d) > reach) return true;
       if (!this.shoot(b, 18, 'stolen')) this.addShot({ x: b.x, y: b.y, d: b.d, vx: 0, vy: 0, vd: 260, damage: 18, life: 0.7, leaps: this.build.ricochet, hit: [], kind: 'stolen' });
       this.fx('steal', b, 1);
       return false;
@@ -920,7 +1007,7 @@ export class Roam {
 
   private befriend(e: Enemy, dt: number): void {
     const t = this.nearest(e.x, e.y, e.d, 120, [e.id]);
-    const to = t ?? { x: this.x + 9, y: this.y + 5, d: 18 };
+    const to = t ?? { x: 9, y: this.y + 5, d: 18 };
     const dx = to.x - e.x, dy = to.y - e.y, dd = to.d - e.d, n = len(dx, dy, dd) || 1, k = approach(dt, 0.12), v = Math.min(120, n * 6);
     e.vx += ((dx / n) * v - e.vx) * k;
     e.vy += ((dy / n) * v - e.vy) * k;
@@ -985,7 +1072,7 @@ export class Roam {
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.d += b.vd * dt;
-      const near = len(b.x - this.x, b.y - this.y, b.d);
+      const near = len(b.x, b.y - this.y, b.d);
       if (near < 1.7 && this.safe <= 0) {
         b.life = 0;
         this.hurt();
@@ -996,33 +1083,39 @@ export class Roam {
       }
     }
     // Rock is cover: shots break on it.
-    this.bullets = this.bullets.filter((b) => b.life > 0 && b.d > -10 && b.y > this.planet.height(b.x, this.s + b.d) - 0.5 && b.y < this.planet.roof(b.x, this.s + b.d) + 0.5);
+    this.bullets = this.bullets.filter((b) => b.life > 0 && b.d > -10 && b.d < 420 && !this.hidden(b));
+  }
+
+  private hidden(b: Spot): boolean {
+    const at = this.place(b.x, b.d);
+    return this.planet.solid(at.x, b.y, at.s);
   }
 
   // ---- The world fights too ----
 
   private wonders(dt: number): void {
     const { rng, planet } = this;
-    // Towers come down as you reach them.
-    for (let c = Math.floor(this.s / 100); c <= Math.floor(this.s / 100) + 2; c++) {
-      for (const i of planet.chunk(c)) {
-        const b = planet.beams[i]!;
-        if (b.falls === 0 || this.falling.has(i)) continue;
-        const d = along(b.a.s - this.s);
-        if (d < 215 && Math.abs(b.a.x - this.x) < b.b.y + 26) {
-          this.falling.set(i, 0);
-          this.fx('topple', { x: b.a.x, y: 8, d }, b.ra);
-        }
-      }
+    // Pillars come down as you reach them.
+    const front = this.place(0, 130);
+    for (const i of planet.beamGrid.near(front.x, front.s)) {
+      const b = planet.beams[i]!;
+      if (b.falls === 0 || this.falling.has(i)) continue;
+      const at = this.seen(b.a.x, b.a.s);
+      if (at.d < 20 || at.d > 215 || Math.abs(at.x) > b.b.y + 26) continue;
+      this.falling.set(i, 0);
+      this.fx('topple', { x: at.x, y: 8, d: at.d }, b.ra);
     }
     for (const [i, t] of this.falling) if (t < 1) this.falling.set(i, Math.min(1, t + dt / 1.9));
 
-    // Worms leap across your line, out of water or sand.
-    if ((this.place === 'sea' || this.place === 'bones') && (this.wormIn -= dt) <= 0) {
-      this.wormIn = (this.place === 'sea' ? 2.6 : 6) / (1 + this.threat * 0.12) * rng.range(0.8, 1.3);
-      const side = rng.next() < 0.5 ? 1 : -1, s = this.s + this.speed * 2.5;
-      this.worms.push({ s, from: this.x + side * rng.range(26, 42), to: this.x - side * rng.range(22, 42), top: clamp(this.y + rng.range(2, 20), 26, 66), t: 0, hit: false });
-      this.fx('worm', { x: this.worms.at(-1)!.from, y: 1, d: s - this.s }, 1);
+    // Worms leap across your line, out of open water.
+    if (this.flown > 1800 && (this.wormIn -= dt) <= 0) {
+      this.wormIn = 1;
+      const side = rng.next() < 0.5 ? 1 : -1, d = this.speed * 2.5, from = this.place(side * rng.range(26, 42), d), to = this.place(-side * rng.range(22, 42), d + rng.range(-10, 10));
+      if (!planet.solid(from.x, 3, from.s) && !planet.solid(to.x, 3, to.s)) {
+        this.wormIn = (6.5 / (1 + this.threat * 0.12)) * rng.range(0.8, 1.3);
+        this.worms.push({ from, to, top: clamp(this.y + rng.range(2, 20), 26, 66), t: 0, hit: false });
+        this.fx('worm', { ...this.seen(from.x, from.s), y: 1 }, 1);
+      }
     }
     for (const w of this.worms) {
       w.t += dt / 3.6;
@@ -1033,22 +1126,22 @@ export class Roam {
         this.hurt();
       } else if (gap < SKIM + 2) this.warm(50 * dt);
     }
-    this.worms = this.worms.filter((w) => w.t < 1.5 && w.s > this.s - 20);
+    this.worms = this.worms.filter((w) => w.t < 1.5);
 
     // Open sky is not safe: beams sweep it for as long as you stay.
     if (this.y > EXPOSED && this.time > 6 && (this.skyIn -= dt) <= 0) {
       this.skyIn = 1.15;
       const across = rng.next() < 0.6;
-      this.rays.push({ across, at: across ? this.y : this.x, move: 0, warn: 0.75, life: 0.5 });
+      this.rays.push({ across, at: across ? this.y : 0, move: 0, warn: 0.75, life: 0.5 });
     }
     for (const r of this.rays) {
       r.at += r.move * dt;
       if (r.warn > 0) {
-        if ((r.warn -= dt) <= 0) this.fx('ray', this, 1);
+        if ((r.warn -= dt) <= 0) this.fx('ray', this.me, 1);
         continue;
       }
       r.life -= dt;
-      const off = Math.abs((r.across ? this.y : this.x) - r.at);
+      const off = Math.abs((r.across ? this.y : 0) - r.at);
       if (off < RAY_WIDTH + 0.6) this.hurt();
       else if (off < 8) this.warm(30 * dt);
     }
@@ -1059,7 +1152,7 @@ export class Roam {
     let best = Infinity;
     for (let i = 0; i < WORM_LINKS; i++) {
       const p = wormLink(w, i);
-      if (p) best = Math.min(best, len(p.x - this.x, p.y - this.y, w.s - this.s) - p.r);
+      if (p) best = Math.min(best, len(p.x - this.x, p.y - this.y, p.s - this.s) - p.r);
     }
     return best;
   }
@@ -1083,30 +1176,30 @@ export class Roam {
       this.fx('collect', at, this.multiplier);
       for (let i = 0; i < this.build.hearts; i++) {
         const a = this.rng.range(0, 6.28);
-        this.addShot({ x: this.x, y: this.y, d: 2, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, vd: 120, damage: 9, life: 1.3, leaps: this.build.ricochet, hit: [], kind: 'heart' });
+        this.addShot({ x: 0, y: this.y, d: 2, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, vd: 120, damage: 9, life: 1.3, leaps: this.build.ricochet, hit: [], kind: 'heart' });
       }
       while (this.shards >= this.needed) {
         this.shards -= this.needed;
         this.level++;
         this.owed.push(1);
-        this.fx('level', this, 1);
+        this.fx('level', this.me, 1);
       }
     }
   }
 
   private pickUp(dt: number): void {
-    // Shards on the route must be flown to. Only the last few metres are free.
-    const { prizes } = this.planet, here = along(this.s);
-    while (this.prizeFrom < prizes.length && prizes[this.prizeFrom]!.s < here - 6) this.prizeFrom++;
-    for (let i = this.prizeFrom; i < prizes.length && prizes[i]!.s < here + 5; i++) {
-      const p = prizes[i]!;
-      if (this.taken.has(i) || len(p.x - this.x, p.y - this.y) > (p.kind === 'core' || p.kind === 'echo' ? 9 : 6.5)) continue;
+    // Shards on the map must be flown to. Only the last few metres are free.
+    for (const q of [this.place(0, 5), this.place(0, -5)]) for (const i of this.planet.prizeGrid.near(q.x, q.s)) {
+      const p = this.planet.prizes[i]!;
+      if (this.taken.has(i)) continue;
+      const at = this.seen(p.x, p.s);
+      if (Math.abs(at.d) > 5 || len(at.x, p.y - this.y) > (p.kind === 'core' || p.kind === 'echo' ? 9 : 6.5)) continue;
       this.taken.add(i);
-      this.prize(p, here);
+      this.prize(p, { ...at, y: p.y });
     }
     for (const s of this.drops) {
       s.age += dt;
-      const dx = this.x - s.x, dy = this.y - s.y, d = len(dx, dy, s.d) || 1;
+      const dx = -s.x, dy = this.y - s.y, d = len(dx, dy, s.d) || 1;
       // Spoils of a fight always fly to you, faster and faster.
       const by = Math.min(d, (30 + s.age * 260) * dt);
       s.x += (dx / d) * by;
@@ -1119,9 +1212,12 @@ export class Roam {
     this.drops = this.drops.filter((s) => s.age >= 0).slice(-240);
   }
 
-  private prize(p: Prize, here: number): void {
-    const at = { x: p.x, y: p.y, d: p.s - here };
-    if (p.kind === 'shard' || p.kind === 'ore') return this.gain(p.kind, 1, at);
+  private prize(p: Prize, at: Spot): void {
+    if (p.kind === 'shard' || p.kind === 'ore') {
+      // Following a trail builds heat, so a clean line is worth flying.
+      this.warm(p.kind === 'ore' ? 7 : 3.5);
+      return this.gain(p.kind, 1, at);
+    }
     this.fx('core', at, 1);
     this.warm(30);
     if (p.kind === 'echo' && !this.career.echo) {
@@ -1137,8 +1233,8 @@ export class Roam {
 export const RAY_WIDTH = 2.6;
 export const WORM_LINKS = 15;
 /** Where one link of a worm is, or null while it is under the surface. */
-export function wormLink(w: Worm, i: number): { x: number; y: number; r: number } | null {
+export function wormLink(w: Worm, i: number): { x: number; y: number; s: number; r: number } | null {
   const t = w.t * 1.35 - 0.12 - i * 0.034;
   if (t < 0 || t > 1) return null;
-  return { x: lerp(w.from, w.to, t), y: Math.sin(t * Math.PI) * w.top - 4, r: 5.4 * Math.sin(Math.min(1, (i + 2) / 5) * 1.57) * (1 - i / (WORM_LINKS * 1.35)) };
+  return { x: lerp(w.from.x, w.to.x, t), s: lerp(w.from.s, w.to.s, t), y: Math.sin(t * Math.PI) * w.top - 4, r: 5.4 * Math.sin(Math.min(1, (i + 2) / 5) * 1.57) * (1 - i / (WORM_LINKS * 1.35)) };
 }

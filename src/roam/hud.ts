@@ -1,10 +1,9 @@
 import { TapGuard } from '../ui/levelup';
 import type * as THREE from 'three/webgpu';
 import { Vector3 } from 'three/webgpu';
-import { along, LAP, PLACES, RING } from './planet';
+import { RING, short, TOWER } from './planet';
 import { IDS, LEARN, MAX_COPIES, PARTS, type Build, type PartId } from './parts';
 import { DRIVE_SECONDS, HULL, type Roam } from './roam';
-import { bend, veer } from './world';
 
 /** One small line drawing each, on a 24 by 24 grid. */
 const DRAWINGS: Record<PartId, string> = {
@@ -48,11 +47,11 @@ export class RoamHud {
   private cardsFor = '';
   private lastHull = HULL;
   private lastMultiplier = 1;
+  private cores: number[] | null = null;
 
   constructor(private readonly onPick: (index: number) => void) {
     $('marks').innerHTML = '<i class="place"><b></b><span></span></i>'.repeat(MARKS);
     this.marks.push(...($('marks').children as unknown as HTMLElement[]));
-    $('lap').innerHTML = `<i></i>${PLACES.slice(1).map((p) => `<b class="${p.id}" style="left:${(p.from / LAP) * 100}%"></b>`).join('')}<em></em>`;
     const root = $('levelup');
     const indexOf = (e: Element | null): number => Number(e?.closest<HTMLElement>('[data-index]')?.dataset.index ?? -1);
     root.addEventListener('pointerdown', (e) => {
@@ -102,14 +101,12 @@ export class RoamHud {
     const boss = g.enemies.find((e) => e.kind === 'warden');
     $('boss').hidden = !boss || boss.d > 260;
     if (boss) ($('boss').querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.max(0, boss.hp / boss.max)})`;
-    const lap = $('lap');
-    (lap.firstElementChild as HTMLElement).style.transform = `scaleX(${g.lapDone})`;
-    (lap.lastElementChild as HTMLElement).style.left = `${g.lapDone * 100}%`;
     // Risk: the number says what every shard is worth right now.
     const heat = $('heat');
     heat.classList.toggle('drive', g.drive > 0);
     this.html(heat.firstElementChild as HTMLElement, g.drive > 0 ? 'Overdrive' : `x${g.multiplier}`);
-    (heat.lastElementChild!.firstElementChild as HTMLElement).style.transform = `scaleX(${g.drive > 0 ? g.drive / DRIVE_SECONDS : g.heat / 100})`;
+    // Four stones, one for each step of the multiplier.
+    [...heat.querySelectorAll<HTMLElement>('i')].forEach((e, i) => e.style.setProperty('--full', `${Math.round(Math.min(1, Math.max(0, (g.drive > 0 ? (g.drive / DRIVE_SECONDS) * 100 : g.heat) / 25 - i)) * 100)}%`));
     if (g.multiplier > this.lastMultiplier) heat.animate([{ transform: 'translateX(-50%) scale(1.45)' }, { transform: 'translateX(-50%)' }], 260);
     this.lastMultiplier = g.multiplier;
     this.html($('hint'), this.hint(g));
@@ -131,7 +128,7 @@ export class RoamHud {
     if (g.phase !== 'running') return '';
     if (g.latched > 0) return 'Flick and let go to shake them off';
     if (g.career.bank > 0 || g.career.trips > 0) return '';
-    if (g.time < 4) return 'The ship moves with your thumb';
+    if (g.time < 4) return 'Slide to move. Hold to one side to turn';
     if (g.time < 8) return 'Flick and let go to roll';
     if (g.time > 11 && g.time < 16) return 'Fly close to rock. Shards are worth more';
     return '';
@@ -139,22 +136,30 @@ export class RoamHud {
 
   /** Names the ring home, and the best treasure still ahead of you. */
   private point(g: Roam, camera: THREE.PerspectiveCamera): void {
-    const app = $('app'), w = app.clientWidth, h = app.clientHeight, here = along(g.s);
-    const list: { name: string; kind: string; x: number; y: number; d: number }[] = [];
+    const app = $('app'), w = app.clientWidth, h = app.clientHeight;
+    const list: { name: string; kind: string; x: number; y: number; z: number; d: number }[] = [];
+    const add = (name: string, kind: string, p: { x: number; y: number; s: number }, most: number, up: number): void => {
+      const x = short(p.x - g.x), z = -short(p.s - g.s), d = Math.hypot(x, z);
+      if (d < most && d > 30) list.push({ name, kind, x, y: p.y + up, z, d });
+    };
     if (g.phase === 'running') {
-      if (LAP - here < 1300) list.push({ name: 'Home', kind: 'home', x: 0, y: RING.y, d: LAP - here });
-      g.planet.prizes.forEach((p, i) => {
-        const d = p.s - here;
-        if ((p.kind === 'core' || p.kind === 'echo') && d > 30 && d < 620 && !g.taken.has(i) && list.length < MARKS) list.push({ name: p.kind === 'core' ? 'Core' : 'Signal', kind: p.kind === 'core' ? 'gold' : 'odd', x: p.x, y: p.y, d });
-      });
+      add('Home', 'home', RING, g.flown > 900 ? Infinity : 0, RING.r + 8);
+      if (g.asleep) add('Warden', 'foe', TOWER, 1700, 52);
+      const { prizes } = g.planet;
+      const cores = this.cores ??= prizes.flatMap((p, i) => (p.kind === 'core' || p.kind === 'echo' ? [i] : []));
+      const far = (i: number): number => Math.hypot(short(prizes[i]!.x - g.x), short(prizes[i]!.s - g.s));
+      const best = cores.filter((i) => !g.taken.has(i)).sort((a, b) => far(a) - far(b))[0];
+      if (best !== undefined) add(prizes[best]!.kind === 'core' ? 'Core' : 'Signal', prizes[best]!.kind === 'core' ? 'gold' : 'odd', prizes[best]!, 1100, 7);
     }
     this.marks.forEach((el, i) => {
       const p = list[i];
       el.style.opacity = p ? '1' : '0';
       if (!p) return;
-      const x = p.x - g.x, far = Math.min(p.d, 640);
-      spot.set((x * far) / p.d + veer(-far), p.y + (p.kind === 'home' ? RING.r + 8 : 7) - bend(x, -far), -far).project(camera);
-      const px = (spot.x * 0.5 + 0.5) * w, py = (0.5 - spot.y * 0.5) * h;
+      // Behind you, it waits at the edge you should turn towards.
+      const right = p.x * Math.cos(g.heading) + p.z * Math.sin(g.heading), ahead = p.x * Math.sin(g.heading) - p.z * Math.cos(g.heading);
+      spot.set(p.x, p.y, p.z).project(camera);
+      const behind = ahead < 20;
+      const px = behind ? (right > 0 ? w * 2 : -w) : (spot.x * 0.5 + 0.5) * w, py = behind ? h * (0.3 + 0.07 * i) : (0.5 - spot.y * 0.5) * h;
       const at = { x: Math.min(w - 40, Math.max(40, px)), y: Math.min(h * 0.75, Math.max(170, py)) };
       el.dataset.kind = p.kind;
       this.html(el.lastElementChild as HTMLElement, `${p.name}<small>${Math.round(p.d / 10) * 10} m</small>`);
@@ -172,7 +177,7 @@ export class RoamHud {
     screen.classList.toggle('off', phase === 'running' || phase === 'choosing');
     $('hud').classList.toggle('away', over || phase === 'ready');
     this.html($('why'), '');
-    this.html($('result'), phase === 'home' ? (g.laps > 0 ? `Home after ${g.laps + 1} laps` : 'Home safe') : phase === 'dead' ? 'Ship lost' : phase === 'paused' ? 'Paused' : '');
+    this.html($('result'), phase === 'home' ? (g.laps > 0 ? 'Home, Warden down' : 'Home safe') : phase === 'dead' ? 'Ship lost' : phase === 'paused' ? 'Paused' : '');
     const next = LEARN.find((l) => l.at > career.bank);
     this.html($('stats'), over
       ? `<div><strong>${g.kept}</strong>${phase === 'home' ? 'loot brought home' : `of ${g.loot} loot saved`}</div><div><strong>${clock(g.time)}</strong>out there</div><div><strong>${g.kills}</strong>destroyed</div>`

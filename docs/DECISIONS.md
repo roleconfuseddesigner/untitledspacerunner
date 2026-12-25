@@ -211,3 +211,30 @@ ground." It was replaced.
 - **Steering:** normal is now 0.135 m a pixel, between the old calm and normal. Fast
   swipes throw the ship further. A held turn reaches about 60 m/s, up from 38,
   because the canyon's bends needed more than the ship could give.
+
+## Free flight: the Rift (turning, and the first finished look)
+
+- **The ship really turns** (owner: "I can't really turn left and right. Merely move
+  to the right or left while flying straight"). The long strip is gone. The world is
+  now an open map, 4 km each way, that joins up at every edge. The ship has a heading.
+- **One thumb does both.** A slide still moves the ship at once, and points the nose a
+  little. Holding the thumb to one side keeps turning, a full circle in about 5 s.
+- **Still flat out, still no threats from behind.** Enemies that fly with you come
+  round with most of your turn, so a fight stays in front.
+- **The picture is the biome** (`reference/01-boss-fight-portrait.png`). Cut violet
+  stone in broken layers, waterfalls, low pink cloud, burning wrecks, a huge moon,
+  broken rings, and still water with true reflections. All of it is made by code.
+- **What you see is what you hit.** Stones are drawn and tested from one outline.
+- **Walls:** a glancing hit scrapes, costs heat and turns you along the stone. Head on
+  costs one hull. Small hanging splinters smash.
+- **The Warden is a landmark.** It sits on its tower and you can see it from far away.
+  It wakes from level 4, or if you fly right up to it. Beating it refills the world
+  and makes everything angrier. Left alone for 75 s, it goes back to its tower.
+- **Home is a place.** The ring is always marked. Go when you choose, not at a lap end.
+- **Following a trail of shards builds heat,** so a clean line can reach Overdrive.
+- **Balance, by test pilot:** bold runs end near level 7.6 with 20 loot, safe ones near
+  level 3.2 with 4, both after about two minutes.
+- **Cost of a frame:** the same as the last build on the test machine, after painting
+  the clouds once instead of every frame. The owner measures the phone.
+- The canyon, the Hollow, the Boneyard and the city are out for now. They are in the
+  history (`a375a1b`) and can come back as other biomes.

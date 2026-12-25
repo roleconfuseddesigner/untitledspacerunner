@@ -37,8 +37,16 @@ async function play(name) {
   const { x, y } = await page.evaluate(() => { window.__game.safe = 60; return { x: window.__game.x, y: window.__game.y }; });
   await touch('touchStart', 215, 640);
   for (let i = 1; i <= 6; i++) { await page.waitForTimeout(40); await touch('touchMove', 215 + i * 7, 640 - i * 7); }
-  await until(page, (from) => window.__game.x > from.x + 5 && window.__game.y > from.y + 5, { x, y });
+  await until(page, (from) => window.__game.x > from.x + 4 && window.__game.y > from.y + 4, { x, y });
   await touch('touchEnd');
+
+  // Hold to one side: the ship really turns, and stops when you come back.
+  const was = await page.evaluate(() => window.__game.heading);
+  await touch('touchStart', 215, 640);
+  for (let i = 1; i <= 8; i++) { await page.waitForTimeout(40); await touch('touchMove', 215 + i * 12, 640); }
+  await until(page, (h) => window.__game.heading > h + 0.8, was);
+  await touch('touchEnd');
+  await until(page, () => Math.abs(window.__game.turning) < 0.02);
 
   // Flick to dodge. Sent without waiting, as a slow test machine would stretch it.
   const sent = [touch('touchStart', 215, 640), touch('touchMove', 180, 640), touch('touchMove', 140, 640), touch('touchEnd')];
@@ -56,8 +64,8 @@ async function play(name) {
   assert.equal(await page.evaluate(() => Object.values(window.__game.build).reduce((a, b) => a + b)), 1);
 
   // A picture of a real fight, and proof that it isn't blank.
-  await page.evaluate(() => { const g = window.__game; g.level = 900; /* No more cards from here. */ g.s = 5600; g.laps = 0; g.time = 60; g.heat = 60; g.safe = 60; Object.assign(g.build, { ember: 2, undertow: 2, keg: 2, arc: 1 }); });
-  await until(page, () => window.__game.s > 5950);
+  await page.evaluate(() => { const g = window.__game; g.level = 900; /* No more cards from here. */ g.x = 0; g.s = -700; g.y = 40; g.heading = 0; g.flown = 5000; g.sleep = 0; g.time = 60; g.heat = 60; g.safe = 60; Object.assign(g.build, { ember: 2, undertow: 2, keg: 2, arc: 1 }); });
+  await until(page, () => window.__game.flown > 5350 && window.__game.enemies.some((e) => e.kind === 'warden'));
   // The phone's budget for one frame, glow included.
   const cost = await page.evaluate(() => { const { drawCalls, triangles } = window.__view.renderer.info.render; return { drawCalls, triangles }; });
   assert.ok(cost.drawCalls > 10 && cost.drawCalls < 65 && cost.triangles < 150_000, JSON.stringify(cost));
@@ -80,7 +88,7 @@ async function play(name) {
   await page.touchscreen.tap(215, 420);
 
   // Home: through the ring, and the ship keeps its parts after a reload.
-  await page.evaluate(() => { const g = window.__game; Object.assign(g, { loot: 16, safe: 60, s: 11_930, x: 0, y: 34, vx: 0, vy: 0, enemies: [], bullets: [] }); });
+  await page.evaluate(() => { const g = window.__game; Object.assign(g, { loot: 16, safe: 60, s: -1240, x: 0, y: 44, heading: 0, flown: 9000, enemies: [], bullets: [] }); });
   await page.getByText('Home safe').waitFor();
   await page.getByText('Discovered: Hungry Hearts').waitFor();
   await page.screenshot({ path: `artifacts/roam-${name}-home.png` });

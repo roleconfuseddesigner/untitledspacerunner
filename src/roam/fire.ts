@@ -14,7 +14,7 @@ import { noiseTexture } from '../render/noise';
 // is added on top. So light (alpha 0) and smoke (alpha 1) share a draw call.
 
 /** What a card shows. */
-export const CARD = { fire: 0, smoke: 1, glow: 2, star: 3, ring: 4 } as const;
+export const CARD = { fire: 0, smoke: 1, glow: 2, star: 3, ring: 4, mist: 5 } as const;
 /** What a streak shows. */
 export const STREAK = { hot: 0, comet: 1, soft: 2 } as const;
 
@@ -133,6 +133,12 @@ function cardMaterial(): THREE.Material {
       const slant = vec2(q.x.add(q.y), q.x.sub(q.y)).mul(0.707);
       const k = exp(r.mul(-7)).mul(1.6).add(ray(q.x, q.y)).add(ray(q.y, q.x).mul(0.7)).add(ray(slant.x, slant.y).mul(0.35)).mul(smoothstep(1, 0.5, r));
       out.assign(vec4(tint.rgb.mul(k.mul(tint.a)), clamp(k, 0, 1).mul(tint.a).mul(0.5)));
+    }).ElseIf(kind.greaterThan(4.5), () => {
+      // Spray and low cloud: soft lobes, pink where the light lands on top.
+      const solid = smoothstep(0, 0.34, thick.add(0.06).sub(age.mul(0.3)));
+      const lit = smoothstep(0.15, 0.95, p.y.mul(0.5).add(wide.r.mul(0.5).add(lobes.mul(0.35))).add(0.1));
+      const a = solid.mul(tint.a);
+      out.assign(vec4(mix(color(0x80698f), color(0xf0bcc6), lit).mul(tint.rgb).mul(a) as Shader, a));
     }).Else(() => {
       // A thin shell of light, torn by the noise, with a faint push of air inside.
       const w = mix(float(0.075), float(0.022), age);

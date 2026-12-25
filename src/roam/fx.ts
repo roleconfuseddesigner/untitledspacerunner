@@ -4,9 +4,9 @@ import type { Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
 import type { Vec3 } from '../sim/track';
 import { CARD, Fire, light, STREAK, type Light } from './fire';
-import { along, LAP, RING, type Planet } from './planet';
+import { Grid, RING, short, TOWER, type Planet } from './planet';
 import type { Roam } from './roam';
-import { bend, veer } from './world';
+import { FAR } from './world';
 
 /** Marks painted on the ground. */
 const MARK = { shadow: 0, ring: 1 } as const;
@@ -83,7 +83,7 @@ class Ground {
 /** One thing that flies apart, burns out or fades. */
 interface Bit {
   kind: 'fire' | 'smoke' | 'glow' | 'star' | 'ring' | 'spark' | 'bolt';
-  /** z is metres behind the ship, so -z is ahead. */
+  /** Sideways and height from the ship, and z metres behind it, all turning with it. */
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   age: number; life: number; from: number; to: number; colour: Light; power: number; seed: number; drag: number;
@@ -107,6 +107,7 @@ export class Fx {
   private readonly ground: Ground;
   private bits: Bit[] = [];
   private seed = 0;
+  private heading = 0;
   private lines: { a: number; r: number; z: number }[] = [];
 
   constructor(scene: THREE.Scene, private readonly planet: Planet) {
@@ -117,6 +118,7 @@ export class Fx {
 
   reset(): void {
     this.bits.length = 0;
+    this.heading = NaN;
     this.ink = this.flash = this.shake = 0;
   }
 
@@ -150,7 +152,7 @@ export class Fx {
   private hear(g: Roam): void {
     for (const e of g.effects) {
       const at: Vec3 = [e.x, e.y, -e.d];
-      const close = Math.max(0, 1 - Math.hypot(e.x - g.x, e.y - g.y, e.d) / 110);
+      const close = Math.max(0, 1 - Math.hypot(e.x, e.y - g.y, e.d) / 110);
       const jolt = (by: number): void => { this.shake = Math.max(this.shake, by); };
       switch (e.kind) {
         case 'boom':
@@ -252,27 +254,28 @@ export class Fx {
     this.hear(g);
     fire.begin();
     ground.begin();
-    const on = (x: number, y: number, d: number): Vec3 => [x - g.x + veer(-d), y - bend(x - g.x, -d), -d];
-    const floor = (x: number, d: number): Vec3 => on(x, this.planet.height(x, g.s + d) + 0.4, d);
+    const c = Math.cos(g.heading), n = Math.sin(g.heading);
+    /** From the ship's measure to the drawn world, which doesn't turn. */
+    const on = (x: number, y: number, d: number): Vec3 => [x * c + d * n, y, x * n - d * c];
+    this.follow(g, dt);
+    const under = this.planet.floor(g.x, g.y, g.s);
 
     // Shadows say how high you are.
-    const high = g.y - this.planet.height(g.x, g.s);
-    ground.put(MARK.shadow, floor(g.x, 0), 2.6 + high * 0.05, C.white, Math.max(0.2, 0.65 - high * 0.008));
-    if (high < 9 && this.planet.height(g.x, g.s) <= 0.01 && dt > 0) {
+    const high = g.y - under;
+    ground.put(MARK.shadow, on(0, under + 0.4, 0), 2.6 + high * 0.05, C.white, Math.max(0.2, 0.65 - high * 0.008));
+    if (high < 9 && under <= 0.01 && dt > 0) {
       // Skimming the water throws up two walls of spray.
-      for (const side of [-1, 1]) this.bit('smoke', [g.x + side * 2, 0.6, 3], 0.4, 1, 3.4, [1.7, 1.6, 1.8], 0.4, [side * 13, 12, 0], 2, 0);
+      for (const side of [-1, 1]) this.bit('smoke', [side * 2, 0.6, 3], 0.4, 1, 3.4, [1.7, 1.6, 1.8], 0.4, [side * 13, 12, 0], 2, 0);
     }
     for (const e of g.enemies) {
       if (e.elite) fire.card(CARD.glow, on(e.x, e.y, e.d), 9, C.gold, 0.25);
       if (e.kind === 'warden') {
         const at = on(e.x, e.y, e.d);
-        fire.card(CARD.glow, at, 44, C.red, 0.07 + 0.03 * Math.sin(now * 5));
-        fire.card(CARD.ring, at, 34 + Math.sin(now * 2) * 2, C.red, 0.4, 0.8, 1, now * 0.4);
-        fire.card(CARD.ring, at, 44, C.orange, 0.25, 0.9, 4, -now * 0.3);
+        this.eye(at, now);
       }
       // A charge shows its line, and the spot it is coming for.
       if (e.kind === 'rammer' && e.mode === 'aim' && e.friend <= 0) {
-        const k = Math.max(0, e.timer / 0.62), to: Vec3 = [e.aim.x - g.x, e.aim.y, -3];
+        const k = Math.max(0, e.timer / 0.62), to = on(e.aim.x, e.aim.y, 3);
         fire.streak(STREAK.hot, on(e.x, e.y, e.d), to, 0.3, 0.12, C.red, 0.55 - k * 0.3);
         fire.card(CARD.ring, to, 3 + k * 9, C.red, 1.1, 0.8);
       }
@@ -299,19 +302,19 @@ export class Fx {
     }
     for (const r of g.rays) this.ray(g, r, on);
     // Where a worm will come up, and where it will land.
-    for (const w of g.worms) if (w.t < 0.25) ground.put(MARK.ring, floor(w.from, w.s - g.s), 9 + 4 * Math.sin(now * 12), C.red, 0.8);
+    for (const w of g.worms) if (w.t < 0.25) ground.put(MARK.ring, [w.from.x - g.x, 0.4, g.s - w.from.s], 9 + 4 * Math.sin(now * 12), C.red, 0.8);
 
     // Enemy shots: always the same red comet with a white heart.
     for (const b of g.bullets) {
       const at = on(b.x, b.y, b.d), v = Math.hypot(b.vx, b.vy, b.vd) || 1, long = 5;
-      const back: Vec3 = [at[0] - (b.vx / v) * long, at[1] - (b.vy / v) * long, at[2] + (b.vd / v) * long];
+      const back = on(b.x - (b.vx / v) * long, b.y - (b.vy / v) * long, b.d - (b.vd / v) * long);
       fire.streak(STREAK.comet, back, at, 0.8, 1.55, C.red, 1, b.vx);
     }
     // Yours are thin and pale, or in the colour of the part that made them.
     for (const s of g.shots) {
       const at = on(s.x, s.y, s.d), v = Math.hypot(s.vx, s.vy, s.vd) || 1, long = s.kind === 'gun' ? 13 : 6;
       const colour = s.kind === 'heart' ? C.green : s.kind === 'splinter' ? C.ice : s.kind === 'stolen' ? C.pink : s.kind === 'spark' ? C.orange : g.drive > 0 ? C.gold : g.build.frost > 0 ? C.ice : C.cream;
-      const tail: Vec3 = [at[0] - (s.vx / v) * long, at[1] - (s.vy / v) * long, Math.min(-1.5, at[2] + (s.vd / v) * long)];
+      const tail = on(s.x - (s.vx / v) * long, s.y - (s.vy / v) * long, Math.max(1.5, s.d - (s.vd / v) * long));
       fire.streak(STREAK.hot, tail, at, 0.1, s.kind === 'gun' ? 0.42 : 0.7, colour, s.kind === 'gun' ? 0.9 : 0.6);
     }
     for (const m of g.moons) if (m.hot > 0) fire.card(CARD.fire, on(m.x, m.y, m.d), 2.6, C.fire, 1, 0.2, m.x);
@@ -321,13 +324,14 @@ export class Fx {
       const beat = 0.8 + 0.2 * Math.sin(now * 40);
       for (let i = 0; i < 7; i++) {
         const a = i * 0.898 + now * 9;
-        fire.streak(STREAK.hot, [Math.cos(a) * 4.4, g.y + Math.sin(a) * 3.4, 6], [Math.cos(a) * 0.7, g.y + Math.sin(a) * 0.6, -6.5], 0.05, 0.5 * beat, i % 2 ? C.gold : C.orange, 0.32);
+        fire.streak(STREAK.hot, on(Math.cos(a) * 4.4, g.y + Math.sin(a) * 3.4, -6), on(Math.cos(a) * 0.7, g.y + Math.sin(a) * 0.6, 6.5), 0.05, 0.5 * beat, i % 2 ? C.gold : C.orange, 0.32);
       }
-      fire.card(CARD.glow, [0, g.y, 2], 6 * beat, C.orange, 0.1);
+      fire.card(CARD.glow, on(0, g.y, -2), 6 * beat, C.orange, 0.1);
     }
-    this.prizes(g, on, now);
-    this.wind(g, dt);
-    this.play(g, dt);
+    this.blazes(g, now, n, c);
+    this.prizes(g, now, n, c);
+    this.wind(g, dt, on);
+    this.play(g, dt, on);
     fire.end();
     ground.end();
   }
@@ -335,38 +339,99 @@ export class Fx {
   /** A sheet of light from the Warden. Thin and pale first, then it burns. */
   private ray(g: Roam, r: Roam['rays'][number], on: (x: number, y: number, d: number) => Vec3): void {
     const boss = g.enemies.find((e) => e.kind === 'warden');
-    const eye: Vec3 = boss ? on(boss.x, boss.y, boss.d - 10) : [0, 60, -110];
+    const eye: Vec3 = boss ? on(boss.x, boss.y, boss.d - 10) : on(0, g.y + 70, 150);
     const hot = r.warn <= 0;
-    const at = (k: number): Vec3 => (r.across ? [k * 70, r.at, -4] : [r.at - g.x, g.y + k * 60, -4]);
+    const at = (k: number): Vec3 => (r.across ? on(k * 70, r.at, 4) : on(r.at, g.y + k * 60, 4));
     const wide = hot ? 2.7 * Math.min(1, r.life * 6) : 0.22;
-    this.fire.streak(STREAK.hot, at(-1), at(1), wide, wide, C.red, hot ? 0.55 : 0.6);
-    this.fire.streak(STREAK.hot, at(1), at(-1), wide, wide, C.red, hot ? 0.3 : 0.6);
-    for (let i = -4; i <= 4; i++) this.fire.streak(STREAK.hot, eye, at(i / 4), hot ? 0.5 : 0.1, hot ? 0.9 : 0.08, C.red, hot ? 0.3 : 0.4);
+    this.fire.streak(STREAK.hot, at(-1), at(1), wide, wide, C.red, hot ? 0.34 : 0.6);
+    this.fire.streak(STREAK.hot, at(1), at(-1), wide, wide, C.red, hot ? 0.2 : 0.6);
+    for (const k of [-0.8, 0, 0.8]) this.fire.streak(STREAK.hot, eye, at(k), hot ? 0.5 : 0.1, hot ? 0.7 : 0.08, C.red, hot ? 0.1 : 0.25);
     if (hot) this.fire.card(CARD.star, eye, 20, C.red, 0.7);
   }
 
+  /** Bits hang in the ship's measure, so they swing round when it turns. */
+  private follow(g: Roam, dt: number): void {
+    const turn = Number.isNaN(this.heading) ? 0 : g.heading - this.heading, c = Math.cos(turn), n = Math.sin(turn), slide = g.vx * dt;
+    this.heading = g.heading;
+    for (const b of this.bits) {
+      const x = b.x - slide, { z, vx, vz } = b;
+      b.x = x * c + z * n;
+      b.z = z * c - x * n;
+      if (b.kind === 'bolt') continue;
+      b.vx = vx * c + vz * n;
+      b.vz = vz * c - vx * n;
+    }
+  }
+
+  /** The burning eye. You can find it from anywhere on the map. */
+  private eye(at: Vec3, now: number): void {
+    this.fire.card(CARD.glow, at, 46, C.red, 0.12 + 0.03 * Math.sin(now * 3));
+    this.fire.card(CARD.glow, at, 15, C.orange, 0.3);
+    this.fire.card(CARD.star, at, 26 + Math.sin(now * 2) * 2, C.orange, 0.5);
+  }
+
+  /** Wrecks that burn all day, with thick smoke leaning on the wind. */
+  private blazes(g: Roam, now: number, n: number, c: number): void {
+    const near = this.planet.blazes.map((b, i) => ({ b, i, x: short(b.x - g.x), z: -short(b.s - g.s) })).filter(({ x, z }) => x * n - z * c > -10 && Math.hypot(x, z) < 620)
+      .sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z)).slice(-15);
+    for (const { b, i, x, z } of near) {
+      const far = Math.min(1, (620 - Math.hypot(x, z)) / 120), lens = far * Math.min(1, Math.hypot(x, z) / 40);
+      for (let k = 0; k < 4; k++) {
+        const t = (now * 0.16 + k / 4 + i * 0.37) % 1, seed = k * 2.3 + i;
+        this.fire.card(CARD.smoke, [x + t * b.size * 1.9 + Math.sin(seed) * b.size * 0.4, b.y + b.size * (0.8 + t * 3), z], b.size * (0.75 + t * 1.1), [0.62, 0.42, 0.55], 0.85 * lens * Math.sin(t * 3.14) ** 0.6, 0.25 + t * 0.6, seed, seed);
+      }
+      for (let k = 0; k < 3; k++) {
+        const t = (now * 0.42 + k / 3 + i * 0.61) % 1, seed = k * 1.7 + i;
+        this.fire.card(CARD.fire, [x + Math.sin(seed * 3) * b.size * 0.55, b.y + b.size * (0.25 + t * 1.1), z], b.size * (0.62 + t * 0.4), C.fire, lens, 0.08 + t * 0.8, seed, seed);
+      }
+      this.fire.card(CARD.glow, [x, b.y + b.size * 0.7, z], b.size * 3.6, C.orange, 0.13 * far);
+    }
+    // Low cloud gathers round the feet of far cliffs.
+    for (const [i, b] of this.planet.bodies.entries()) {
+      const x = short(b.x - g.x), z = -short(b.s - g.s), d = Math.hypot(x, z);
+      if (d < 190 || d > 760 || x * n - z * c < d * 0.5) continue;
+      const far = Math.min(1, (760 - d) / 160, (d - 190) / 90), px = -z / d, pz = x / d;
+      for (const k of [-1, 0, 1]) {
+        const seed = i * 1.7 + k, across = k * b.r * 0.85 + Math.sin(now * 0.05 + seed) * 6;
+        this.fire.card(CARD.mist, [x - (x / d) * b.r * 1.25 + px * across, 5 + Math.sin(seed * 5) * 4, z - (z / d) * b.r * 1.25 + pz * across], b.r * (0.42 + 0.14 * Math.sin(seed * 3)), C.fire, 0.75 * far, 0.35, seed, seed);
+      }
+    }
+    // Water throws up mist where it lands.
+    const falls = this.planet.falls.map((f, i) => ({ f, i, x: short(f.x + f.nx * 5 - g.x), z: -short(f.s + f.ns * 5 - g.s) })).filter(({ x, z }) => x * n - z * c > 4 && Math.hypot(x, z) < 480)
+      .sort((a, b) => Math.hypot(b.x, b.z) - Math.hypot(a.x, a.z)).slice(-18);
+    for (const { f, i, x, z } of falls) {
+      const far = Math.min(1, (480 - Math.hypot(x, z)) / 120) * Math.min(1, Math.hypot(x, z) / 60);
+      for (let k = 0; k < 4; k++) {
+        const t = (now * 0.13 + k / 4 + i * 0.37) % 1, seed = k * 2.1 + i, side = Math.sin(seed * 2.7) * f.wide * (0.6 + t * 1.3);
+        this.fire.card(CARD.mist, [x - f.ns * side + f.nx * t * 9, 1 + f.wide * (0.1 + t * 0.55), z - f.nx * side - f.ns * t * 9], f.wide * (0.75 + t * 1.15), C.fire, 0.7 * far * Math.sin(t * 3.14) ** 0.7, 0.3 + t * 0.55, seed, seed);
+      }
+    }
+    if (g.asleep) this.eye([short(TOWER.x - g.x), TOWER.y, -short(TOWER.s - g.s)], now);
+  }
+
   /** The best things shine from far away, so the risk is always a choice. */
-  private prizes(g: Roam, on: (x: number, y: number, d: number) => Vec3, now: number): void {
-    const here = along(g.s);
-    this.planet.prizes.forEach((p, i) => {
-      if ((p.kind !== 'core' && p.kind !== 'echo') || g.taken.has(i)) return;
-      const d = p.s - here;
-      if (d < 0 || d > 620) return;
-      const at = on(p.x, p.y, d), c = p.kind === 'echo' ? C.pink : C.white, k = Math.min(1, (620 - d) / 120);
-      this.fire.card(CARD.star, at, 9 + d * 0.035 + Math.sin(now * 5), c, 0.9 * k, 0, 1, now * 0.5);
-      this.fire.streak(STREAK.hot, [at[0], at[1] + 150, at[2]], at, 0.4, 0.9 + d * 0.002, c, 0.32 * k);
-    });
-    const home = LAP - here;
-    if (home < 640) {
-      const at = on(0, RING.y, home);
-      this.fire.card(CARD.glow, at, RING.r * 1.5, C.gold, 0.3);
-      this.fire.card(CARD.ring, at, RING.r * (1.05 - ((now * 0.6) % 1) * 0.9), C.gold, 0.6, 0.6, 2);
-      this.fire.streak(STREAK.hot, [at[0], at[1] + 260, at[2]], at, 1, 3, C.gold, 0.3);
+  private prizes(g: Roam, now: number, n: number, c: number): void {
+    const { prizes, prizeGrid } = this.planet, p0 = Math.floor(g.x / Grid.cell), q0 = Math.floor(g.s / Grid.cell);
+    for (let q = -5; q <= 5; q++) for (let p = -5; p <= 5; p++) for (const i of prizeGrid.at(p0 + p, q0 + q)) {
+      const k = prizes[i]!;
+      if ((k.kind !== 'core' && k.kind !== 'echo') || g.taken.has(i)) continue;
+      const x = short(k.x - g.x), z = -short(k.s - g.s), d = Math.hypot(x, z);
+      if (d > 620 || x * n - z * c < 0) continue;
+      const at: Vec3 = [x, k.y, z], light = k.kind === 'echo' ? C.pink : C.white, near = Math.min(1, (620 - d) / 120);
+      this.fire.card(CARD.star, at, 9 + d * 0.035 + Math.sin(now * 5), light, 0.9 * near, 0, 1, now * 0.5);
+      this.fire.streak(STREAK.hot, [x, k.y + 150, z], at, 0.4, 0.9 + d * 0.002, light, 0.32 * near);
+    }
+    const x = short(RING.x - g.x), z = -short(RING.s - g.s);
+    if (Math.hypot(x, z) < FAR && x * n - z * c > 0) {
+      const at: Vec3 = [x, RING.y, z];
+      this.fire.card(CARD.glow, at, RING.r * 1.5, C.gold, 0.2);
+      this.fire.card(CARD.ring, at, RING.r * (1.05 - ((now * 0.6) % 1) * 0.9), C.gold, 0.5, 0.6, 2);
+      this.fire.streak(STREAK.hot, [x, RING.y + 260, z], at, 1, 3, C.gold, 0.3);
     }
   }
 
   /** Air rushing past. Faster flight, longer lines. */
-  private wind(g: Roam, dt: number): void {
+  private wind(g: Roam, dt: number, on: (x: number, y: number, d: number) => Vec3): void {
     const fast = Math.max(0, (g.speed - 60) / 80);
     for (const l of this.lines) {
       l.z += g.speed * 1.25 * dt;
@@ -374,19 +439,19 @@ export class Fx {
       const x = Math.cos(l.a) * l.r, y = g.y + Math.sin(l.a) * l.r;
       if (y < 1) continue;
       const tail = l.z - 9 - fast * 22;
-      this.fire.streak(STREAK.hot, [x + veer(tail), y - bend(x, tail), tail], [x + veer(l.z), y - bend(x, l.z), l.z], 0.02, 0.07, g.drive > 0 ? C.gold : C.cream, Math.min(0.5, 0.12 + fast * 0.3) * Math.min(1, (170 + l.z) / 60 + 0.1));
+      this.fire.streak(STREAK.hot, on(x, y, -tail), on(x, y, -l.z), 0.02, 0.07, g.drive > 0 ? C.gold : C.cream, Math.min(0.5, 0.12 + fast * 0.3) * Math.min(1, (170 + l.z) / 60 + 0.1));
     }
   }
 
-  private play(g: Roam, dt: number): void {
+  private play(g: Roam, dt: number, on: (x: number, y: number, d: number) => Vec3): void {
     this.bits = this.bits.filter((b) => (b.age += dt) < b.life && b.z < 14);
     for (const b of this.bits) {
       const t = b.age / b.life, size = b.from + (b.to - b.from) * (1 - (1 - t) ** 2);
       b.z += g.speed * (1 - b.carry) * dt;
-      const at: Vec3 = [b.x - g.x + veer(b.z), b.y - bend(b.x - g.x, b.z), b.z];
+      const at = on(b.x, b.y, -b.z);
       if (b.kind === 'bolt') {
         // Lightning redraws itself every frame, so it crackles.
-        const end: Vec3 = [b.vx - g.x + veer(b.vz), b.vy - bend(b.vx - g.x, b.vz), b.vz];
+        const end = on(b.vx, b.vy, -b.vz);
         let from = at;
         for (let i = 1; i <= 4; i++) {
           const k = i / 4, wild = i < 4 ? 4 : 0;
@@ -405,7 +470,7 @@ export class Fx {
       b.vz *= slow;
       // Fade what is about to hit the lens, so nothing blinds you.
       const lens = Math.min(1, Math.max(0, (2 - b.z) / 16 + 0.12));
-      if (b.kind === 'spark') this.fire.streak(STREAK.hot, [at[0] - b.vx * 0.045, at[1] - b.vy * 0.045, at[2] - (b.vz + g.speed * (1 - b.carry)) * 0.045], at, 0.05, size + 0.1, b.colour, 1 - t);
+      if (b.kind === 'spark') this.fire.streak(STREAK.hot, on(b.x - b.vx * 0.045, b.y - b.vy * 0.045, -b.z + (b.vz + g.speed * (1 - b.carry)) * 0.045), at, 0.05, size + 0.1, b.colour, 1 - t);
       else if (b.kind === 'fire') this.fire.card(CARD.fire, at, size, b.colour, b.power * lens, t, b.seed, b.seed);
       else if (b.kind === 'smoke') this.fire.card(CARD.smoke, at, size, b.colour, b.power * lens, t, b.seed, b.seed);
       else if (b.kind === 'ring') this.fire.card(CARD.ring, at, size, b.colour, b.power * (1 - t), t, b.seed);
