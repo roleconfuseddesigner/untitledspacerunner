@@ -1,11 +1,12 @@
 import type { Save } from '../platform/storage';
-import { defaultTuning, TUNING_FIELDS } from '../sim/tuning';
+import { defaultTuning, TUNING_FIELDS, type ControlMode } from '../sim/tuning';
 
 export interface PanelHooks {
   save: Save;
   onChange: () => void;
   onClose: () => void;
   onRestart: () => void;
+  onMode: (mode: ControlMode) => void;
   /** Extra facts included when settings are copied. */
   report: () => Record<string, unknown>;
   graphics: string;
@@ -41,6 +42,19 @@ export class Panel {
     const kids: Node[] = [
       el('header', {}, el('h2', { textContent: 'Tuning' }), el('button', { type: 'button', textContent: 'Done', onclick: () => this.close() })),
     ];
+    const names: Record<ControlMode, string> = { combo: 'Combo', flick: 'Flick', drag: 'Drag' };
+    const modes = el('div', { className: 'modes' });
+    for (const m of Object.keys(names) as ControlMode[]) {
+      const b = el('button', { type: 'button', textContent: names[m] });
+      b.setAttribute('aria-pressed', String(save.mode === m));
+      b.onclick = () => {
+        this.hooks.onMode(m);
+        for (const other of modes.children) other.setAttribute('aria-pressed', String(other === b));
+      };
+      modes.append(b);
+    }
+    kids.push(el('h3', { textContent: 'Controls' }), modes);
+
     let group = '';
     for (const f of TUNING_FIELDS) {
       if (f.group !== group) {

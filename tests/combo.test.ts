@@ -11,9 +11,9 @@ let widest: number;
 const now = (): number => g.time * 1000;
 
 beforeEach(() => {
-  g = new Game(1, 'combo', defaultTuning());
+  g = new Game(1, 'combo', defaultTuning(), { combat: false });
   g.start(1);
-  g.course.extendTo(20000);
+  g.course.extendTo(12000);
   g.course.rows.forEach((r) => (r.cleared = true));
   thumb = new GestureReader(() => ({ mode: g.mode, tuning: g.tuning }), (e) => {
     if (e.type === 'touch') g.touchStart();

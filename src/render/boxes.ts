@@ -33,9 +33,17 @@ function makeBox(p: Vec3, right: Vec3, up: Vec3, forward: Vec3, w: number, h: nu
 export class BoxBatch {
   readonly mesh: THREE.InstancedMesh;
   private count = 0;
+  private readonly colour = new THREE.Color();
 
-  constructor(private readonly max: number, material: THREE.Material) {
-    this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), material, max);
+  constructor(
+    private readonly max: number, material: THREE.Material, private readonly coloured = false,
+    geometry: THREE.BufferGeometry = new THREE.BoxGeometry(1, 1, 1),
+  ) {
+    this.mesh = new THREE.InstancedMesh(geometry, material, max);
+    if (coloured) {
+      this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
+      this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    }
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
   }
@@ -44,8 +52,9 @@ export class BoxBatch {
     this.count = 0;
   }
 
-  add(b: Box, origin: Vec3): void {
+  add(b: Box, origin: Vec3, colour = 0xffffff): void {
     if (this.count >= this.max) return;
+    if (this.coloured) this.colour.setHex(colour).toArray(this.mesh.instanceColor!.array, this.count * 3);
     const m = this.mesh.instanceMatrix.array as Float32Array;
     const o = this.count++ * 16;
     m[o] = b[0]!; m[o + 1] = b[1]!; m[o + 2] = b[2]!; m[o + 3] = 0;
@@ -59,5 +68,6 @@ export class BoxBatch {
     const m = this.mesh.instanceMatrix.array as Float32Array;
     m.fill(0, this.count * 16);
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.coloured) this.mesh.instanceColor!.needsUpdate = true;
   }
 }

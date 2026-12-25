@@ -1,7 +1,8 @@
 import type { ControlMode, Tuning } from '../sim/tuning';
-import { sanitiseTuning } from '../sim/tuning';
+import { defaultTuning, sanitiseTuning, TUNING_FIELDS } from '../sim/tuning';
 
 export interface Save {
+  rules: number;
   best: Record<ControlMode, number>;
   mode: ControlMode;
   tuning: Tuning;
@@ -15,6 +16,9 @@ export interface StorageLike {
 }
 
 // The github.io address is shared with other projects, so the key is specific.
+/** Raise when old distances or speeds no longer compare with new ones. */
+const RULES = 2;
+
 export const SAVE_KEY = 'untitled-flight:save:v1';
 
 const metres = (v: unknown): number =>
@@ -29,12 +33,19 @@ export function parseSave(text: string | null): Save {
   } catch {
     // Damaged save: start fresh.
   }
-  const best = (typeof raw.best === 'object' && raw.best !== null ? raw.best : {}) as Record<string, unknown>;
+  const current = raw.rules === RULES;
+  const best = (current && typeof raw.best === 'object' && raw.best !== null ? raw.best : {}) as Record<string, unknown>;
+  const tuning = sanitiseTuning(raw.tuning);
+  if (!current) {
+    // Keep camera and control settings, but take the new game's speeds.
+    const fresh = defaultTuning();
+    for (const f of TUNING_FIELDS) if (f.group === 'Speed') tuning[f.key] = fresh[f.key];
+  }
   return {
+    rules: RULES,
     best: { combo: metres(best.combo), flick: metres(best.flick), drag: metres(best.drag) },
-    // Saves from before Combo existed open in Combo, so it gets noticed.
-    mode: 'combo' in best && (raw.mode === 'drag' || raw.mode === 'flick') ? raw.mode : 'combo',
-    tuning: sanitiseTuning(raw.tuning),
+    mode: current && (raw.mode === 'drag' || raw.mode === 'flick') ? raw.mode : 'combo',
+    tuning,
     showFps: raw.showFps !== false,
     showAim: raw.showAim !== false,
   };

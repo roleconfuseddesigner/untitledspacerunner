@@ -65,3 +65,36 @@ Newest last. Each entry says what was chosen and why.
 ## New repo
 - **Moved to `untitledspacerunner`** with a clean history. The game's address
   changed with it, so Home Screen icons made before the move need replacing.
+
+## Fun test, set by the owner
+- **Feedback on Stage 1:** Combo controls feel good. The game is boring, too
+  slow, too much about obstacles, and has no auto-battler side.
+- **Combat now comes before the iPhone stress test.** Proving it is fun matters
+  more than proving it is fast. The later order is in `CLAUDE.md`.
+- **Baseline:** the owner measured a stable 60 fps on their iPhone with the
+  Stage 1 build. Compare against that with fights on screen.
+
+## Fun test, chosen while building
+- **Your position is your aim.** Guns fire forwards by themselves. Flick to
+  hammer one track, slide to sweep fire across a group.
+- **Your shots knock out enemy shots** further than 14 metres away. Automated
+  players showed that dodging alone did as well as fighting, so facing an
+  enemy now protects you too.
+- **Filling the shard bar repairs one shield** and earns an upgrade, so
+  fighting well keeps you alive.
+- **Upgrades are gates in the course.** Fly through the left, middle or right
+  third. No menus, and the flow never stops.
+- **Six upgrades, three fusions:** Storm (Spread + Rapid), Hunters (Seeker +
+  Drone) and Battering ram (Ram + Boost). A fusion one step away is always
+  offered from the third gate on.
+- **The fork is now a choice of build:** guns on the left, hull on the right.
+- **Peach blocks break, pale blocks don't.** Obstacles are about a third of the
+  course. Every row still has a reachable gap without shooting anything.
+- **Three shields,** then the run ends.
+- **The boss comes at about two and a half minutes.** Every beam warns for over
+  a second and leaves a safe spot within two moves.
+- **One colour per meaning:** yellow is danger, green is pickups, pale blue is
+  yours.
+- **Best distances and speed settings were reset,** as the old ones no longer
+  compare. Camera and control settings are kept.
+- **Flick and Drag moved to the tuning panel.** Combo is the way to play.

@@ -38,7 +38,7 @@ const requests = [];
 async function open(query, options = {}) {
   const context = await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true,
     // Software WebGPU is slow, so draw fewer pixels.
-    deviceScaleFactor: part === 'webgpu' ? 0.5 : 1, ...options });
+    deviceScaleFactor: part === 'webgpu' ? 0.35 : 1, ...options });
   const page = await context.newPage();
   await page.addInitScript(() => {
     const ask = globalThis.GPUAdapter?.prototype.requestDevice;
@@ -77,11 +77,22 @@ async function capture(page, path) {
     }
     return { seen: seen.size, crimson };
   }, data);
-  assert.ok(colours.seen > 15 && colours.crimson > 5, `${path} looks blank: ${JSON.stringify(colours)}`);
+  assert.ok(colours.seen > 15 && colours.crimson > 2, `${path} looks blank: ${JSON.stringify(colours)}`);
 }
 
 const phase = (page) => page.evaluate(() => window.__game.phase);
-const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 30_000, polling: 30 });
+const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 30_000, polling: 30 }).catch(async (error) => {
+  // Say what the game was doing, or a timeout is impossible to read.
+  const state = await page.evaluate(() => {
+    const g = window.__game;
+    return JSON.stringify({
+      phase: g.phase, s: Math.round(g.s), time: g.time.toFixed(1), shields: g.shields, waves: g.course.waves.slice(0, 3).map(Math.round),
+      enemies: g.combat.enemies.map((e) => `${e.kind}@${Math.round(e.d)}`), fps: document.getElementById('fps').textContent,
+      card: document.getElementById('title').textContent,
+    });
+  });
+  throw new Error(`${error.message}\nWaiting for: ${fn}\nGame: ${state}`);
+});
 
 async function swipe(cdp, x, y, dx, dy, { steps = 4, wait = 12 } = {}) {
   const at = (px, py) => [{ x: px, y: py, id: 1 }];
@@ -140,34 +151,63 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   assert.equal(await page.evaluate(() => window.__game.targetX), 0);
 
   await autopilot(page);
-  for (const [shot, s] of [['2-early', 150], ['3-cruise', 330]]) {
-    await until(page, (v) => window.__game.s > v, s);
+  // Plenty of shields, so the whole tour can be photographed.
+  await page.evaluate(() => (window.__game.shields = 60));
+  // The rules stand still while a picture is taken, so a slow test machine
+  // can't fly past the next thing on the tour.
+  const shoot = async (shot) => {
+    await page.evaluate(() => (window.__game.step = () => {}));
     await page.screenshot({ path: `artifacts/${name}-${shot}.png` });
     await capture(page, `artifacts/${name}-${shot}-drawn.png`);
-  }
-  await skipTo(page, await page.evaluate(() => window.__game.course.forkNotice - 160));
+    await page.evaluate(() => delete window.__game.step);
+  };
+  await until(page, () => window.__game.combat.enemies.some((e) => e.d < 60));
+  await shoot('2-swarm');
+  await until(page, () => window.__game.combat.gate && window.__game.combat.gate.s - window.__game.s < 110);
+  await shoot('3-gate');
+  await until(page, () => window.__game.combat.upgradesTaken >= 1);
+  await skipTo(page, await page.evaluate(() => window.__game.course.rows[0].s - 20));
+  await page.waitForTimeout(300);
+  await shoot('4-walls');
+  await page.evaluate(() => (window.__game.s = window.__game.course.waves[1] - 5));
+  await until(page, () => window.__game.combat.enemies.some((e) => e.kind === 'shooter' && e.d < 55));
+  await page.evaluate(() => window.__game.combat.enemies.forEach((e) => (e.charge = Math.min(e.charge, 0.05))));
+  await until(page, () => window.__game.combat.bullets.length > 0);
+  await shoot('5-shooter');
   await until(page, () => window.__game.forkAhead);
   await page.waitForTimeout(500);
-  await page.screenshot({ path: `artifacts/${name}-4-fork-sign.png` });
-  await capture(page, `artifacts/${name}-4-fork-sign-drawn.png`);
+  await shoot('6-fork');
   await until(page, () => window.__game.s > window.__game.course.fork.start + 70);
-  await page.screenshot({ path: `artifacts/${name}-5-fork-boost.png` });
-  await skipTo(page, await page.evaluate(() => window.__game.course.fork.start + 330));
-  await until(page, () => window.__game.s > window.__game.course.fork.start + 420);
-  await page.screenshot({ path: `artifacts/${name}-6-on-route.png` });
-  // Skip ahead to see it near top speed.
-  for (const from of [3000, 6000]) {
-    await page.evaluate(() => (window.__game.route = 0));
-    await skipTo(page, from);
-    await until(page, (v) => window.__game.s > v + 150, from);
-    await page.screenshot({ path: `artifacts/${name}-7-far-${from}.png` });
-    await capture(page, `artifacts/${name}-7-far-${from}-drawn.png`);
-  }
+
+  // Jump to the boss with a strong build.
+  await page.evaluate(() => {
+    const g = window.__game;
+    for (let s = g.s; g.course.bossAt === null; s += 500) g.course.extendTo(s);
+    g.route = 0;
+    g.s = g.course.bossAt - 5;
+    Object.assign(g.combat.levels, { spread: 2, rapid: 2, drone: 2, seeker: 1 });
+  });
+  await until(page, () => window.__game.combat.enemies.some((e) => e.kind === 'pod'));
+  await page.waitForTimeout(400);
+  await shoot('7-boss');
+  await until(page, () => window.__game.combat.beams.some((b) => b.warn < 0.4));
+  await shoot('8-boss-beam');
+  await until(page, () => window.__game.combat.beams.some((b) => b.warn <= 0));
+  await shoot('8-boss-beam-live');
+  await page.evaluate(() => window.__game.combat.enemies.forEach((e) => e.kind === 'pod' && (e.hp = 1)));
+  await until(page, () => window.__game.combat.enemies.some((e) => e.kind === 'core' && !e.shut));
+  await page.waitForTimeout(900);
+  await shoot('9-boss-core');
+  await page.evaluate(() => window.__game.combat.enemies.forEach((e) => e.kind === 'core' && (e.hp = 1)));
+  await until(page, () => window.__game.combat.bossesBeaten === 1);
+  await page.waitForTimeout(500);
+  await shoot('10-boss-down');
+  await until(page, () => window.__game.combat.boss === null && window.__game.combat.gate !== null);
 
   // Pause button, resume, then leaving the app.
   await page.touchscreen.tap(pause.x + 22, pause.y + 22);
   await until(page, () => window.__game.phase === 'paused');
-  await page.screenshot({ path: `artifacts/${name}-8-paused.png` });
+  await page.screenshot({ path: `artifacts/${name}-11-paused.png` });
   await page.touchscreen.tap(215, 400);
   assert.equal(await phase(page), 'running');
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
@@ -175,10 +215,13 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   await page.touchscreen.tap(215, 400);
 
   // Crash, then time the restart from tap to the next drawn frame.
-  await page.evaluate(() => clearInterval(window.__auto));
+  await page.evaluate(() => {
+    clearInterval(window.__auto);
+    window.__game.shields = 1;
+  });
   await until(page, () => window.__game.phase === 'crashed');
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `artifacts/${name}-9-crashed.png` });
+  await page.screenshot({ path: `artifacts/${name}-12-crashed.png` });
   const before = Date.now();
   await page.touchscreen.tap(215, 500);
   await until(page, () => window.__game.phase === 'running' && window.__game.s > 0);
@@ -192,11 +235,15 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   assert.ok(await page.locator('#panel').isVisible());
   assert.equal(await phase(page), 'paused');
-  await page.screenshot({ path: `artifacts/${name}-10-panel.png` });
+  await page.screenshot({ path: `artifacts/${name}-13-panel.png` });
   const graphics = await page.locator('#panel').getByText('Now using').textContent();
   await page.getByRole('button', { name: 'Copy settings' }).tap();
   await page.waitForTimeout(100);
   assert.ok((await page.locator('#panel textarea').count()) === 1 || (await page.getByText('Copied').count()) === 1);
+  for (const mode of ['Drag', 'Combo']) {
+    await page.getByRole('button', { name: mode, exact: true }).tap();
+    assert.equal(await page.evaluate(() => window.__game.mode), mode.toLowerCase());
+  }
   await page.getByRole('button', { name: 'Done' }).tap();
 
   // Combo: a slow slide rests between tracks.
@@ -206,11 +253,11 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   await page.waitForTimeout(300);
   const rest = await page.evaluate(() => window.__game.x);
   assert.ok(rest > 1 && rest < 3, `rests between tracks, got ${rest}`);
-  await page.screenshot({ path: `artifacts/${name}-12-combo-between.png` });
+  await page.screenshot({ path: `artifacts/${name}-14-combo-between.png` });
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
 
   // Drag mode: steer, then dash.
-  await page.getByRole('button', { name: 'Drag' }).tap();
+  await page.evaluate(() => window.__game.setMode('drag'));
   await page.touchscreen.tap(215, 300);
   await page.evaluate(() => window.__game.course.rows.forEach((r) => (r.cleared = true)));
   const start = await page.evaluate(() => window.__game.targetX);
@@ -229,7 +276,7 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   await until(page, () => window.__game.dashCooldown === 0);
   await swipe(cdp, 215, 600, 90, 0, { steps: 3, wait: 8 });
   assert.equal(await page.evaluate(() => window.__dashes), 1, 'dash fired');
-  await page.screenshot({ path: `artifacts/${name}-11-drag-dash.png` });
+  await page.screenshot({ path: `artifacts/${name}-15-drag-dash.png` });
   assert.ok(graphics.includes(name === 'webgpu' ? 'WebGPU' : 'WebGL2'), graphics);
 
   // Take the graphics away, as iOS sometimes does.

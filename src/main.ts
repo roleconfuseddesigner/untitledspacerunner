@@ -32,7 +32,7 @@ let dirty = true;
 let lastTouchWasSwipe = false;
 
 const showState = (): void => {
-  hud.showScreen(game, newBest);
+  hud.showScreen(game, newBest, save.best[game.mode]);
   dirty = true;
 };
 
@@ -148,7 +148,6 @@ const setMode = (mode: ControlMode): void => {
   game.setMode(mode);
   showState();
 };
-for (const b of hud.modes) b.addEventListener('click', () => setMode(b.dataset.mode as ControlMode));
 
 window.addEventListener('keydown', (e) => {
   if (panel?.isOpen) {
@@ -199,6 +198,7 @@ async function main(): Promise<void> {
     onChange: () => { store.write(); dirty = true; },
     onClose: showState,
     onRestart: startRun,
+    onMode: setMode,
     report: () => ({
       build: __BUILD__, mode: game.mode, seed: game.course.seed, graphics: graphics.name,
       screen: `${app.clientWidth}x${app.clientHeight}@${window.devicePixelRatio}`,
@@ -253,7 +253,7 @@ async function main(): Promise<void> {
       since = now;
     }
 
-    hud.update(game, save.best[game.mode]);
+    hud.update(game, dt);
     // Nothing moves while paused, so save battery.
     if (started && (dirty || game.phase === 'running' || game.phase === 'crashed')) {
       dirty = false;

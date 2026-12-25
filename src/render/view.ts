@@ -1,15 +1,18 @@
 import * as THREE from 'three/webgpu';
-import { BLOCK_HALF_X, BLOCK_HALF_Y, LANE_X, LANE_Y, ROW_DEPTH, type Row, type Shape } from '../sim/course';
+import { BLOCK_HALF_X, BLOCK_HALF_Y, LANE_X, LANE_Y, ROW_DEPTH, type Block as Obstacle, type Row } from '../sim/course';
 import type { Game } from '../sim/game';
 import { approach, clamp, lerp } from '../sim/maths';
 import { Rng } from '../sim/rng';
 import { placeOnFrame, type Frame, type Route, type Vec3 } from '../sim/track';
+import { Battle } from './battle';
 import { BoxBatch, boxOnFrame, type Box } from './boxes';
 import { Scenery } from './scenery';
 import { ENGINE, Ship } from './ship';
 import { Trail, type TrailPoint } from './trails';
 
-const HAZE = 0x8a90a3;
+const HAZE = 0x767a98;
+const SOLID = 0xe9e7e4;
+const BREAKABLE = 0xffa27a;
 const VIEW_DISTANCE = 460;
 /** How closely the camera and its aim follow the ship off centre, 0 to 1. */
 const FOLLOW = { x: 0.78, y: 0.88 } as const;
@@ -24,6 +27,7 @@ const TRAIL_LENGTH = 34;
 const MAX_PIXEL_RATIO = 2;
 
 interface Block {
+  obstacle: Obstacle;
   box: Box;
   x: number;
   y: number;
@@ -43,14 +47,15 @@ export class View {
   private readonly scene = new THREE.Scene();
   private readonly ship = new Ship();
   private readonly trails = [new Trail(), new Trail()];
-  private readonly obstacles = new BoxBatch(160, new THREE.MeshLambertMaterial({ color: 0xf4f2ee }));
-  private readonly towers = new BoxBatch(260, new THREE.MeshLambertMaterial({ color: 0x656b80 }));
-  private readonly signs = new BoxBatch(24, new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  private readonly obstacles = new BoxBatch(160, new THREE.MeshLambertMaterial({ color: 0xffffff }), true);
+  private readonly towers = new BoxBatch(260, new THREE.MeshLambertMaterial({ color: 0x565b78 }));
+  private readonly signs = new BoxBatch(24, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
   private readonly dust = new BoxBatch(90, new THREE.MeshBasicMaterial({ color: 0xe8e9ef }));
   private readonly aim = new THREE.Group();
   private readonly shards: Shard[] = [];
   private readonly dustSpots: { s: number; x: number; y: number }[] = [];
 
+  private readonly battle: Battle;
   private scenery: Scenery | null = null;
   private course: Game['course'] | null = null;
   private blocks = new WeakMap<Row, Block[]>();
@@ -68,6 +73,10 @@ export class View {
     this.scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x4a4f63, 1.5));
     this.scene.add(this.towers.mesh, this.obstacles.mesh, this.signs.mesh, this.dust.mesh);
     this.scene.add(this.ship.group, ...this.trails.map((t) => t.group), this.aim);
+
+    this.battle = new Battle(this.scene);
+    // Both fork signs must show, even when a tower is in the way.
+    this.signs.mesh.renderOrder = 1;
 
     const pale = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, fog: false, depthTest: false });
     for (const [x, y, w, h] of [[-1, 0, 0.09, 0.8], [1, 0, 0.09, 0.8]] as const) {
@@ -126,10 +135,14 @@ export class View {
       if (row.s > s + VIEW_DISTANCE) break;
       if (row.s < behind || row.cleared) continue;
       for (const b of this.blocksFor(row)) {
+        const { hp, flash } = b.obstacle;
+        if (hp <= 0) continue;
         // Hide a block the camera is about to pass through.
         const passed = row.s < s - 3;
         const inWay = Math.abs(this.camOffset.x - b.x) < b.halfX + 0.8 && Math.abs(this.camOffset.y - b.y) < b.halfY + 0.8;
-        if (!(passed && inWay)) this.obstacles.add(b.box, origin);
+        if (!(passed && inWay)) {
+          this.obstacles.add(b.box, origin, flash > 0 ? 0xffffff : Number.isFinite(hp) ? BREAKABLE : SOLID);
+        }
       }
     }
     this.obstacles.end();
@@ -139,6 +152,7 @@ export class View {
     this.towers.end();
     this.drawSigns(game, origin);
     this.drawDust(game, s, origin);
+    this.battle.draw(game, s, x, y, origin, dt);
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -148,6 +162,7 @@ export class View {
   private newRun(game: Game): void {
     this.course = game.course;
     this.scenery = new Scenery(game.course.track, game.course.seed);
+    this.battle.reset();
     this.blocks = new WeakMap();
     this.path = [];
     this.cam = { x: 0, y: 0, roll: 0, lookX: 0, lookY: 0, boost: 0 };
@@ -178,6 +193,11 @@ export class View {
     const q = placeOnFrame(to, c.lookX, c.lookY + 2.8);
     const cam = this.camera;
     cam.position.set(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]);
+    if (this.battle.shake > 0 && this.crashTime === 0 && !this.calm.matches) {
+      const kick = 0.35 * this.battle.shake ** 2;
+      cam.position.x += Math.sin(game.time * 90) * kick;
+      cam.position.y += Math.cos(game.time * 77) * kick;
+    }
     if (this.crashTime > 0 && !this.calm.matches) {
       const shake = 0.5 * Math.exp(-this.crashTime * 9);
       cam.position.x += Math.sin(this.crashTime * 95) * shake;
@@ -214,7 +234,8 @@ export class View {
     g.rotateZ(this.lean.roll);
     g.visible = !crashed;
     const charging = game.mode === 'drag' ? clamp(game.dashCooldown / 0.2, 0, 1) : 0;
-    this.ship.setState(game.invulnerable > 0, charging);
+    // Blinks while recovering from a hit.
+    this.ship.setState(game.invulnerable > 0 && Math.floor(game.invulnerable * 12) % 2 === 0, charging);
 
     this.shards.forEach(({ mesh, velocity, spin }) => {
       mesh.visible = crashed && this.crashTime < 1.6;
@@ -295,14 +316,14 @@ export class View {
     return list;
   }
 
-  private toBlock(h: Shape, f: Frame): Block {
+  private toBlock(h: Obstacle, f: Frame): Block {
     const tall = h.r0 === -1 && h.r1 === 1;
     const wide = h.c0 === -1 && h.c1 === 1;
     const halfX = ((h.c1 - h.c0) * LANE_X) / 2 + BLOCK_HALF_X + 0.12 + (wide ? OVERHANG_X : 0);
     const halfY = ((h.r1 - h.r0) * LANE_Y) / 2 + BLOCK_HALF_Y + 0.12 + (tall ? OVERHANG_Y : 0);
     const x = ((h.c0 + h.c1) / 2) * LANE_X;
     const y = ((h.r0 + h.r1) / 2) * LANE_Y;
-    return { box: boxOnFrame(f, x, y, halfX * 2, halfY * 2, ROW_DEPTH), x, y, halfX, halfY };
+    return { obstacle: h, box: boxOnFrame(f, x, y, halfX * 2, halfY * 2, ROW_DEPTH), x, y, halfX, halfY };
   }
 
   /** Big arrows over each branch, readable from the moment the signpost shows. */

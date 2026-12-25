@@ -31,14 +31,24 @@ describe('saving', () => {
       expect(parseSave(text)).toMatchObject({ best: { combo: 0, flick: 0, drag: 0 }, mode: 'combo', tuning: defaultTuning() });
     });
 
-  it('opens older saves in Combo, then remembers your choice', () => {
-    expect(parseSave('{"mode":"drag","best":{"flick":9,"drag":8}}')).toMatchObject({ mode: 'combo', best: { flick: 9, drag: 8 } });
-    expect(parseSave('{"mode":"drag","best":{"combo":0,"flick":9,"drag":8}}').mode).toBe('drag');
+  it('starts fresh distances and speeds for the new rules, but keeps your controls', () => {
+    const old = parseSave('{"mode":"drag","best":{"flick":9000},"tuning":{"startSpeed":44,"flickDistance":31}}');
+    expect(old.best.flick).toBe(0);
+    expect(old.mode).toBe('combo');
+    expect(old.tuning).toEqual({ ...defaultTuning(), flickDistance: 31 });
+  });
+
+  it('remembers your choice of controls', () => {
+    const m = memory();
+    const store = new SaveStore(() => m);
+    store.data.mode = 'drag';
+    store.write();
+    expect(new SaveStore(() => m).data.mode).toBe('drag');
   });
 
   it('keeps settings in range', () => {
     const t = sanitiseTuning({ topSpeed: 1e9, startSpeed: 'fast', fov: NaN, extra: 1 });
-    expect(t).toEqual({ ...defaultTuning(), topSpeed: 130 });
+    expect(t).toEqual({ ...defaultTuning(), topSpeed: 160 });
     expect(sanitiseTuning({ topSpeed: 40, startSpeed: 80 }).topSpeed).toBe(80);
   });
 

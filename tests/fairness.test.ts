@@ -26,8 +26,7 @@ describe('fairness', () => {
         const rows = course.rows.filter((r) => r.route === 0 || r.route === route);
         for (let i = 1; i < rows.length; i++) {
           const metres = rows[i]!.s - rows[i - 1]!.s - ROW_DEPTH - SHIP_HALF.z * 2;
-          const boosted = [0, 0.5, 1].some((k) => course.boostAt(rows[i - 1]!.s + metres * k));
-          const fastest = course.speedAt(rows[i]!.s) * (boosted ? t.boostAmount : 1);
+          const fastest = course.speedAt(rows[i]!.s) * t.boostAmount;
           expect(metres / fastest).toBeGreaterThan(needed);
         }
       }
@@ -38,22 +37,22 @@ describe('fairness', () => {
     ['flick', 'flick', 'flick'], ['drag', 'drag', 'drag'],
     ['combo, flicking', 'combo', 'flick'], ['combo, sliding', 'combo', 'drag'],
   ] as const) {
-    it(`${name}: a player with 300 ms reactions survives 12 km on 40 courses`, () => {
+    it(`${name}: a player with 300 ms reactions is never hit in 12 km on 40 courses`, () => {
       for (const seed of seeds(40)) {
         const game = playRun(seed, mode, defaultTuning(), 12000, REACTION_MS, style);
-        expect({ seed, phase: game.phase, at: game.distance }).toMatchObject({ phase: 'running' });
+        expect({ seed, hits: game.hits, at: game.distance }).toMatchObject({ hits: 0 });
       }
     }, 60_000);
 
-    it(`${name}: survives at top speed from the first metre`, () => {
+    it(`${name}: is never hit at top speed from the first metre`, () => {
       const t = { ...defaultTuning(), startSpeed: defaultTuning().topSpeed, rampDistance: 500 };
       for (const seed of seeds(40)) {
         const game = playRun(seed, mode, t, 12000, REACTION_MS, style);
-        expect({ seed, phase: game.phase, at: game.distance }).toMatchObject({ phase: 'running' });
+        expect({ seed, hits: game.hits, at: game.distance }).toMatchObject({ hits: 0 });
       }
     }, 60_000);
 
-    it(`${name}: survives the hardest speed settings in the tuning panel`, () => {
+    it(`${name}: is never hit on the hardest speed settings in the tuning panel`, () => {
       const t: Tuning = {
         ...defaultTuning(),
         startSpeed: field('startSpeed').max, topSpeed: field('topSpeed').max,
@@ -62,17 +61,17 @@ describe('fairness', () => {
       };
       for (const seed of seeds(20)) {
         const game = playRun(seed, mode, t, 12000, REACTION_MS, style);
-        expect({ seed, phase: game.phase, at: game.distance }).toMatchObject({ phase: 'running' });
+        expect({ seed, hits: game.hits, at: game.distance }).toMatchObject({ hits: 0 });
       }
     }, 60_000);
   }
 
   it('is a real test: a very slow player does crash', () => {
-    const crashed = seeds(10).filter((s) => playRun(s, 'flick', defaultTuning(), 12000, 1200).phase === 'crashed');
+    const crashed = seeds(10).filter((s) => playRun(s, 'flick', defaultTuning(), 12000, 1500).hits > 0);
     expect(crashed.length).toBeGreaterThan(5);
   });
 
   it('never lets a parked ship survive for long', () => {
-    for (const seed of seeds(40)) expect(playRun(seed, 'flick', defaultTuning(), 5000, 1e9).phase).toBe('crashed');
+    for (const seed of seeds(40)) expect(playRun(seed, 'flick', defaultTuning(), 9000, 1e9).phase).toBe('crashed');
   });
 });

@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { LANE_X, LANE_Y, ROW_DEPTH, SHIP_HALF, type Row } from '../src/sim/course';
+import { LANE_X, LANE_Y, ROW_DEPTH, SHIP_HALF, type Block, type Row } from '../src/sim/course';
 import { Game, hitsRow, STEP_SECONDS } from '../src/sim/game';
 import { defaultTuning } from '../src/sim/tuning';
 import { playRun } from './bot';
 
+const block = (over: Partial<Block> = {}): Block => ({ c0: 0, c1: 0, r0: -1, r1: 1, hp: Infinity, flash: 0, ...over });
 const row = (over: Partial<Row> = {}): Row => ({
-  s: 100, route: 0, cleared: false, shapes: [{ c0: 0, c1: 0, r0: -1, r1: 1 }], blocked: [], ...over,
+  s: 100, route: 0, cleared: false, shapes: [block()], blocked: [], ...over,
 });
 const newGame = (mode: 'combo' | 'flick' | 'drag' = 'flick', seed = 1): Game => {
-  const g = new Game(seed, mode, defaultTuning());
+  const g = new Game(seed, mode, defaultTuning(), { combat: false });
   g.start(seed);
   return g;
 };
@@ -17,7 +18,7 @@ const run = (g: Game, seconds: number): void => {
 };
 /** Remove obstacles so a test can fly freely. */
 const clearAll = (g: Game): void => {
-  g.course.extendTo(20000);
+  g.course.extendTo(12000);
   g.course.rows.forEach((r) => (r.cleared = true));
 };
 const flyTo = (g: Game, s: number): void => {
@@ -26,32 +27,41 @@ const flyTo = (g: Game, s: number): void => {
 
 describe('collisions', () => {
   it('hits a block head on and misses in the next column', () => {
-    expect(hitsRow(row(), 99, 100, 0, 0)).toBe(true);
-    expect(hitsRow(row(), 99, 100, LANE_X, 0)).toBe(false);
+    expect(hitsRow(row(), 99, 100, 0, 0) !== null).toBe(true);
+    expect(hitsRow(row(), 99, 100, LANE_X, 0) !== null).toBe(false);
   });
 
   it('covers a block spanning several cells with no holes', () => {
-    const beam = row({ shapes: [{ c0: -1, c1: 1, r0: 0, r1: 0 }] });
-    for (let x = -LANE_X; x <= LANE_X; x += 0.1) expect(hitsRow(beam, 99, 100, x, 0)).toBe(true);
-    expect(hitsRow(beam, 99, 100, 0, LANE_Y)).toBe(false);
+    const beam = row({ shapes: [block({ c0: -1, c1: 1, r0: 0, r1: 0 })] });
+    for (let x = -LANE_X; x <= LANE_X; x += 0.1) expect(hitsRow(beam, 99, 100, x, 0) !== null).toBe(true);
+    expect(hitsRow(beam, 99, 100, 0, LANE_Y) !== null).toBe(false);
   });
 
   it('only counts while the ship is alongside the block', () => {
     const reach = ROW_DEPTH / 2 + SHIP_HALF.z;
-    expect(hitsRow(row(), 90, 100 - reach - 0.01, 0, 0)).toBe(false);
-    expect(hitsRow(row(), 100 + reach + 0.01, 110, 0, 0)).toBe(false);
+    expect(hitsRow(row(), 90, 100 - reach - 0.01, 0, 0) !== null).toBe(false);
+    expect(hitsRow(row(), 100 + reach + 0.01, 110, 0, 0) !== null).toBe(false);
   });
 
   it('cannot jump through a block in one long step', () => {
-    expect(hitsRow(row(), 50, 150, 0, 0)).toBe(true);
+    expect(hitsRow(row(), 50, 150, 0, 0) !== null).toBe(true);
   });
 
   it('ignores cleared rows', () => {
-    expect(hitsRow(row({ cleared: true }), 99, 100, 0, 0)).toBe(false);
+    expect(hitsRow(row({ cleared: true }), 99, 100, 0, 0) !== null).toBe(false);
   });
 
-  it('ends the run and freezes the score', () => {
+  it('costs one shield, then gives time to recover', () => {
     const g = newGame();
+    clearAll(g);
+    g.course.rows.splice(0, 2, row(), row({ s: 130 }));
+    flyTo(g, 135);
+    expect([g.shields, g.hits, g.phase]).toEqual([2, 1, 'running']);
+  });
+
+  it('ends the run on the last shield and freezes the score', () => {
+    const g = newGame();
+    g.shields = 1;
     clearAll(g);
     g.course.rows[0] = row();
     run(g, 5);
@@ -196,8 +206,8 @@ describe('drag controls', () => {
   it('passes through a block while dashing, then waits before the next dash', () => {
     const g = newGame('drag');
     clearAll(g);
-    g.course.rows[0] = row({ s: 60, shapes: [{ c0: -1, c1: 1, r0: -1, r1: 1 }] });
-    flyTo(g, 56);
+    g.course.rows[0] = row({ s: 60, shapes: [block({ c0: -1, c1: 1 })] });
+    flyTo(g, 54);
     g.flick(50, 0);
     expect(g.invulnerable).toBeGreaterThan(0);
     run(g, 0.4);
@@ -212,6 +222,7 @@ describe('drag controls', () => {
 
   it('crashes into the same block without a dash', () => {
     const g = newGame('drag');
+    g.shields = 1;
     clearAll(g);
     g.course.rows[0] = row({ s: 60 });
     run(g, 2);
@@ -245,7 +256,7 @@ describe('fork', () => {
     const fast = { ...defaultTuning(), startSpeed: 80, topSpeed: 130, boostAmount: 1.8 };
     for (const t of [defaultTuning(), fast]) {
       for (let seed = 1; seed <= 40; seed++) {
-        const g = new Game(seed, 'flick', t);
+        const g = new Game(seed, 'flick', t, { combat: false });
         g.start(seed);
         clearAll(g);
         while (!g.forkAhead) g.step();

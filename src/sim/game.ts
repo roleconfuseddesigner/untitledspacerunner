@@ -1,12 +1,18 @@
-import { BLOCK_HALF_X, BLOCK_HALF_Y, Course, LANE_X, LANE_Y, ROW_DEPTH, SHIP_HALF, type Row } from './course';
+import { Combat } from './combat';
+import { Course, LANE_X, LANE_Y, ROW_DEPTH, shapeHit, SHIP_HALF, type Block, type Row } from './course';
 import { approach, clamp, easeOut } from './maths';
 import type { Route } from './track';
 import type { ControlMode, Tuning } from './tuning';
 
 export const STEP_SECONDS = 1 / 120;
 export const RESUME_CLEAR_SECONDS = 1;
+export const SHIELDS = 3;
+/** Time to recover after a hit. */
+const RECOVER_SECONDS = 1.2;
 
 export type Phase = 'ready' | 'running' | 'paused' | 'crashed';
+
+export type HurtBy = 'wall' | 'swarm' | 'shot' | 'beam';
 
 interface Slide {
   from: number;
@@ -18,23 +24,29 @@ interface Slide {
 const still = (): Slide => ({ from: 0, to: 0, time: 1, duration: 1 });
 const slideValue = (a: Slide): number => a.from + (a.to - a.from) * easeOut(a.time / a.duration);
 
-/** Do ship and row overlap, given the stretch the ship covered this step? */
-export function hitsRow(row: Row, sFrom: number, sTo: number, x: number, y: number): boolean {
+/** The block the ship hits, given the stretch it covered this step. */
+export function hitsRow(row: Row, sFrom: number, sTo: number, x: number, y: number): Block | null {
   const reach = ROW_DEPTH / 2 + SHIP_HALF.z;
-  if (row.cleared || sTo < row.s - reach || sFrom > row.s + reach) return false;
-  return row.shapes.some((h) => {
-    const left = h.c0 * LANE_X - BLOCK_HALF_X - SHIP_HALF.x;
-    const right = h.c1 * LANE_X + BLOCK_HALF_X + SHIP_HALF.x;
-    const low = h.r0 * LANE_Y - BLOCK_HALF_Y - SHIP_HALF.y;
-    const high = h.r1 * LANE_Y + BLOCK_HALF_Y + SHIP_HALF.y;
-    return x > left && x < right && y > low && y < high;
-  });
+  if (row.cleared || sTo < row.s - reach || sFrom > row.s + reach) return null;
+  return shapeHit(row, x, y, SHIP_HALF.x, SHIP_HALF.y);
+}
+
+export interface GameOptions {
+  /** False for an empty track with only obstacles, used by fairness tests. */
+  combat: boolean;
 }
 
 /** The whole game, with no graphics, clock or browser. Call step() at 120 Hz. */
 export class Game {
   phase: Phase = 'ready';
   course: Course;
+  combat: Combat;
+  readonly maxShields = SHIELDS;
+  shields = SHIELDS;
+  /** Times hurt this run. */
+  hits = 0;
+  /** What did it, for the crash screen. */
+  lastHurt: HurtBy = 'wall';
   mode: ControlMode;
   s = 0;
   x = 0;
@@ -58,9 +70,10 @@ export class Game {
   private touch = { x: 0, y: 0, age: Infinity };
   private dash: { fromX: number; fromY: number; toX: number; toY: number; time: number } | null = null;
 
-  constructor(seed: number, mode: ControlMode, public tuning: Tuning) {
+  constructor(seed: number, mode: ControlMode, public tuning: Tuning, private readonly options: GameOptions = { combat: true }) {
     this.mode = mode;
     this.course = new Course(seed, { ...tuning });
+    this.combat = new Combat(seed, options.combat);
   }
 
   /** Whole metres flown. This is the score. */
@@ -81,6 +94,10 @@ export class Game {
   reset(seed: number, mode: ControlMode): void {
     this.mode = mode;
     this.course = new Course(seed, { ...this.tuning });
+    this.combat = new Combat(seed, this.options.combat);
+    this.shields = this.maxShields;
+    this.hits = 0;
+    this.lastHurt = 'wall';
     this.phase = 'ready';
     this.s = this.x = this.y = this.time = this.boost = 0;
     this.route = 0;
@@ -110,6 +127,8 @@ export class Game {
       if (row.s > until) break;
       if (row.s > this.s - reach) row.cleared = true;
     }
+    this.combat.calm();
+    this.invulnerable = Math.max(this.invulnerable, RESUME_CLEAR_SECONDS);
     this.phase = 'running';
   }
 
@@ -198,6 +217,22 @@ export class Game {
     return this.dash ? this.dash.toX : this.targetX;
   }
 
+  /** The track the ship is heading for: -1, 0 or 1. */
+  get column(): -1 | 0 | 1 {
+    return this.aimX < -LANE_X / 2 ? -1 : this.aimX > LANE_X / 2 ? 1 : 0;
+  }
+
+  /** Lose a shield, or the run if it was the last one. */
+  hurt(by: HurtBy): void {
+    if (this.invulnerable > 0 || this.phase !== 'running') return;
+    this.hits++;
+    this.lastHurt = by;
+    this.shields--;
+    this.invulnerable = RECOVER_SECONDS;
+    this.combat.effects.push({ kind: 'hurt', d: 0, x: this.x, y: this.y, size: 1 });
+    if (this.shields <= 0) this.phase = 'crashed';
+  }
+
   get forkAhead(): boolean {
     return this.s >= this.course.forkNotice && this.s < this.course.fork.start;
   }
@@ -207,8 +242,7 @@ export class Game {
    * use the last sideways flick this run, else the clearer route.
    */
   get likelyRoute(): -1 | 1 {
-    if (this.aimX < -LANE_X / 2) return -1;
-    if (this.aimX > LANE_X / 2) return 1;
+    if (this.column !== 0) return this.column;
     if (this.lastSideFlick !== 0) return this.lastSideFlick;
     return this.course.clutter(-1) < this.course.clutter(1) ? -1 : 1;
   }
@@ -228,7 +262,7 @@ export class Game {
     this.time += dt;
     this.dashCooldown = Math.max(0, this.dashCooldown - dt);
 
-    const target = this.course.boostAt(this.s) ? 1 : 0;
+    const target = this.combat.boostTime > 0 || this.course.boostAt(this.s) ? 1 : 0;
     this.boost += (target - this.boost) * approach(dt, target ? 0.3 : 0.5);
     this.s += this.speed * dt;
 
@@ -237,6 +271,8 @@ export class Game {
     }
 
     this.move(dt);
+    this.course.extendTo(this.s + 1200);
+    this.combat.step(dt, this);
     this.collide();
     this.invulnerable = Math.max(0, this.invulnerable - dt);
   }
@@ -285,17 +321,15 @@ export class Game {
 
   private collide(): void {
     const reach = ROW_DEPTH / 2 + SHIP_HALF.z;
-    this.course.extendTo(this.s + 50);
     const rows = this.course.rows;
     while (this.nextRow < rows.length && rows[this.nextRow]!.s + reach < this.previous.s) this.nextRow++;
-    if (this.invulnerable > 0) return;
     for (let i = this.nextRow; i < rows.length && rows[i]!.s - reach <= this.s; i++) {
       const row = rows[i]!;
       if (row.route !== 0 && row.route !== this.route) continue;
-      if (hitsRow(row, this.previous.s, this.s, this.x, this.y)) {
-        this.phase = 'crashed';
-        return;
-      }
+      const block = hitsRow(row, this.previous.s, this.s, this.x, this.y);
+      if (!block || this.invulnerable > 0) continue;
+      if (this.combat.smash(this, Number.isFinite(block.hp))) this.combat.breakShape(block, row.s - this.s, true);
+      else this.hurt('wall');
     }
   }
 }

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>Untitled Flight</title>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#8a90a3" />
+    <meta name="theme-color" content="#767a98" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Untitled Flight" />
@@ -20,25 +20,25 @@
       <div id="hud">
         <div id="score">
           <div id="distance"><span id="distance-value">0</span><small>m</small></div>
-          <div id="best"></div>
+          <div id="shields" role="img"></div>
+          <div id="meter"><i></i></div>
         </div>
         <button id="pause" type="button" aria-label="Pause"><i></i><i></i></button>
         <div id="fps"></div>
+        <div id="boss" hidden><span>The Warden</span><div><i></i></div></div>
         <div id="fork" hidden>
-          <div class="side" data-side="-1"><b>‹‹</b><span>Left</span></div>
-          <div class="side" data-side="1"><span>Right</span><b>››</b></div>
+          <div class="side" data-side="-1"><b>‹‹</b><span>Guns</span></div>
+          <div class="side" data-side="1"><span>Hull</span><b>››</b></div>
         </div>
+        <div id="gate" hidden></div>
+        <div id="note"><strong></strong><span></span></div>
       </div>
       <div id="screen">
         <div class="card">
           <h1 id="title">Untitled Flight</h1>
           <p id="result"></p>
           <p id="prompt">Loading</p>
-          <div id="modes" role="group" aria-label="Controls">
-            <button type="button" data-mode="combo">Combo</button>
-            <button type="button" data-mode="flick">Flick</button>
-            <button type="button" data-mode="drag">Drag</button>
-          </div>
+          <p id="build"></p>
           <p id="how"></p>
         </div>
       </div>

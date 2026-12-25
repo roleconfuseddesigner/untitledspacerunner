@@ -22,7 +22,7 @@ describe('framing on a 430 x 932 screen', () => {
     const low = { min: 1, max: -1 };
     const v = new Vector3();
     for (let seed = 1; seed <= 6; seed++) {
-      const game = new Game(seed, mode, defaultTuning());
+      const game = new Game(seed, mode, defaultTuning(), { combat: false });
       const view = new View(fakeRenderer);
       view.resize(430, 932);
       const bot = new Bot(game, 300);
@@ -56,4 +56,22 @@ describe('framing on a 430 x 932 screen', () => {
     expect(low.max).toBeLessThan(-0.1);
     expect(low.min).toBeGreaterThan(-0.7);
   }, 60_000);
+
+  it('draws a whole fight without changing it', () => {
+    const plain = new Game(4, 'combo', defaultTuning());
+    const drawn = new Game(4, 'combo', defaultTuning());
+    const view = new View(fakeRenderer);
+    view.resize(430, 932);
+    for (const g of [plain, drawn]) {
+      g.start(4);
+      g.shields = 1e6;
+      Object.assign(g.combat.levels, { spread: 3, rapid: 3, seeker: 3, drone: 3, ram: 3, boost: 3 });
+    }
+    for (let i = 0; i < 120 * 40; i++) {
+      plain.step();
+      drawn.step();
+      if (i % 4 === 0) view.draw(drawn, 1, STEP_SECONDS * 4, true);
+    }
+    expect([drawn.s, drawn.x, drawn.hits, drawn.combat.kills]).toEqual([plain.s, plain.x, plain.hits, plain.combat.kills]);
+  }, 30_000);
 });

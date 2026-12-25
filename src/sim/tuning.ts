@@ -40,9 +40,9 @@ export interface TuningField {
 }
 
 export const TUNING_FIELDS: readonly TuningField[] = [
-  { key: 'startSpeed', group: 'Speed', label: 'Starting speed', unit: 'm/s', min: 20, max: 80, step: 1, value: 44, nextRun: true },
-  { key: 'topSpeed', group: 'Speed', label: 'Top speed', unit: 'm/s', min: 40, max: 130, step: 1, value: 88, nextRun: true },
-  { key: 'rampDistance', group: 'Speed', label: 'Distance to speed up', unit: 'm', min: 500, max: 8000, step: 100, value: 3200, nextRun: true },
+  { key: 'startSpeed', group: 'Speed', label: 'Starting speed', unit: 'm/s', min: 20, max: 110, step: 1, value: 78, nextRun: true },
+  { key: 'topSpeed', group: 'Speed', label: 'Top speed', unit: 'm/s', min: 40, max: 160, step: 1, value: 125, nextRun: true },
+  { key: 'rampDistance', group: 'Speed', label: 'Distance to speed up', unit: 'm', min: 500, max: 15000, step: 100, value: 9000, nextRun: true },
   { key: 'boostAmount', group: 'Speed', label: 'Boost strength', unit: 'x', min: 1, max: 1.8, step: 0.05, value: 1.35, nextRun: true },
   { key: 'rowSeconds', group: 'Speed', label: 'Tightest obstacle gap', unit: 's', min: 0.95, max: 2, step: 0.05, value: 1.1, nextRun: true },
   { key: 'cameraDistance', group: 'Camera', label: 'Distance behind ship', unit: 'm', min: 7, max: 18, step: 0.5, value: 11 },

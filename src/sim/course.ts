@@ -14,10 +14,13 @@ export const SHIP_HALF = { x: 1.15, y: 0.45, z: 1.5 } as const;
 
 /** Most position changes ever needed to reach a gap, from anywhere. */
 export const MAX_MOVES = 2;
-const FORK_AT_SECONDS = 15;
 /** Signpost lead time, worked out at full boosted speed, so it is a minimum. */
 export const FORK_NOTICE_SECONDS = 2.6;
-const FIRST_ROW_SECONDS = 2.4;
+const FIRST_BOSS_SECONDS = 165;
+const LATER_BOSS_SECONDS = 120;
+const WAVE_SECONDS = 6.8;
+/** Quiet space before an upgrade gate, for reading the choices. */
+const GATE_CLEAR_SECONDS = 2.3;
 
 /** A solid block covering grid cells c0..c1 by r0..r1. */
 export interface Shape {
@@ -27,10 +30,24 @@ export interface Shape {
   r1: number;
 }
 
+/** A shape standing in the course. Solid ones have endless health. */
+export interface Block extends Shape {
+  hp: number;
+  flash: number;
+}
+
+/** A place where an upgrade gate can appear. */
+export interface Slot {
+  s: number;
+  route: Route;
+  /** Always opens, even if no upgrade has been earned. */
+  forced: boolean;
+}
+
 export interface Row {
   s: number;
   route: Route;
-  shapes: readonly Shape[];
+  shapes: Block[];
   /** Nine flags: index (c + 1) + 3 * (r + 1). */
   blocked: readonly boolean[];
   cleared: boolean;
@@ -110,32 +127,64 @@ class RowPicker {
   }
 }
 
-/** One run's worth of track, obstacles, boosts and the fork, from a seed. */
+/** The block at a spot in a row, or null. The margins widen each block. */
+export function shapeHit(row: Row, x: number, y: number, marginX: number, marginY: number): Block | null {
+  for (const h of row.shapes) {
+    if (h.hp <= 0) continue;
+    if (x > h.c0 * LANE_X - BLOCK_HALF_X - marginX && x < h.c1 * LANE_X + BLOCK_HALF_X + marginX &&
+        y > h.r0 * LANE_Y - BLOCK_HALF_Y - marginY && y < h.r1 * LANE_Y + BLOCK_HALF_Y + marginY) return h;
+  }
+  return null;
+}
+
+/**
+ * One run's worth of track from a seed: obstacles, where enemy waves arrive,
+ * where upgrade gates can open, the fork, and the boss.
+ */
 export class Course {
   readonly track: Track;
   readonly fork: Fork;
   readonly forkNotice: number;
   readonly rows: Row[] = [];
+  readonly waves: number[] = [];
+  readonly slots: Slot[] = [];
+  /** Where the current boss waits. The course stops growing until it falls. */
+  bossAt: number | null = null;
   private readonly shared: RowPicker;
-  private cursor: number;
+  private readonly rng: Rng;
+  private cursor = 0;
+  private beat = 0;
+  private bossDue: number;
 
   constructor(readonly seed: number, private readonly tuning: Tuning) {
-    let start = 0;
-    for (let t = 0; t < FORK_AT_SECONDS; t += 0.1) start += this.speedAt(start) * 0.1;
-    this.fork = { start, end: start + Math.max(900, this.speedAt(start) * 15) };
-    this.forkNotice = start - this.speedAt(start) * tuning.boostAmount * FORK_NOTICE_SECONDS;
-    this.track = new Track(seed, this.fork);
+    this.rng = new Rng(subSeed(seed, 9));
     this.shared = new RowPicker(new Rng(subSeed(seed, 2)));
+    this.bossDue = this.after(0, FIRST_BOSS_SECONDS);
 
-    this.cursor = this.speedAt(0) * FIRST_ROW_SECONDS;
-    // Leave clear space before the split, so the choice is easy to read.
-    this.cursor = this.fill(this.cursor, start - this.speedAt(start) * 1.1, 0, this.shared);
+    // The opening: a wave, a first upgrade, some obstacles, a second wave.
+    let s = this.after(0, 1.4);
+    this.waves.push(s);
+    s = this.after(s, WAVE_SECONDS);
+    this.slots.push({ s, route: 0, forced: true });
+    s = this.fill(this.after(s, 1.1), Infinity, 0, this.shared, 3);
+    s = this.after(s, GATE_CLEAR_SECONDS - 0.8);
+    this.slots.push({ s, route: 0, forced: true });
+    s = this.after(s, 0.6);
+    this.waves.push(s);
+    this.forkNotice = this.after(s, WAVE_SECONDS - 0.6);
+
+    // The fork. Each route ends in its own kind of upgrade.
+    const start = this.forkNotice + this.speedAt(this.forkNotice) * tuning.boostAmount * (FORK_NOTICE_SECONDS + 0.1);
+    this.fork = { start, end: start + Math.max(900, this.speedAt(start) * 15) };
+    this.track = new Track(seed, this.fork);
     for (const route of [-1, 1] as const) {
       let from = start;
       while (this.track.separation(from) < 34) from += 5;
       let to = this.fork.end;
       while (this.track.separation(to) < 34) to -= 5;
-      this.fill(from, to, route, new RowPicker(new Rng(subSeed(seed, route + 5))));
+      this.slots.push({ s: to, route, forced: true });
+      const until = to - this.speedAt(to) * GATE_CLEAR_SECONDS;
+      this.fill(from, until, route, new RowPicker(new Rng(subSeed(seed, route + 5))));
     }
     this.rows.sort((a, b) => a.s - b.s);
     this.cursor = this.fork.end + 20;
@@ -143,6 +192,43 @@ export class Course {
 
   get boostAmount(): number {
     return this.tuning.boostAmount;
+  }
+
+  /** The distance reached some seconds after s, at cruising speed. */
+  private after(s: number, seconds: number): number {
+    for (let t = seconds; t > 0.001; t -= 0.1) s += this.speedAt(s) * Math.min(0.1, t);
+    return s;
+  }
+
+  /** The repeating rhythm: fight, choose, fly, fight, fly, choose. */
+  private addSection(): void {
+    if (this.cursor >= this.bossDue) {
+      this.bossAt = this.after(this.cursor, 1);
+      return;
+    }
+    const beat = this.beat++ % 6;
+    if (beat === 0 || beat === 3) {
+      this.waves.push(this.cursor);
+      this.cursor = this.after(this.cursor, WAVE_SECONDS);
+    } else if (beat === 1 || beat === 5) {
+      this.addSlot(false);
+    } else this.cursor = this.fill(this.cursor, Infinity, 0, this.shared, beat === 2 ? 4 : 3);
+  }
+
+  private addSlot(forced: boolean): void {
+    const s = this.after(this.cursor, GATE_CLEAR_SECONDS);
+    this.slots.push({ s, route: 0, forced });
+    this.cursor = this.after(s, 0.9);
+  }
+
+  /** The boss is beaten, so the course carries on from here. */
+  release(s: number): void {
+    if (this.bossAt === null) return;
+    this.bossAt = null;
+    this.cursor = s;
+    this.beat = 0;
+    this.bossDue = this.after(s, LATER_BOSS_SECONDS);
+    this.addSlot(true);
   }
 
   /** Cruising speed grows with distance, so a course is fixed by its seed. */
@@ -160,28 +246,28 @@ export class Course {
     return this.track.pitch(s) < -0.14;
   }
 
-  private fill(from: number, to: number, route: Route, picker: RowPicker): number {
+  private fill(from: number, to: number, route: Route, picker: RowPicker, count = Infinity): number {
     let s = from;
-    while (s < to) {
+    for (let n = 0; n < count && s < to; n++) {
       const difficulty = 1 - Math.exp(-s / this.tuning.rampDistance);
       const p = picker.pick(difficulty);
-      this.rows.push({ s, route, shapes: p.shapes, blocked: p.blocked, cleared: false });
+      const shapes = p.shapes.map((h): Block => ({
+        ...h, hp: this.rng.next() < 0.55 ? 4 + 14 * difficulty : Infinity, flash: 0,
+      }));
+      this.rows.push({ s, route, shapes, blocked: p.blocked, cleared: false });
       s += this.gapAfter(s, difficulty);
     }
     return s;
   }
 
-  /** Gaps are set in seconds at the fastest speed possible there. */
+  /** Gaps are set in seconds at boosted speed, as a boost can start anywhere. */
   private gapAfter(s: number, difficulty: number): number {
-    let boosted = false;
-    for (let d = -160; d <= 220 && !boosted; d += 20) boosted = this.boostAt(s + d);
-    const speed = this.speedAt(s + 200) * (boosted ? this.tuning.boostAmount : 1);
-    return speed * (this.tuning.rowSeconds + 0.5 * (1 - difficulty));
+    return this.speedAt(s + 250) * this.tuning.boostAmount * (this.tuning.rowSeconds + 0.3 * (1 - difficulty));
   }
 
-  /** Make sure rows exist up to s. */
+  /** Make sure the course exists up to s, unless a boss is in the way. */
   extendTo(s: number): void {
-    if (this.cursor <= s) this.cursor = this.fill(this.cursor, s + 200, 0, this.shared);
+    while (this.bossAt === null && this.cursor <= s) this.addSection();
   }
 
   /** Share of blocked space on a route. Lower is clearer. */

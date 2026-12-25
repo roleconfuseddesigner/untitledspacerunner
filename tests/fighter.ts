@@ -1,0 +1,135 @@
+import { cellIndex, LANE_X, LANE_Y } from '../src/sim/course';
+import { Game } from '../src/sim/game';
+import { GestureReader } from '../src/sim/gesture';
+import { Rng } from '../src/sim/rng';
+import type { ControlMode, Tuning } from '../src/sim/tuning';
+
+const SCREEN = { height: 932, homeArea: 34 };
+const STROKE_MS = 60;
+
+export interface FightOptions {
+  reactionMs?: number;
+  betweenMs?: number;
+  /** Chance of simply not noticing a danger. */
+  careless?: number;
+  /** False for a player who dodges but never lines up a shot. */
+  aims?: boolean;
+  maxSeconds?: number;
+  mode?: ControlMode;
+}
+
+export interface FightResult {
+  game: Game;
+  seconds: number;
+  firstBoss: { met: number; beaten: number } | null;
+  hits: number[];
+  gates: number[];
+  causes: string[];
+}
+
+/**
+ * Plays the full game with human limits: it sees, waits out a reaction delay,
+ * then flicks one track at a time through the real gesture code.
+ */
+export function fight(seed: number, tuning: Tuning, options: FightOptions = {}): FightResult {
+  const { reactionMs = 300, betweenMs = 220, careless = 0.12, aims = true, maxSeconds = 420, mode = 'combo' } = options;
+  const game = new Game(seed, mode, tuning);
+  const rng = new Rng(seed * 31 + 5);
+  const thumb = new GestureReader(() => ({ mode, tuning }), (e) => {
+    if (e.type === 'touch') game.touchStart();
+    if (e.type === 'flick') game.flick(e.dx, e.dy, e.quick);
+    if (e.type === 'steer') game.steer(e.dx, e.dy);
+  });
+  game.start(seed);
+  const at = { c: 0, r: 0 };
+  const plans: { when: number; c: number; r: number }[] = [];
+  let goal = { c: 0, r: 0 };
+  let stroke: { dx: number; dy: number; start: number } | null = null;
+  let ready = 0;
+  let nextLook = 0;
+  let ignore = -1;
+  let taken = 0;
+  const result: FightResult = { game, seconds: 0, firstBoss: null, hits: [], gates: [], causes: [] };
+
+  while (game.phase === 'running' && game.time < maxSeconds) {
+    const now = game.time * 1000;
+    if (now >= nextLook) {
+      nextLook = now + 100;
+      if (rng.next() < careless * 0.1) ignore = now + 900;
+      plans.push({ when: now + reactionMs, ...choose(game, at, now < ignore, aims) });
+    }
+    while (plans.length && plans[0]!.when <= now) goal = plans.shift()!;
+    if (stroke) {
+      const t = Math.min(1, (now - stroke.start) / STROKE_MS);
+      const x = 215 + stroke.dx * 60 * t;
+      const y = 600 - stroke.dy * 60 * t;
+      if (t < 1) thumb.move(1, x, y, now);
+      else {
+        thumb.up(1, x, y, now);
+        stroke = null;
+      }
+    } else if (now >= ready) {
+      const dx = Math.sign(goal.c - at.c);
+      const dy = dx === 0 ? Math.sign(goal.r - at.r) : 0;
+      if (dx || dy) {
+        stroke = { dx, dy, start: now };
+        at.c += dx;
+        at.r += dy;
+        ready = now + betweenMs;
+        thumb.down(1, 215, 600, now, SCREEN);
+      }
+    }
+    const hits = game.hits;
+    game.step();
+    if (game.hits > hits) result.causes.push(game.lastHurt);
+    if (game.hits > hits) result.hits.push(Math.round(game.time));
+    if (game.combat.upgradesTaken > taken) {
+      taken = game.combat.upgradesTaken;
+      result.gates.push(Math.round(game.time));
+    }
+    if (game.combat.boss && !result.firstBoss) result.firstBoss = { met: game.time, beaten: 0 };
+    if (result.firstBoss && !result.firstBoss.beaten && game.combat.bossesBeaten > 0) result.firstBoss.beaten = game.time;
+  }
+  result.seconds = game.time;
+  return result;
+}
+
+/** Scores all nine spots for danger first, then for targets. */
+function choose(game: Game, at: { c: number; r: number }, careless: boolean, aims: boolean): { c: number; r: number } {
+  const { combat } = game;
+  let best = { ...at };
+  let bestScore = -Infinity;
+  const rows = game.rowsAhead(game.s + game.speed * 1.5);
+  for (let c = -1; c <= 1; c++) {
+    for (let r = -1; r <= 1; r++) {
+      const x = c * LANE_X;
+      const y = r * LANE_Y;
+      let score = -0.4 * (Math.abs(c - at.c) + Math.abs(r - at.r));
+      if (!careless) {
+        const row = rows[0];
+        if (row?.blocked[cellIndex(c, r)]) score -= 60;
+        for (const b of combat.bullets) {
+          const time = b.d / -b.vd;
+          if (time > 0 && time < 1.1 && Math.abs(b.x + b.vx * time - x) < 1.9 && Math.abs(b.y + b.vy * time - y) < 1.4) score -= 40;
+        }
+        for (const e of combat.enemies) {
+          if (e.kind === 'swarm' && e.d > 0 && e.d < 48 && Math.abs(e.x - x) < 2.4 && Math.abs(e.y - y) < 2.2) score -= 30;
+        }
+        for (const b of combat.beams) if (b.lanes.includes(b.axis === 'x' ? c : r)) score -= 80;
+      }
+      if (aims) {
+        for (const e of combat.enemies) {
+          if (!e.shut && !e.leaving && e.d < 150 && Math.abs(e.x - x) < 2.2) score += e.kind === 'swarm' ? 1.5 : 3;
+        }
+        for (const p of combat.pickups) {
+          if (p.d > 5 && p.d < 60 && Math.abs(p.x - x) < 2 && Math.abs(p.y - y) < 2) score += 0.8;
+        }
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = { c, r };
+      }
+    }
+  }
+  return best;
+}

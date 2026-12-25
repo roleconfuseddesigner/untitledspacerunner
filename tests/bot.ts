@@ -99,10 +99,12 @@ export class Bot {
 }
 
 export function playRun(seed: number, mode: ControlMode, tuning: Tuning, metres: number, reactionMs: number, style?: 'flick' | 'drag'): Game {
-  const game = new Game(seed, mode, tuning);
+  const game = new Game(seed, mode, tuning, { combat: false });
   const bot = new Bot(game, reactionMs, style);
   game.start(seed);
   while (game.phase === 'running' && game.s < metres) {
+    // No enemies here, so the boss would never fall. Carry straight on.
+    if (game.course.bossAt !== null) game.course.release(game.course.bossAt);
     bot.update(game.time * 1000);
     game.step();
   }

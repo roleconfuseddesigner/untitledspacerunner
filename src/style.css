@@ -21,7 +21,7 @@ body {
   margin: 0;
   overflow: hidden;
   overscroll-behavior: none;
-  background: #8a90a3;
+  background: #767a98;
   color: #fff;
   touch-action: none;
   user-select: none;
@@ -74,7 +74,6 @@ input:focus-visible {
   font-size: 18px;
   margin-left: 3px;
 }
-#best,
 #fps {
   font-size: 14px;
   font-weight: 600;
@@ -172,24 +171,134 @@ input:focus-visible {
   color: #d3d5df;
   min-height: 42px;
 }
-#modes {
-  display: flex;
-  gap: 4px;
-  margin: 18px 0 12px;
-  padding: 4px;
-  border-radius: 14px;
-  background: rgb(255 255 255 / 12%);
+#build:empty,
+#result:empty {
+  display: none;
 }
-#modes button {
-  flex: 1;
-  min-height: 46px;
-  border-radius: 11px;
-  background: none;
+#build {
+  font-size: 15px;
   font-weight: 600;
 }
-#modes button[aria-pressed='true'] {
+
+#shields {
+  display: flex;
+  gap: 5px;
+  margin-top: 5px;
+}
+#shields i {
+  width: 24px;
+  height: 9px;
+  border-radius: 3px;
+  background: #fff;
+}
+#shields i.gone {
+  background: rgb(255 255 255 / 22%);
+}
+#meter {
+  height: 5px;
+  width: 82px;
+  margin-top: 7px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 22%);
+  overflow: hidden;
+}
+#meter i,
+#boss i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  transform-origin: left;
+}
+#meter i {
+  background: #6dffc4;
+}
+#boss {
+  margin-top: 16px;
+  padding: 8px 14px 11px;
+  border-radius: 14px;
+  background: rgb(20 21 28 / 62%);
+  font-size: 15px;
+  font-weight: 600;
+}
+#boss div {
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 22%);
+  overflow: hidden;
+}
+#boss i {
+  background: #ff5a3c;
+}
+#gate {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 26px;
+}
+#gate div {
+  position: relative;
+  padding: 11px 4px 12px;
+  min-height: 82px;
+  border-radius: 14px;
+  background: rgb(20 21 28 / 72%);
+  text-align: center;
+}
+#gate strong {
+  display: block;
+  font-size: 19px;
+  line-height: 1.2;
+}
+#gate span {
+  display: block;
+  margin-top: 3px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+#gate em {
+  display: block;
+  margin: 5px auto 0;
+  width: fit-content;
+  padding: 1px 8px;
+  border-radius: 7px;
+  background: #ffd75e;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  font-style: normal;
+}
+#gate .on {
   background: #fff;
   color: var(--ink);
+}
+#note {
+  position: absolute;
+  top: 178px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+#note.on {
+  opacity: 1;
+}
+#note strong,
+#note span {
+  display: block;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 2px 14px;
+  background: rgb(20 21 28 / 72%);
+}
+#note strong {
+  font-size: 24px;
+  border-radius: 12px 12px 0 0;
+}
+#note span {
+  font-size: 16px;
+  padding-bottom: 6px;
+  border-radius: 12px;
 }
 
 #turn {
@@ -248,6 +357,17 @@ input:focus-visible {
   align-items: center;
   padding: 8px 0;
   font-size: 15px;
+}
+#panel .modes {
+  display: flex;
+  gap: 8px;
+}
+#panel .modes button {
+  flex: 1;
+}
+#panel .modes button[aria-pressed='true'] {
+  background: #fff;
+  color: var(--ink);
 }
 #panel output {
   font-weight: 600;
