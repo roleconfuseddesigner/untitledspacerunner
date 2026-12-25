@@ -767,6 +767,20 @@ em {
   background: #43367a;
 }
 
+/* The way across to the other game, only before a run. */
+#other {
+  display: none;
+  padding: 14px 20px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 600;
+  text-underline-offset: 4px;
+  -webkit-touch-callout: none;
+}
+[data-phase='ready'] #other {
+  display: block;
+}
+
 #turn {
   position: absolute;
   inset: 0;

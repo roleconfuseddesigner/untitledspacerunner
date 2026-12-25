@@ -15,6 +15,8 @@ Test the fun first. Refine later.
   costs something but must not feel cruel.
 - **Base.** Loot builds it. It is the starting planet of a run. Later: ships with
   their own stats and limits, skins, harder planets.
+- **A ship that gets home keeps its parts** for the next run, with the same ceiling.
+  Die, and the ship and its parts are gone (owner's idea).
 - **Look:** cinematic 3D anime realism, cel-shaded cosmic surrealism. Simple
   shapes, rich places.
 - **Maybe later:** ground vehicles.

@@ -115,7 +115,7 @@ document.body.append(probe);
 let homeArea = 0;
 
 const inPanel = (e: Event): boolean => (e.target as Element | null)?.closest?.('#panel') != null;
-const onButton = (e: Event): boolean => (e.target as Element | null)?.closest?.('button') != null;
+const onButton = (e: Event): boolean => (e.target as Element | null)?.closest?.('button, a') != null;
 
 /** Phones only start audio during a real touch, so ask at the end of each one. */
 const allowSound = (): void => {

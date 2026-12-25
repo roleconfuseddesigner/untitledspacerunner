@@ -29,7 +29,9 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      const saved = await cache.match(request.mode === 'navigate' ? './' : request, { ignoreSearch: true, ignoreVary: true });
+      // Two pages: free flight, and the first game for every other address.
+      const page = /\/roam\/?(index\.html)?$/.test(new URL(request.url).pathname) ? './roam/' : './';
+      const saved = await cache.match(request.mode === 'navigate' ? page : request, { ignoreSearch: true, ignoreVary: true });
       return saved ?? fetch(request);
     }),
   );

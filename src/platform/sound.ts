@@ -17,6 +17,15 @@ const ENGINE_EVERY = 0.1;
 /** Music is written this far ahead, so a slow frame never leaves a hole. */
 const WRITE_AHEAD = 0.3;
 
+/** What the hum and the music should match, each 0 to 1. */
+export interface Scene {
+  pace: number;
+  boost: number;
+  danger: number;
+  flying: boolean;
+  music: boolean;
+}
+
 interface Rig {
   ctx: AudioContext;
   volume: GainNode;
@@ -86,6 +95,14 @@ export class Sound {
   update(game: Game, dt: number): void {
     // Always listen, so switching sound on mid-run doesn't replay old news.
     const cues = this.listener.hear(game);
+    const { startSpeed, topSpeed } = game.tuning;
+    const pace = (game.course.speedAt(game.s) - startSpeed) / Math.max(1, topSpeed - startSpeed);
+    // The music carries on, at its calmest, while you choose an upgrade.
+    this.feed(cues, { pace, boost: game.boost, danger: danger(game), flying: game.phase === 'running', music: game.phase === 'running' || game.phase === 'choosing' }, dt);
+  }
+
+  /** Plays these cues now, and moves the hum and the music along. */
+  feed(cues: readonly Cue[], now: Scene, dt: number): void {
     const { rig, settings } = this;
     if (!rig || !this.awake) return;
     if (settings.sounds) this.waiting = [...this.waiting, ...cues].slice(-6);
@@ -95,15 +112,11 @@ export class Sound {
 
     if ((this.engineIn -= dt) <= 0) {
       this.engineIn = ENGINE_EVERY;
-      const { startSpeed, topSpeed } = game.tuning;
-      const pace = (game.course.speedAt(game.s) - startSpeed) / Math.max(1, topSpeed - startSpeed);
-      rig.engine.set(Math.max(0, Math.min(1, pace)), game.boost, settings.sounds && game.phase === 'running');
+      rig.engine.set(Math.max(0, Math.min(1, now.pace)), now.boost, settings.sounds && now.flying);
     }
     // Tension arrives quickly and drains away slowly.
-    const target = danger(game);
-    this.mood += (target - this.mood) * (1 - Math.exp(-dt / (target > this.mood ? 1.5 : 5)));
-    // The music carries on, at its calmest, while you choose an upgrade.
-    if (settings.music && (game.phase === 'running' || game.phase === 'choosing')) this.playMusic(rig);
+    this.mood += (now.danger - this.mood) * (1 - Math.exp(-dt / (now.danger > this.mood ? 1.5 : 5)));
+    if (settings.music && now.music) this.playMusic(rig);
   }
 
   private playMusic({ ctx, bed }: Rig): void {

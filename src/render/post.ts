@@ -82,7 +82,13 @@ export class Post {
     // Grow back, adding each size on the way, so light has a core and a wide halo.
     for (let i = LEVELS - 2; i >= 0; i--) {
       const wide = i === LEVELS - 2 ? this.down[LEVELS - 1]! : this.up[i + 1]!;
-      const soft = around(wide.texture, texel(), 1).reduce((a: Shader, b: Shader) => a.add(b)).mul(0.25);
+      // Eight reads in a circle, so a small light gets a round halo, not a square one.
+      const step = texel();
+      const ring = (reach: number, turn: number): Shader => [0, 1, 2, 3].map((k) => {
+        const a = (k * Math.PI) / 2 + turn;
+        return (texture(wide.texture, uv().add(vec2(Math.cos(a) * reach, Math.sin(a) * reach).mul(step))) as Shader).rgb;
+      }).reduce((a: Shader, b: Shader) => a.add(b));
+      const soft = ring(0.75, Math.PI / 4).mul(2).add(ring(1.5, 0)).div(12);
       const own = (texture(this.down[i]!.texture, uv()) as Shader).rgb;
       this.upQuads.push(quad(vec4(own.mul(0.55).add(soft.mul(0.85)), 1)));
     }

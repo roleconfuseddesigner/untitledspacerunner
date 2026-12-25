@@ -20,7 +20,8 @@ function offline(): Plugin {
       });
       const files = readdirSync('public').sort();
       for (const f of files) hash.update(readFileSync(`public/${f}`));
-      const list = ['./', ...names.filter((n) => n !== 'index.html'), ...files];
+      // Pages are saved under the address people open.
+      const list = ['./', ...names.map((n) => n.replace(/index\.html$/, '')).filter(Boolean), ...files];
       const template = readFileSync('src/platform/sw.template.js', 'utf8');
       const source = template
         .replace('__VERSION__', hash.digest('hex').slice(0, 12))
@@ -33,7 +34,7 @@ function offline(): Plugin {
 export default defineConfig({
   base: BASE,
   define: { __BUILD__: JSON.stringify((process.env.GITHUB_SHA ?? 'local').slice(0, 7)) },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  build: { rollupOptions: { input: ['index.html', 'roam/index.html'] }, target: 'es2022', chunkSizeWarningLimit: 1500 },
   plugins: [offline()],
   test: { include: ['tests/**/*.test.ts'] },
 });

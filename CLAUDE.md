@@ -8,8 +8,9 @@ Mood images are in `reference/`. Match them.
 
 ## Current stage
 Major change of direction. Read `docs/DIRECTION.md`: it overrides older docs.
-Next: a small prototype to test the fun of free flight, swarms, weapon
-combinations and going home with loot. Agree the plan with the owner first.
+The free flight prototype is built, in `src/roam/`, and lives at `/roam/`.
+Waiting for the owner's feedback. Do not build the base, more planets or
+finished art without it. The first game stays playable at the main address.
 
 ## Stack
 Three.js, TypeScript, Vite. WebGPU with a WebGL2 fallback, plus a URL option
@@ -20,6 +21,7 @@ to force WebGL2. Hosted on GitHub Pages.
 - `npm run dev`: play locally
 - `npm test`: rules, controls, fairness, combat, balance, framing and saving
 - `npm run build`: type check and production build, into `dist/`
+- `npm run check:roam`: play free flight in headless Chrome, all versions
 - `npm run check:browser`: play the build in headless Chrome (WebGPU, WebGL2
   and offline). Build first. Screenshots go to `artifacts/`. Playwright isn't a
   project dependency; if it's installed globally, prefix with

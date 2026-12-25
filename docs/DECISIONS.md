@@ -165,3 +165,30 @@ Newest last. Each entry says what was chosen and why.
 - **Upgrades feel predictable, and merging alone would not fix that** (owner's
   view, agreed). A design with limited slots where order matters is proposed.
   Not agreed yet.
+
+## Free flight prototype (`/roam/`)
+It answers three questions: is roaming fun, do wild combinations feel great, and
+is "one more minute or go home?" tense?
+
+- **Its own page,** so the first game stays as it was. Both work offline.
+- **Height is automatic** (agreed with the owner). The thumb only steers, and a
+  flick, or a sharp jerk while steering, is a dodge roll.
+- **The camera follows turns, except when you fly back at it.** Then it stays
+  put, so you can see what you are running from. Red marks at the edge of the
+  screen point at danger you can't see.
+- **One small planet that never changes,** about 4 km round. The boss, the secret
+  and the landmarks are always in the same place. Treasure moves each run.
+- **Rocks block but never hurt.** They open up when they hide the ship.
+- **14 parts, each one odd thing.** Cards never mention other parts. Combinations
+  come from shared rules: fire, ice, wells and shots affect everything alike.
+- **Five different parts per ship, three copies each.** Without the limit, long
+  runs ended with everything, so every build was the same.
+- **A ship that gets home keeps its parts** (owner's idea). Each trip it survives
+  also makes the planet angrier, or a good ship could never lose.
+- **Two ways home:** fly there, or open the way and survive seven seconds of a
+  rush. At five seconds the test pilot escaped 38 times out of 39, which was no
+  gamble.
+- **Dying keeps a third of the loot.** Loot brought home reveals new parts.
+- **Danger grows with time and distance,** then steeply after about four minutes,
+  so even a full ship has to know when to leave.
+- **Balanced with a test pilot,** which is not a person. The owner's runs decide.
