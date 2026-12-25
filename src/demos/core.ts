@@ -21,6 +21,8 @@ export const SHOWN = 5;
 export const SLOTS = 4;
 /** Where the titan waits, as a share of the stretch. */
 const BOSS = 0.615;
+/** Metres in the first stretch. Later ones grow with your speed. */
+const FIRST = 9200;
 /** Metres to the first stone, once you leave the town. */
 const OPENING = TOWN_LONG + 200;
 /** Damage for one step up at the start. Later ones take more, so your guns must keep up. */
@@ -74,7 +76,7 @@ export interface Pickup { id: number; kind: PickupKind; x: number; y: number; s:
 export interface Ring { x: number; y: number; d: number; wait: number; hit: number[] }
 
 export class Core extends Flight {
-  length = 10400;
+  length = FIRST;
   readonly hints = ['Line up. Your gun counts it up', 'Fly into it before it passes', 'Red stone is in your way', 'Double tap to boost through it'];
   protected titanAt = BOSS;
   protected caveAt = [0.17, 0.42];
@@ -143,7 +145,7 @@ export class Core extends Flight {
   /** How many times stronger than at the start your guns are. */
   get might(): number { return this.firepower / START; }
   /** Metres a second. It only ever goes up, until you glide home. */
-  protected get swift(): number { return this.homeward ? 90 : 100 + 110 * (1 - Math.exp(-this.time / 190)) + (this.lastLight ? 15 : 0); }
+  protected get swift(): number { return this.homeward ? 90 : 78 + 128 * (this.time / DAY) ** 0.85 + (this.lastLight ? 15 : 0); }
   protected get swarm(): number { return (1 + this.heat * 0.42) * (this.lull > 0 ? 0.6 : 1) * (this.lastLight ? 1.4 : 1); }
   protected get crowd(): number { return Math.min(74, 12 + this.swarm * 6); }
   protected get sting(): number { return 62 + this.heat * 8; }
@@ -178,7 +180,7 @@ export class Core extends Flight {
 
   start(seed: number): void {
     this.clear = OPENING;
-    this.length = 10400;
+    this.length = FIRST;
     super.start(seed);
   }
   protected begin(): void {

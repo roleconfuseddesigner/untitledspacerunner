@@ -35,11 +35,14 @@ const DOUBLE_MS = 330;
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const params = new URLSearchParams(location.search);
+/** The painted look, on its own link until it is good enough to be the only one. */
+const painted = params.has('canyon');
 const store = new SaveStore(() => window.localStorage);
 const sound = new Sound(store.data);
 const cues = new DemoCues();
 const guard = new TapGuard();
 const app = $('app');
+app.classList.toggle('painted', painted);
 
 let graphics: Graphics | null = null, post: Post | null = null, view: View | null = null, game: Flight | null = null;
 /** One for each demo. They are heavy, so each is made once and kept. */
@@ -88,6 +91,11 @@ const saveKept = (g: Wake): void => { try { localStorage.setItem(KEPT, JSON.stri
 
 const choice = (d: (typeof DEMOS)[number], i: number): string => `<button type="button" data-demo="${i}" style="--c:${d.colour}"><strong>${d.name}</strong></button>`;
 $('list').innerHTML = choice(DEMOS[0]!, 0);
+if (painted) {
+  document.querySelector('#menu h1')!.textContent = 'The red canyon';
+  $('look').textContent = 'Back to plain shapes';
+  $('look').setAttribute('href', './');
+}
 $('demos').innerHTML = DEMOS.slice(1).map((d, i) => choice(d, i + 1)).join('');
 
 /** The town: what stands, what light you have, and two things to spend it on: one for the town, one for the ship. */
@@ -148,7 +156,7 @@ function begin(i: number): void {
     current = i;
     game = DEMOS[i]!.make();
     if (game instanceof Wake) game.kept = loadKept();
-    view = views[i] ??= new View(graphics.renderer, post, DEMOS[i]!.id);
+    view = views[i] ??= new View(graphics.renderer, post, DEMOS[i]!.id, painted && DEMOS[i]!.id === 'core');
     fit();
   }
   if (game instanceof Core) {
@@ -349,7 +357,7 @@ function ring(g: Core, x: number, y: number): void {
   const part = (cls: string, from: number, to: number, r = 124): string => `<path class="${cls}" d="${arc(from, to, r)}"/>`;
   const filled = (k: number, from: number, to: number): number => from + (to - from) * Math.min(1, Math.max(0, k));
   // Left: shields, from the bottom up. Right: the next card. Below: boost.
-  html(el, Array.from({ length: g.most }, (_, i) => part(i < g.hull ? `shield${g.hull === 1 ? ' last' : ''}` : 'gone', 144 + i * each + 2.5, 144 + (i + 1) * each - 2.5)).join('')
+  html(el, (painted ? `<path class="whole" d="${arc(-68, -112, 124)}${arc(-112, -180, 124)}${arc(180, 0, 124)}${arc(0, -68, 124)}"/>` : '') + Array.from({ length: g.most }, (_, i) => part(i < g.hull ? `shield${g.hull === 1 ? ' last' : ''}` : 'gone', 144 + i * each + 2.5, 144 + (i + 1) * each - 2.5)).join('')
     + part('gone', 36, -36) + (g.power > 0 ? part('card', 36, Math.round(filled(g.power / g.need, 36, -36) * 2) / 2 - 0.01) : '')
     + part('gone', 116, 64) + part(g.ready >= 1 ? 'boost' : 'boost wait', 116, Math.round(filled(g.ready, 116, 64) * 2) / 2 - 0.01));
   el.style.transform = `translate(${left.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;

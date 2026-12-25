@@ -26,15 +26,17 @@ async function open(browser, path, options = {}) {
   return { page, context, cdp: await context.newCDPSession(page) };
 }
 
-async function play(name) {
-  const browser = await chromium.launch({ args: name === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
-  const { page, cdp } = await open(browser, `demos/?debug&seed=7${name === 'webgpu' ? '' : '&webgl2'}`);
+/** `look` is 'canyon' for the painted look, which only the core has. */
+async function play(gpu, look = '') {
+  const name = look ? `${look}-${gpu}` : gpu, title = look ? 'The red canyon' : 'The new core';
+  const browser = await chromium.launch({ args: gpu === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
+  const { page, cdp } = await open(browser, `demos/?debug&seed=7${look && `&${look}`}${gpu === 'webgpu' ? '' : '&webgl2'}`);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
   const tap = async () => Promise.all([touch('touchStart', 215, 640), touch('touchEnd')]);
   const phase = () => page.evaluate(() => window.__game.phase);
   const calm = () => page.evaluate(() => { const g = window.__game; g.blocks = []; g.safe = 1e9; g.bullets = []; });
 
-  for (const [i, demo] of ['core', 'tail', 'wear', 'streak', 'wake'].entries()) {
+  for (const [i, demo] of (look ? ['core'] : ['core', 'tail', 'wear', 'streak', 'wake']).entries()) {
     if (i) { if (await page.locator('#past').isHidden()) await page.locator('#older').tap(); await page.locator(`#demos button`).nth(i - 1).tap(); }
     else await page.locator('#list button').tap();
     await until(page, () => window.__game?.phase === 'running' && window.__game.time > 0.1);
@@ -128,7 +130,7 @@ async function play(name) {
       await until(page, () => window.__game.phase === 'running' && !window.__game.homeward);
       await page.locator('#pause').tap();
       await page.locator('#swap').tap();
-      await page.getByRole('heading', { name: 'The new core' }).waitFor();
+      await page.getByRole('heading', { name: title }).waitFor();
       console.log(`${name} core: ok`, JSON.stringify(cost));
       continue;
     }
@@ -143,15 +145,15 @@ async function play(name) {
     await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
     await page.locator('#pause').tap();
     await page.locator('#swap').tap();
-    await page.getByRole('heading', { name: 'The new core' }).waitFor();
+    await page.getByRole('heading', { name: title }).waitFor();
     console.log(`${name} ${demo}: ok`, JSON.stringify(cost));
   }
   await browser.close();
 }
 
-async function offline() {
+async function offline(look = '') {
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-  const { page, context } = await open(browser, 'demos/?debug&webgl2', { serviceWorkers: 'allow' });
+  const { page, context } = await open(browser, `demos/?debug&webgl2${look && `&${look}`}`, { serviceWorkers: 'allow' });
   await page.evaluate(() => navigator.serviceWorker.ready);
   await until(page, () => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
@@ -159,13 +161,13 @@ async function offline() {
   await until(page, () => document.body.dataset.ready);
   await page.locator('#list button').first().tap();
   await until(page, () => window.__game?.time > 0.5);
-  console.log('offline: ok');
+  console.log(`offline ${look}: ok`);
   await browser.close();
 }
 
 const what = process.argv[2];
-if (what) await (what === 'offline' ? offline() : play(what));
-else { await play('webgl2'); await play('webgpu'); await offline(); }
+if (what) await (what.startsWith('offline') ? offline(what.slice(8)) : play(...what.split('-').reverse()));
+else { await play('webgl2'); await play('webgpu'); await offline(); await play('webgl2', 'canyon'); await play('webgpu', 'canyon'); await offline('canyon'); }
 await server.close();
 const outside = requests.filter((r) => !r.startsWith(url) && !/^(data|blob):/.test(r));
 console.log('Requests to other addresses:', outside.length, 'console problems:', [...new Set(problems)].map((p) => p.slice(0, 300)));

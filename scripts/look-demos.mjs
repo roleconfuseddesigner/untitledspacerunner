@@ -14,9 +14,9 @@ page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/ReadPixel
 page.on('pageerror', (e) => console.log(String(e)));
 let open = '';
 for (const shot of shots) {
-  const [demo, metres, extra = ''] = shot.split(':');
+  const [demo, metres, extra = ''] = shot.split(':'), look = process.env.LOOK ?? '';
   if (demo !== open) {
-    await page.goto(`http://localhost:${port}/untitledspacerunner/demos/?debug&webgl2&seed=7${demo === 'menu' ? '' : `&demo=${demo}`}`);
+    await page.goto(`http://localhost:${port}/untitledspacerunner/demos/?debug&webgl2&seed=7${look}${demo === 'menu' ? '' : `&demo=${demo}`}`);
     await page.waitForFunction((d) => document.body.dataset.ready && (d === 'menu' || window.__game), demo);
     open = demo;
   }

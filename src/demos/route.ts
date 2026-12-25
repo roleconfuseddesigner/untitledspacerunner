@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { attribute, dot, float, fract, max, mix, normalize, positionGeometry, positionLocal, positionView, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
+import { attribute, dot, float, fract, max, mix, abs, step, normalGeometry, normalize, positionGeometry, positionLocal, positionView, screenCoordinate, sin, smoothstep, uniform, vec2, vec3 } from 'three/tsl';
 import type { Pose } from '../render/parts';
 import type { Shader } from '../render/look';
 import type { Vec3 } from '../sim/track';
+import { Canyon, moodOf, SEA, type Palette } from './canyon';
 import { Flight, type Block } from './flight';
 
 // The route as a picture: a canyon of plain faceted stone that winds towards a
@@ -55,6 +56,8 @@ class Facets {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.colour, 3));
+    // The painted rock asks how light each face is. Nothing grows in a cave.
+    g.setAttribute('mark', new THREE.Float32BufferAttribute(Float32Array.from({ length: (this.position.length / 3) * 2 }, (_, i) => (i % 2 ? 0 : 0.9)), 2));
     g.computeVertexNormals();
     return new THREE.Mesh(g, m);
   }
@@ -64,13 +67,14 @@ export class Route {
   readonly group = new THREE.Group();
   private path = new Path(0);
   private blocks: THREE.InstancedMesh | null = null;
+  private feet: THREE.InstancedMesh | null = null;
   private gone = 0;
   /** The stone you are about to hit, and how brightly it warns you. */
   private readonly warned = uniform(-1);
   private readonly alarm = uniform(0);
   // Made once and kept, so a new stretch never waits for a new shader.
   private readonly plain = new THREE.MeshLambertNodeMaterial({ vertexColors: true, flatShading: true });
-  private readonly edged: THREE.MeshLambertNodeMaterial;
+  private readonly edged: THREE.NodeMaterial;
   private readonly sky: THREE.Mesh;
   /** Which way the sun is. In the new core it sinks as the day goes. */
   private readonly sunAt = uniform(new THREE.Vector3(0, 0.1, -1));
@@ -81,8 +85,12 @@ export class Route {
   /** The colours of this land. They can change mid-run without a new shader. */
   private readonly tint = Object.fromEntries(['sky', 'high', 'sun', 'near', 'rock', 'dark', 'floor', 'glint'].map((k) => [k, uniform(new THREE.Color())])) as unknown as Record<keyof Mood, Shader>;
 
-  constructor(scene: THREE.Scene, private mood: Mood, private readonly back: number) {
+  /** The painted look, or nothing for plain shapes. */
+  private readonly canyon: Canyon | null;
+
+  constructor(scene: THREE.Scene, private mood: Mood, private readonly back: number, painted = false) {
     scene.add(this.group);
+    this.canyon = painted ? new Canyon(scene) : null;
     const sun = this.sun, fill = this.fill;
     scene.fog = this.fog;
     sun.position.set(-0.5, 0.75, -0.35);
@@ -96,13 +104,14 @@ export class Route {
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 20), m);
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -1;
-    scene.add(this.sky);
+    if (!painted) scene.add(this.sky);
     this.edged = this.stoneLook();
     this.paint(mood);
   }
   /** How far the day has gone, from 0 to 1. The sun is the only clock there is. */
   day(k: number): void {
     const dusk = smooth(0.35, 1, k), { mood } = this, mix = new THREE.Color();
+    this.canyon?.day(k);
     this.sunAt.value.y = 0.36 - 0.4 * k;
     for (const key of Object.keys(mood) as (keyof Mood)[]) ((this.tint[key] as unknown as { value: THREE.Color }).value).set(mood[key]).lerp(mix.set(NIGHT[key]), dusk * 0.88);
     const at = (key: keyof Mood): THREE.Color => (this.tint[key] as unknown as { value: THREE.Color }).value;
@@ -113,6 +122,13 @@ export class Route {
     this.dome.groundColor.copy(at('dark'));
     this.sun.intensity = 3.4 - 2.2 * dusk;
     this.sun.position.y = 0.75 - 0.5 * k;
+  }
+  /** The same, for the painted look. */
+  dress(p: Palette): void {
+    this.paint(moodOf(p));
+    this.canyon?.paint(p);
+    this.fog.near = 150;
+    this.fog.far = 900;
   }
   /** Moves to another land. Build the canyon afterwards. */
   paint(mood: Mood): void {
@@ -145,7 +161,11 @@ export class Route {
       const i = Math.round(s / LONG), bump = roll(i * 3.1 + j * 17.3 + side * 5) * (3 + j * 1.6), y = ROWS[j]! * (j === 6 ? 0.8 + roll(i * 1.7 + side) * 0.6 : 1);
       return this.path.spot(s, side * (g.half(s) + g.verge(s) + bump + Math.max(0, j - 3) * 2 * (1 - g.inCave(s))), y);
     };
+    const { canyon } = this;
+    canyon?.build(g, (s, x, y) => this.pose(new Float64Array(12), s, x, y));
     for (let s = -66; s < g.length + AHEAD - 40; s += LONG) {
+      const cave = g.inCave(s) > 0.02 || g.inCave(s + LONG) > 0.02;
+      if (canyon && !cave) continue;
       for (const side of [-1, 1]) for (let j = 0; j < ROWS.length - 1; j++) {
         // Bands of light and dark stone, so speed and height are easy to read.
         paint.copy(rock).lerp(dark, 0.12 + 0.5 * roll(j * 7.7 + Math.floor(s / 90)) + 0.14 * roll(s + j));
@@ -153,11 +173,12 @@ export class Route {
         if (side > 0) stone.quad(a, d, c, b, paint);
         else stone.quad(a, b, c, d, paint);
       }
-      if (g.inCave(s) > 0.02 || g.inCave(s + LONG) > 0.02) for (let i = -3; i < 3; i++) {
+      if (cave) for (let i = -3; i < 3; i++) {
         const at = (t: number, k: number): Vec3 => this.path.spot(t, (k / 3) * (g.half(t) + 14), g.roof(t) + roll(t + k * 9) * 5);
         paint.copy(dark).lerp(rock, 0.35 + 0.3 * roll(s * 3 + i));
         stone.quad(at(s, i), at(s + LONG, i), at(s + LONG, i + 1), at(s, i + 1), paint);
       }
+      if (canyon) continue;
       // The floor, with bright streaks that rush past.
       for (let i = -4; i < 4; i++) {
         const at = (t: number, k: number): Vec3 => this.path.spot(t, (k / 4) * (g.half(t) + g.verge(t) + 10), -0.4 + roll(t * 1.3 + k * 11) * 0.7);
@@ -166,14 +187,16 @@ export class Route {
         stone.quad(at(s, i), at(s, i + 1), at(s + LONG, i + 1), at(s + LONG, i), paint);
       }
     }
-    const all = stone.mesh(this.plain);
+    const all = stone.mesh(canyon?.stone ?? this.plain);
     all.frustumCulled = false;
     this.group.add(all, this.stones(g));
+    this.feet = canyon ? this.footings(g) : null;
+    if (this.feet) this.group.add(this.feet);
   }
 
   /** How a stone looks. Bright edges show exactly what counts as a hit. */
-  private stoneLook(): THREE.MeshLambertNodeMaterial {
-    const m = new THREE.MeshLambertNodeMaterial({ flatShading: true });
+  private stoneLook(): THREE.NodeMaterial {
+    const m = this.canyon ? new THREE.MeshBasicNodeMaterial({ fog: false }) : new THREE.MeshLambertNodeMaterial({ flatShading: true });
     const dims: Shader = attribute('dims', 'vec4'), size = dims.xyz as Shader, p: Shader = positionGeometry, off = size.mul(0.5).sub(p.mul(size).abs()) as Shader;
     // Metres to the second nearest side: small only along an edge.
     const lo = off.x.min(off.y).min(off.z) as Shader, hi = off.x.max(off.y).max(off.z) as Shader, second = off.x.add(off.y).add(off.z).sub(lo).sub(hi) as Shader;
@@ -183,7 +206,11 @@ export class Route {
     const calm = this.tint.glint.mul(edge).mul(float(0.85)).add(this.tint.rock.mul(0.2)) as Shader;
     // On your line, the whole stone turns red.
     const hot = smoothstep(0.6, 0.4, dims.w.sub(this.warned).abs()).mul(this.alarm) as Shader;
-    m.emissiveNode = mix(calm, vec3(1, 0.03, 0.09).mul(edge.mul(2.4).add(0.5)), hot);
+    if (this.canyon) {
+      const n = abs(normalGeometry) as Shader, at = p.mul(size) as Shader, own = dims.w.add(0.1).floor() as Shader, foot = step(0.2, dims.w.add(0.1).sub(own)) as Shader;
+      // Feet run down into the cloud, and carry no line, as you can't reach them.
+      m.colorNode = this.canyon.carved(max(n.x, n.y), mix(mix(at.xy, at.zy, step(0.5, n.x)), at.xz, step(0.5, n.y)), own, smoothstep(0.5, 0.26, second).mul(float(1).sub(foot)), hot);
+    } else (m as THREE.MeshLambertNodeMaterial).emissiveNode = mix(calm, vec3(1, 0.03, 0.09).mul(edge.mul(2.4).add(0.5)), hot);
     // Stone between you and the camera thins out, so it never hides the ship.
     m.opacityNode = smoothstep(this.back * 0.3, this.back * 0.85, positionView.z.negate()).sub((fract(sin(dot(screenCoordinate.xy, vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader).mul(0.98)).add(0.5);
     m.alphaTest = 0.5;
@@ -191,7 +218,7 @@ export class Route {
   }
 
   /** The stones you dodge. */
-  private stones(g: Flight): THREE.InstancedMesh {
+  private stones(g: Pick<Flight, 'blocks'>, mark = 0): THREE.InstancedMesh {
     const box = new THREE.BoxGeometry(1, 1, 1), n = g.blocks.length;
     const dims = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 4), 4);
     box.setAttribute('dims', dims);
@@ -201,11 +228,18 @@ export class Route {
       this.pose(pose, (b.s0 + b.s1) / 2, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
       t.set(pose[0]! * w, 0, pose[6]! * l, pose[9]!, 0, h, 0, pose[10]!, pose[2]! * w, 0, pose[8]! * l, pose[11]!, 0, 0, 0, 1);
       mesh.setMatrixAt(i, t);
-      dims.setXYZW(i, w, h, l, i);
+      dims.setXYZW(i, w, h, l, i + mark);
     });
     mesh.frustumCulled = false;
-    this.blocks = mesh;
+    if (!mark) this.blocks = mesh;
     this.gone = 0;
+    return mesh;
+  }
+
+  /** Stones that stand on the ground reach down into the cloud instead of floating over it. */
+  private footings(g: Flight): THREE.InstancedMesh {
+    const low = g.blocks.map((b) => ({ ...b, y1: b.y0, y0: b.y0 <= 0 ? SEA - 6 : b.y0 }));
+    const mesh = this.stones({ blocks: low } as Flight, 0.25);
     return mesh;
   }
 
@@ -217,9 +251,13 @@ export class Route {
 
   update(g: Flight, eye: THREE.Vector3): void {
     this.sky.position.copy(eye);
+    this.canyon?.update(g.s, eye, g.smashed);
     if (g.smashed.size === this.gone || !this.blocks) return;
     this.gone = g.smashed.size;
     for (const id of g.smashed) this.blocks.setMatrixAt(id, new THREE.Matrix4().makeScale(0, 0, 0));
     this.blocks.instanceMatrix.needsUpdate = true;
+    if (!this.feet) return;
+    for (const id of g.smashed) this.feet.setMatrixAt(id, new THREE.Matrix4().makeScale(0, 0, 0));
+    this.feet.instanceMatrix.needsUpdate = true;
   }
 }
