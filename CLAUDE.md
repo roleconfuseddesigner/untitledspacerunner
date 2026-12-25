@@ -7,16 +7,9 @@
 Mood images are in `reference/`. Match them.
 
 ## Current stage
-The impact pass: glow, darker land, explosions, clearer warnings, louder sound.
-Status: in progress on branch `impact`.
-
-Waiting for the owner's answer: replace the upgrade cards with "the chain", five
-slots where order matters and a full ship must sell to buy. The owner says the
-current upgrades are too predictable and not exclusive enough, and that merging
-alone is too simple. Do not build it without a yes.
-Later: rule-breakers after each boss, computer rivals, the village (cargo can
-hold blueprints for it), iPhone stress test, engine choice, more biomes, and a
-Capacitor app on TestFlight via a cloud Mac.
+Major change of direction. Read `docs/DIRECTION.md`: it overrides older docs.
+Next: a small prototype to test the fun of free flight, swarms, weapon
+combinations and going home with loot. Agree the plan with the owner first.
 
 ## Stack
 Three.js, TypeScript, Vite. WebGPU with a WebGL2 fallback, plus a URL option
