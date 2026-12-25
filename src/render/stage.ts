@@ -35,7 +35,7 @@ export class Stage {
       .crystal([[-0.22, 0.8, 0.82], [0, 1, 1], [0.3, 0.45, 0.62]], { sides: 6, colour: PLATE, rim: 0.07 }).geometry());
     this.chunks = this.part(110, chunkGeometry());
     this.bolts = this.part(300, boltGeometry(), light);
-    this.bars = this.part(130, barGeometry(), light);
+    this.bars = this.part(180, barGeometry(), light);
     this.gems = this.part(90, gemGeometry(), light);
     this.puffs = this.part(120, puffGeometry(), puffMaterial());
     this.quads = this.part(170, quadGeometry(), quadMaterial(), true);

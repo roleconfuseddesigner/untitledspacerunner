@@ -1,6 +1,7 @@
 import type { Effect } from '../sim/combat';
 import { clamp, lerp } from '../sim/maths';
 import { Rng } from '../sim/rng';
+import { PATHS } from '../sim/upgrades';
 import { joint, newPose, QUAD } from './parts';
 import type { Stage } from './stage';
 
@@ -21,6 +22,7 @@ interface Bit {
 
 const MOST = 330;
 const PLUM = 0x4a2b4e;
+const WAVE_BARS = 40;
 
 /** Explosions, debris and sparks. Quick, bold, and gone before the next thing. */
 export class Blasts {
@@ -28,6 +30,7 @@ export class Blasts {
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private bits: Bit[] = [];
   private readonly pose = newPose();
+  private readonly part = newPose();
 
   constructor(private readonly stage: Stage) {}
 
@@ -75,8 +78,8 @@ export class Blasts {
       this.bit('spark', d - 1, x, y, 0.22, 0.2, 0xa9a6c4, r.range(-14, -4), r.range(-13, 13), r.range(-13, 13));
       this.bit('ring', d - 1, x + r.range(-0.8, 0.8), y + r.range(-0.8, 0.8), 0.9, 0.14, 0xa9a6c4);
     } else if (kind === 'pulse') {
-      this.bit('wave', d, x, y - 0.4, size, 0.35, 0xb9a2ff);
-      this.bit('flash', d, x, y, 2.6, 0.16, 0xb9a2ff, 0, 0, 0, 0.7);
+      this.bit('wave', d, x, y - 0.6, size, 0.35, PATHS.tank.colour);
+      this.bit('flash', d, x, y, 2.4, 0.14, PATHS.tank.colour, 0, 0, 0, 0.6);
     } else if (kind === 'nova') {
       // A shell that races ahead. The flash is a wash, not a white-out.
       const soft = this.calm.matches ? 0.35 : 1;
@@ -182,10 +185,16 @@ export class Blasts {
           break;
         }
         case 'wave': {
-          // Flat around the ship, so it sweeps under the view and hides nothing.
-          const size = b.size * (1 - left * left);
-          joint(pose, stage.at(pose, b.d, b.x, b.y), 0, 0, 0, 0, -Math.PI / 2);
-          stage.quads.add(pose, origin, size, size, 1, b.colour, Math.min(1, left * 2.4), QUAD.ring, 0.8 + age * 0.12);
+          // Flat around the ship, so it sweeps under the view and hides
+          // nothing. Made of short bars: a huge see-through disc costs more.
+          const reach = b.size * (1 - left * left);
+          const thick = 0.25 + 0.9 * left * Math.min(1, age * 6);
+          stage.at(pose, b.d, b.x, b.y);
+          for (let i = 0; i < WAVE_BARS; i++) {
+            const a = (i / WAVE_BARS) * Math.PI * 2;
+            joint(this.part, pose, Math.cos(a) * reach, 0, Math.sin(a) * reach, 0, 0, -a);
+            stage.bars.add(this.part, origin, thick, thick * 0.5, ((reach * Math.PI * 2) / WAVE_BARS) * 1.03, b.colour, 0.5);
+          }
           break;
         }
         case 'flash':

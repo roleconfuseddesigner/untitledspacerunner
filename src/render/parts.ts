@@ -388,7 +388,7 @@ export function barGeometry(): THREE.BufferGeometry {
 /** A long spark along z, pointed at both ends. */
 export function boltGeometry(): THREE.BufferGeometry {
   return new Carver()
-    .crystal([[-0.42, 0, 0], [-0.1, 0.25, 0.25], [0.42, 0, 0]], { colour: 0xffffff, glow: true, rim: 0.25, rimColour: 0xffffff, place: trim })
+    .crystal([[-0.42, 0, 0], [-0.24, 0.24, 0.24], [0.14, 0.26, 0.26], [0.42, 0, 0]], { colour: 0xffffff, glow: true, rim: 0.25, rimColour: 0xffffff, place: trim })
     .geometry();
 }
 

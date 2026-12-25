@@ -5,6 +5,7 @@ import { LANE_X, LANE_Y } from '../sim/course';
 import type { Game } from '../sim/game';
 import { clamp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
+import { PATHS } from '../sim/upgrades';
 import { Blasts } from './blasts';
 import { Enemies } from './enemies';
 import { Carver, joint, newPose, type Parts, QUAD } from './parts';
@@ -19,7 +20,6 @@ export const COLOURS = {
   rocket: 0x7ff0ff,
   shard: 0x6dffc4,
   danger: 0xffc21a,
-  fusion: 0xffd75e,
 } as const;
 
 /** Each power-up has its own shape too, so colour is never the only clue. */
@@ -35,7 +35,7 @@ const POWER_SEEN = 250;
 /** A tiny cousin of your ship: dark hull, crimson engine, pale-blue lights. */
 const drone = (): Carver => new Carver()
   .crystal([[-1.05, 0, 0], [-0.15, 0.3, 0.22], [0.5, 0.26, 0.2]], { colour: 0x2a2130, rim: 0 })
-  .crystal([[0.44, 0.13, 0.1], [0.56, 0.11, 0.09]], { sides: 6, colour: CRIMSON, glow: true, rim: 0 })
+  .crystal([[0.44, 0.11, 0.09], [0.55, 0.09, 0.07]], { sides: 6, colour: CRIMSON, glow: true, rim: 0 })
   .pair((c, k) => {
     c.blade([0.2 * k, 0.02, -0.1], [1.0 * k, 0.26, 0.62], [0, 0.3, 1], 0.3, 0.07, { colour: 0x4b3746, rim: 0 });
     c.blade([0.34 * k, 0.11, -0.1], [0.92 * k, 0.29, 0.5], [0, 0.3, 1], 0.06, 0.05, { colour: COLOURS.yours, glow: true, rim: 0 });
@@ -145,8 +145,9 @@ export class Battle {
     const { stage, pose, part } = this;
     const { origin } = stage;
     const colour = POWERS[kind];
-    // Grows in as it comes into view, and never quite sits still.
-    const size = clamp((POWER_SEEN - d) / 40, 0, 1) * (1 + 0.05 * Math.sin(time * 5));
+    // Grows in as it comes into view, and never quite sits still. Drawn
+    // larger when far away, so there is time to line up with it.
+    const size = clamp((POWER_SEEN - d) / 40, 0, 1) * (1 + Math.max(0, d) / 140) * (1 + 0.05 * Math.sin(time * 5));
     stage.facing(pose, d, x, y + 0.15 * Math.sin(time * 2.2));
     stage.quads.add(pose, origin, 1.1 * size, 17, 1, colour, 0.42 + 0.1 * Math.sin(time * 5), QUAD.glow);
     stage.quads.add(pose, origin, 3.7 * size, 3.7 * size, 1, colour, 1, QUAD.badge);
@@ -191,6 +192,7 @@ export class Battle {
       stage.at(pose, 0, x + p.x, y + p.y);
       joint(pose, pose, 0, 0, 0, p.x * -0.12);
       this.drones.add(pose, stage.origin, 1, 1, 1);
+      stage.bolts.add(joint(pose, pose, 0, 0, 1.15), stage.origin, 0.17, 0.13, 1.3 + 0.2 * Math.sin(game.time * 40), CRIMSON);
     }
   }
 
@@ -209,7 +211,7 @@ export class Battle {
       const size = 2.75 + 0.06 * Math.sin(game.time * 6);
       stage.quads.add(stage.facing(pose, 0, x, y + 0.05), origin, size, size, 1, POWERS.bubble, 1, QUAD.bubble);
     }
-    if (combat.focus > 0.02) {
+    if (combat.levels.focus > 0 && combat.focus > 0.02) {
       const f = combat.focus;
       const size = 0.3 + 0.6 * f + (f >= 1 ? 0.1 * Math.sin(game.time * 22) : 0);
       stage.quads.add(stage.facing(pose, 2.9, x, y), origin, size, size, 1, COLOURS.yours, 0.35 + 0.65 * f, QUAD.glow);
@@ -230,25 +232,28 @@ export class Battle {
     }
   }
 
-  /** Ram shows as a wedge of light on the nose, bright when it is ready. */
+  /**
+   * Ram shows as a wedge of light on the nose when it is ready. Battering ram
+   * is a bigger one in the Tank colour, which thins out while it recovers.
+   */
   private drawRam(game: Game, x: number, y: number): void {
     const { combat } = game;
     const { stage, pose, part } = this;
     const everything = combat.fused('battering');
     if (combat.ramCooldown > 0 && !everything) return;
-    const colour = everything ? COLOURS.fusion : COLOURS.yours;
+    const colour = everything ? PATHS.tank.colour : COLOURS.yours;
     const size = everything ? 1.45 : 1;
-    const beat = 1 + 0.06 * Math.sin(game.time * 12);
+    const thick = 0.34 * clamp(1 - combat.ramCooldown, 0.25, 1) * (1 + 0.06 * Math.sin(game.time * 12));
     stage.at(pose, 3.4, x, y - 0.05);
     for (let i = 0; i < (everything ? 2 : 1); i++) {
       for (const k of [-1, 1]) {
         // Two swept edges meet at a point ahead of the nose.
         joint(part, pose, k * 0.62 * size, 0, 0.35 + i * 1.1, 0, 0, k * 0.62);
-        stage.bolts.add(part, stage.origin, 0.34 * beat, 0.34 * beat, 2.5 * size, colour);
+        stage.bolts.add(part, stage.origin, thick, thick, 2.5 * size, colour);
       }
     }
     joint(part, pose, 0, 0, -0.35 * size);
-    stage.bolts.add(part, stage.origin, 0.3 * beat, 0.3 * beat, 1.5 * size, colour);
+    stage.bolts.add(part, stage.origin, thick, thick, 1.5 * size, colour);
   }
 
   /** An outlined pane fills up as a warning. Solid yellow bars mean it hurts. */
@@ -274,7 +279,7 @@ export class Battle {
               // thin one above and below, so you can still see past it.
               const thick = (upright && n !== 0 ? 0.6 : 1.6) * pulse;
               stage.at(pose, d + step / 2, upright ? px : n * LANE_X, upright ? n * LANE_Y : py);
-              stage.bars.add(pose, stage.origin, upright ? thick : thick * 1.5, upright ? thick : thick * 0.55, step * 1.01, COLOURS.danger, 0.15);
+              stage.bars.add(pose, stage.origin, upright ? thick : thick * 1.5, upright ? thick : thick * 0.55, step * 1.01, COLOURS.danger, 0.4);
             }
           }
         }
