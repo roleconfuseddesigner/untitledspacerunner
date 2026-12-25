@@ -1,0 +1,167 @@
+import * as THREE from 'three/webgpu';
+import { clamp, color, dot, float, fract, length, max, mix, screenCoordinate, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import type { Shader } from './look';
+
+/** The glow is built from smaller and smaller copies of the picture. */
+const LEVELS = 5;
+/** The first copy is a quarter of the screen each way, which keeps it cheap. */
+const FIRST = 4;
+const SAMPLES = 4;
+
+/** What the fight asks of the screen, each 0 to 1. */
+export interface Mood {
+  /** White-hot, for the biggest hits. */
+  flash: number;
+  /** Red at the edges after you are hit. */
+  hurt: number;
+  /** Streaks towards the edges at speed. */
+  rush: number;
+  /** Red creeping in while something is about to hit you. */
+  danger: number;
+}
+
+/**
+ * Turns the plain picture into the final one: glow around anything brighter
+ * than white, deep contrast, dark corners and streaks at speed.
+ *
+ * It replaces the copy Three.js makes for every frame anyway, so the only
+ * extra cost is the glow, which works on small pictures.
+ */
+export class Post {
+  readonly mood: Mood = { flash: 0, hurt: 0, rush: 0, danger: 0 };
+  private readonly scene: THREE.RenderTarget;
+  private readonly down: THREE.RenderTarget[] = [];
+  private readonly up: THREE.RenderTarget[] = [];
+  private readonly downQuads: THREE.QuadMesh[] = [];
+  private readonly upQuads: THREE.QuadMesh[] = [];
+  private readonly final: THREE.QuadMesh;
+  private readonly texels: { value: THREE.Vector2 }[] = [];
+  private readonly encode = uniform(1);
+  private readonly flash = uniform(0);
+  private readonly hurt = uniform(0);
+  private readonly rush = uniform(0);
+  private readonly danger = uniform(0);
+  private readonly size = new THREE.Vector2();
+  private readonly seen = new THREE.Vector2();
+
+  constructor(private readonly renderer: THREE.WebGPURenderer) {
+    const options = { type: THREE.HalfFloatType, depthBuffer: false } as const;
+    this.scene = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, samples: SAMPLES });
+    for (let i = 0; i < LEVELS; i++) this.down.push(new THREE.RenderTarget(1, 1, options));
+    for (let i = 0; i < LEVELS - 1; i++) this.up.push(new THREE.RenderTarget(1, 1, options));
+
+    const quad = (node: Shader): THREE.QuadMesh => {
+      const m = new THREE.NodeMaterial();
+      m.fragmentNode = node;
+      m.depthTest = m.depthWrite = false;
+      return new THREE.QuadMesh(m);
+    };
+    const texel = (): Shader => {
+      const u = uniform(new THREE.Vector2());
+      this.texels.push(u as unknown as { value: THREE.Vector2 });
+      return u;
+    };
+    const around = (t: THREE.Texture, step: Shader, reach: number): Shader => {
+      const at = (x: number, y: number): Shader => (texture(t, uv().add(vec2(x, y).mul(step).mul(reach))) as Shader).rgb;
+      return [at(-1, -1), at(1, -1), at(-1, 1), at(1, 1)];
+    };
+
+    // Shrink: keep only what is brighter than white, then halve four times.
+    let from: THREE.RenderTarget = this.scene;
+    for (let i = 0; i < LEVELS; i++) {
+      const taps: Shader[] = around(from.texture, texel(), 1);
+      const hot = (c: Shader): Shader => {
+        const top = max(c.r, max(c.g, c.b));
+        // Capped, so one tiny spark can't flicker across the whole screen.
+        return clamp(c, 0, 12).mul(smoothstep(0.82, 1.5, top));
+      };
+      const all = taps.map((c) => (i === 0 ? hot(c) : c)).reduce((a: Shader, b: Shader) => a.add(b)) as Shader;
+      this.downQuads.push(quad(vec4(all.mul(0.25), 1)));
+      from = this.down[i]!;
+    }
+    // Grow back, adding each size on the way, so light has a core and a wide halo.
+    for (let i = LEVELS - 2; i >= 0; i--) {
+      const wide = i === LEVELS - 2 ? this.down[LEVELS - 1]! : this.up[i + 1]!;
+      const soft = around(wide.texture, texel(), 1).reduce((a: Shader, b: Shader) => a.add(b)).mul(0.25);
+      const own = (texture(this.down[i]!.texture, uv()) as Shader).rgb;
+      this.upQuads.push(quad(vec4(own.mul(0.55).add(soft.mul(0.85)), 1)));
+    }
+    this.final = quad(this.grade());
+  }
+
+  private grade(): Shader {
+    const at: Shader = uv();
+    const out = at.sub(0.5);
+    const far = length(out.mul(vec2(0.8, 1.15)));
+    // Pulled towards the middle more at the edges, so what matters stays sharp.
+    const pull = out.mul(smoothstep(0.2, 0.75, far)).mul(this.rush.mul(0.05).add(this.hurt.mul(0.05)).add(0.004));
+    const tap = (k: number): Shader => (texture(this.scene.texture, at.sub(pull.mul(k))) as Shader).rgb;
+    const a = tap(0), b = tap(1), c = tap(2), d = tap(3);
+    // Red leads and blue lags, which gives a slight lens fringe at speed.
+    const picture = vec3(
+      a.r.mul(0.4).add(b.r.mul(0.3)).add(c.r.mul(0.2)).add(d.r.mul(0.1)),
+      a.g.add(b.g).add(c.g).add(d.g).mul(0.25),
+      a.b.mul(0.1).add(b.b.mul(0.2)).add(c.b.mul(0.3)).add(d.b.mul(0.4)),
+    );
+    const glow = (texture(this.up[0]!.texture, at) as Shader).rgb;
+    let light: Shader = picture.add(glow.mul(0.95));
+
+    const corner = smoothstep(0.32, 0.82, far);
+    light = light.mul(mix(vec3(1), vec3(0.42, 0.34, 0.56), corner));
+    const warn = max(this.hurt, this.danger.mul(0.35));
+    light = mix(light, light.mul(vec3(0.7, 0.35, 0.4)).add(vec3(1.1, 0.04, 0.06).mul(corner)), warn.mul(smoothstep(0.24, 0.7, far)));
+    light = light.add(vec3(1.4, 1.15, 1).mul(this.flash).mul(float(1).sub(far.mul(0.6))));
+
+    // A film-like curve: rich shadows, and very hot colours burn out to white.
+    const x = light.mul(0.72);
+    const curve: Shader = clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0, 1);
+    const grey: Shader = dot(curve, vec3(0.2126, 0.7152, 0.0722));
+    // Shadows lean indigo and colours a little richer than life.
+    const rich = clamp(mix(vec3(grey), curve, 1.16), 0, 1);
+    const toned = rich.add(color(0x2a1f5c).mul(float(1).sub(smoothstep(0, 0.22, grey))).mul(0.12));
+    const srgb = mix(toned.mul(12.92), toned.pow(1 / 2.4).mul(1.055).sub(0.055), smoothstep(0.003, 0.0032, toned));
+    // Tiny speckle hides bands in smooth sky.
+    const speck = (fract((sin(dot(screenCoordinate.xy, vec2(12.9898, 78.233))) as Shader).mul(43758.5453)) as Shader).sub(0.5).div(160);
+    return vec4(clamp(mix(toned, srgb, this.encode).add(speck), 0, 1), 1);
+  }
+
+  private fit(): void {
+    this.renderer.getDrawingBufferSize(this.size);
+    if (this.size.equals(this.seen)) return;
+    this.seen.copy(this.size);
+    const { x, y } = this.size;
+    this.scene.setSize(x, y);
+    const sizes = this.down.map((_, i) => [Math.max(2, Math.round(x / (FIRST << i))), Math.max(2, Math.round(y / (FIRST << i)))] as const);
+    this.down.forEach((t, i) => t.setSize(...sizes[i]!));
+    this.up.forEach((t, i) => t.setSize(...sizes[i]!));
+    // How far apart to read. One step in the picture being read from.
+    const from = [[x, y] as const, ...sizes.slice(0, -1)];
+    from.forEach(([w, h], i) => this.texels[i]!.value.set(1 / w, 1 / h));
+    for (let i = LEVELS - 2, n = LEVELS; i >= 0; i--, n++) this.texels[n]!.value.set(1 / sizes[i + 1]![0], 1 / sizes[i + 1]![1]);
+  }
+
+  render(scene: THREE.Scene, camera: THREE.Camera): void {
+    const { renderer, mood } = this;
+    this.fit();
+    for (const k of ['flash', 'hurt', 'rush', 'danger'] as const) this[k].value = mood[k];
+    const target = renderer.getRenderTarget();
+    const space = renderer.outputColorSpace;
+    // This class does the final colour step, so Three.js mustn't do it too.
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.encode.value = target === null ? 1 : 0;
+
+    renderer.setRenderTarget(this.scene);
+    renderer.render(scene, camera);
+    this.downQuads.forEach((q, i) => {
+      renderer.setRenderTarget(this.down[i]!);
+      q.render(renderer);
+    });
+    this.upQuads.forEach((q, n) => {
+      renderer.setRenderTarget(this.up[LEVELS - 2 - n]!);
+      q.render(renderer);
+    });
+    renderer.setRenderTarget(target);
+    this.final.render(renderer);
+    renderer.outputColorSpace = space;
+  }
+}

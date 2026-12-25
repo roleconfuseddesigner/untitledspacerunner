@@ -11,7 +11,8 @@ export async function createGraphics(host: HTMLElement, forceWebGL: boolean): Pr
   const attempt = async (force: boolean): Promise<Graphics> => {
     // A canvas that failed with one system can't be reused for the other.
     const canvas = document.createElement('canvas');
-    const renderer = new THREE.WebGPURenderer({ canvas, antialias: true, forceWebGL: force });
+    // Smooth edges happen in post.ts, before the picture reaches the screen.
+    const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: force });
     await renderer.init();
     host.replaceChildren(canvas);
     const isWebGPU = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;

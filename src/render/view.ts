@@ -2,11 +2,14 @@ import * as THREE from 'three/webgpu';
 import type { Game } from '../sim/game';
 import { approach, clamp, lerp } from '../sim/maths';
 import { Rng } from '../sim/rng';
+import { threatOf, type Threat } from '../sim/threat';
 import { placeOnFrame, type Frame, type Route, type Vec3 } from '../sim/track';
 import { Battle } from './battle';
 import { BoxBatch, boxOnFrame } from './boxes';
 import { hazeNode, paint, PALETTE } from './look';
+import { Post } from './post';
 import { Quality } from './quality';
+import { Reticle } from './reticle';
 import { ENGINE, Ship } from './ship';
 import { Sky } from './sky';
 import { Trail, type TrailPoint } from './trails';
@@ -40,7 +43,8 @@ export class View {
   private readonly walls: Walls;
   private readonly signs = new BoxBatch(24, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
   private readonly dust = new BoxBatch(90, new THREE.MeshBasicMaterial({ color: 0xe8e9ef }));
-  private readonly aim = new THREE.Group();
+  private readonly reticle: Reticle;
+  private readonly post: Post | null;
   private readonly shards: Shard[] = [];
   private readonly dustSpots: { s: number; x: number; y: number }[] = [];
 
@@ -50,32 +54,26 @@ export class View {
   private cam = { x: 0, y: 0, roll: 0, lookX: 0, lookY: 0, boost: 0 };
   private lean = { roll: 0, pitch: 0 };
   private crashTime = 0;
+  private hits = 0;
   private readonly quality = new Quality();
   private size = { width: 1, height: 1 };
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
 
-  constructor(private readonly renderer: THREE.WebGPURenderer) {
+  /** `polish` adds glow and grading. Tests have no real graphics, so they skip it. */
+  constructor(private readonly renderer: THREE.WebGPURenderer, { polish = false } = {}) {
+    this.post = polish ? new Post(renderer) : null;
     this.scene.fogNode = hazeNode(70, VIEW_DISTANCE);
     this.sky = new Sky(this.scene);
     this.world = new World(this.scene);
     this.walls = new Walls(this.scene);
-    const sun = new THREE.DirectionalLight(0xffffff, 2.1);
-    sun.position.set(-0.5, 1, 0.65);
-    this.scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x4a4f63, 1.5));
+    this.reticle = new Reticle(this.scene);
     this.scene.add(this.signs.mesh, this.dust.mesh);
-    this.scene.add(this.ship.group, ...this.trails.map((t) => t.group), this.aim);
+    this.scene.add(this.ship.group, ...this.trails.map((t) => t.group));
 
     this.battle = new Battle(this.scene);
     // Both fork signs must show, even when a tower is in the way.
     this.signs.mesh.renderOrder = 1;
 
-    const pale = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, fog: false, depthTest: false });
-    for (const [x, y, w, h] of [[-1, 0, 0.09, 0.8], [1, 0, 0.09, 0.8]] as const) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.05), pale);
-      bar.position.set(x, y, 0);
-      bar.renderOrder = 3;
-      this.aim.add(bar);
-    }
     const rng = new Rng(9);
     const dark = paint({ color: PALETTE.hullLight, haze: false });
     for (let i = 0; i < 14; i++) {
@@ -118,7 +116,7 @@ export class View {
     const frame = track.frame(s, game.route);
     const origin = frame.pos;
     this.moveCamera(game, s, x, y, origin, dt);
-    this.placeShip(game, frame, x, y, origin, dt, crashed, showAim);
+    this.placeShip(game, frame, x, y, origin, dt, crashed);
     this.drawTrails(game, s, x, y, origin, crashed);
 
     const behind = s - game.tuning.cameraDistance - 12;
@@ -130,7 +128,25 @@ export class View {
     this.battle.draw(game, s, x, y, origin, dt);
     this.sky.update(this.camera, track.yaw(s), game.time, s, origin);
 
-    this.renderer.render(this.scene, this.camera);
+    const threat = threatOf(game);
+    this.reticle.draw(game, threat, x, y, s, origin, dt, showAim && !crashed);
+    if (!this.post) return this.renderer.render(this.scene, this.camera);
+    this.setMood(game, threat, dt);
+    this.post.render(this.scene, this.camera);
+  }
+
+  /** Feeds the fight into the screen effects. */
+  private setMood(game: Game, threat: Threat, dt: number): void {
+    const { mood } = this.post!;
+    const calm = this.calm.matches ? 0.25 : 1;
+    if (game.hits > this.hits) mood.hurt = 1;
+    this.hits = game.hits;
+    mood.hurt = Math.max(0, mood.hurt - dt * 2.2);
+    mood.flash = Math.max(0, mood.flash - dt * 7);
+    mood.rush = calm * clamp((game.speed - 70) / 110 + this.cam.boost * 0.6, 0, 1);
+    const near = Math.max(threat.wall ? clamp(1 - threat.wallIn / 0.8, 0, 1) : 0, threat.beam ? 0.7 : 0);
+    const danger = game.phase === 'running' ? near : 0;
+    mood.danger += (danger - mood.danger) * approach(dt, danger > mood.danger ? 0.04 : 0.09);
   }
 
   private camOffset = { x: 0, y: 0 };
@@ -144,6 +160,7 @@ export class View {
     this.cam = { x: 0, y: 0, roll: 0, lookX: 0, lookY: 0, boost: 0 };
     this.lean = { roll: 0, pitch: 0 };
     this.crashTime = 0;
+    this.hits = game.hits;
   }
 
   private moveCamera(game: Game, s: number, x: number, y: number, origin: Vec3, dt: number): void {
@@ -195,7 +212,7 @@ export class View {
     }
   }
 
-  private placeShip(game: Game, f: Frame, x: number, y: number, origin: Vec3, dt: number, crashed: boolean, showAim: boolean): void {
+  private placeShip(game: Game, f: Frame, x: number, y: number, origin: Vec3, dt: number, crashed: boolean): void {
     const rate = game.phase === 'running' ? 120 : 0;
     const vx = (game.x - game.previous.x) * rate;
     const vy = (game.y - game.previous.y) * rate;
@@ -221,13 +238,6 @@ export class View {
       mesh.position.set(q[0] - origin[0], q[1] - origin[1], q[2] - origin[2]);
       mesh.rotation.set(spin.x * t, spin.y * t, spin.z * t);
     });
-
-    // Two small bars ahead show the line the ship is on.
-    this.aim.visible = showAim && !crashed;
-    if (this.aim.visible) {
-      const a = game.course.track.frame(game.s + 34, game.route);
-      this.orient(this.aim, a, placeOnFrame(a, x, y), origin);
-    }
   }
 
   private readonly engine = new THREE.Vector3();

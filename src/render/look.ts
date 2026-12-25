@@ -4,30 +4,33 @@ import {
   smoothstep, uniform, vec3,
 } from 'three/tsl';
 
+// The picture is drawn brighter than a screen can show, and post.ts turns that
+// into light: any colour above 1 glows. Keep lit surfaces below 1.
+//
 // The one place that decides how the world is lit. Everything solid uses
 // paint(), and everything far away melts into skyColour(), so land and sky
 // always match.
 
 /** Violet dusk: warm light low ahead, cool shadows, crimson for your ship. */
 export const PALETTE = {
-  zenith: 0x28315f,
-  high: 0x5e5f9c,
-  mid: 0xc48bb4,
-  glow: 0xffa68c,
-  sun: 0xffe3c0,
-  below: 0xa58bc0,
-  deep: 0x6d6399,
+  zenith: 0x161c3e,
+  high: 0x3a3c6c,
+  mid: 0x7d5a86,
+  glow: 0xd8705f,
+  sun: 0xffd9a8,
+  below: 0x54466f,
+  deep: 0x231d42,
 
-  rock: 0x5b4a6e,
-  rockWarm: 0x8a5a68,
-  ruin: 0x6f6488,
-  moss: 0x4c5a4a,
+  rock: 0x33263f,
+  rockWarm: 0x573444,
+  ruin: 0x3d3452,
+  moss: 0x2c3a34,
   water: 0xe8e4ff,
-  cloud: 0xf3b9c4,
-  cloudShade: 0x9a86bd,
+  cloud: 0xe79aa6,
+  cloudShade: 0x54487a,
 
-  hull: 0x241c2b,
-  hullLight: 0x43303f,
+  hull: 0x17111d,
+  hullLight: 0x2c1f2b,
   crimson: 0xff2342,
   banner: 0xc7213c,
 } as const;
@@ -48,7 +51,7 @@ export const skyColour: (direction: Shader) => Shader = Fn(([direction]: Shader[
   const d = normalize(direction);
   const up = d.y;
   const toSun = clamp(dot(d, skySun), 0, 1);
-  const warm = toSun.pow(5);
+  const warm = toSun.pow(8);
   const horizon = mix(color(PALETTE.mid), color(PALETTE.glow), warm);
   const sky = mix(
     mix(horizon, color(PALETTE.high), smoothstep(0.02, 0.32, up)),
@@ -56,7 +59,9 @@ export const skyColour: (direction: Shader) => Shader = Fn(([direction]: Shader[
   );
   const under = mix(color(PALETTE.below), color(PALETTE.deep), smoothstep(0.1, 0.8, up.negate()));
   const base = mix(sky, mix(under, horizon, warm.mul(0.6)), smoothstep(0.02, -0.12, up));
-  return base.add(color(PALETTE.sun).mul(toSun.pow(60).mul(0.35)));
+  // Haze uses this too, right where enemies appear, so it must never burn out.
+  // The sky adds its own hot sun on top.
+  return base.add(color(PALETTE.glow).mul(toSun.pow(40).mul(0.25)));
 });
 
 export interface PaintOptions {
@@ -86,8 +91,8 @@ export function paint({ color: base = 0xffffff, rim = 0.5, fill = 0.5, haze = tr
   const key = normalize(sunDirection.add(vec3(-0.75, 0.95, 0.55)));
   const lit = smoothstep(-0.05, 0.75, dot(n, key));
   const top = smoothstep(0.2, 1, n.y);
-  const shade = mix(vec3(0.46, 0.42, 0.78), vec3(0.72, 0.64, 1), float(fill));
-  const light = (mix(shade, vec3(1.45, 1.1, 1.02), lit) as Shader).add(vec3(0.16, 0.1, 0.2).mul(top));
+  const shade = mix(vec3(0.2, 0.16, 0.36), vec3(0.4, 0.33, 0.62), float(fill));
+  const light = (mix(shade, vec3(1.35, 0.98, 0.94), lit) as Shader).add(vec3(0.1, 0.06, 0.14).mul(top));
   const edge = clamp(float(1).sub(max(dot(n, toEye), 0)), 0, 1).pow(3).mul(clamp(dot(n, sunDirection).mul(0.5).add(0.6), 0, 1));
   m.colorNode = color(base).mul(light).add(color(PALETTE.glow).mul(edge).mul(rim));
   return m;

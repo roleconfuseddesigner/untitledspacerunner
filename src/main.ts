@@ -218,7 +218,7 @@ sideways.addEventListener('change', () => { if (sideways.matches) pause(); });
 async function main(): Promise<void> {
   enableOffline(() => !touched);
   const graphics = await createGraphics(document.getElementById('stage')!, params.has('webgl2'));
-  const view = new View(graphics.renderer);
+  const view = new View(graphics.renderer, { polish: true });
 
   const readyAt = performance.now();
   onGraphicsLost(graphics, () => {
