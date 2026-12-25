@@ -64,6 +64,7 @@ export class LevelUp {
   private readonly reroll = document.getElementById('reroll') as HTMLButtonElement;
   private readonly guard = new TapGuard();
   private shown = '';
+  private canAfford: boolean | null = null;
 
   /** `onPick` hears 0, 1 or 2 for a card, or REROLL. */
   constructor(private readonly onPick: (index: number) => void) {
@@ -92,7 +93,8 @@ export class LevelUp {
   /** Call every frame. Pass null when there is nothing to choose. */
   show(combat: Combat | null, now: number): void {
     const choice = combat?.choice ?? null;
-    const key = combat && choice ? [combat.upgradesTaken, combat.gold, combat.rerollCost, ...choice.offers].join() : '';
+    const key = combat && choice ? [combat.upgradesTaken, combat.rerollCost, ...choice.offers].join() : '';
+    if (combat && choice) this.afford(combat.gold >= combat.rerollCost);
     if (key === this.shown) return;
     this.shown = key;
     this.root.hidden = !key;
@@ -101,7 +103,12 @@ export class LevelUp {
     this.cards.innerHTML = choice.offers.map((id, i) => card(id, i, choice.fusions[i] ?? null, combat.levels)).join('');
     this.reroll.innerHTML = `New cards<span>${icon('wealth')}${combat.rerollCost}</span>`;
     this.reroll.setAttribute('aria-label', `New cards for ${combat.rerollCost} gold`);
-    this.reroll.setAttribute('aria-disabled', String(combat.gold < combat.rerollCost));
+  }
+
+  private afford(can: boolean): void {
+    if (this.canAfford === can) return;
+    this.canAfford = can;
+    this.reroll.setAttribute('aria-disabled', String(!can));
   }
 }
 

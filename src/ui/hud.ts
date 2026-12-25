@@ -59,6 +59,7 @@ export class Hud {
   update(game: Game, dt: number, teach: boolean): void {
     const { combat } = game;
     const alive = game.phase !== 'crashed';
+    this.when('pause', game.phase === 'running', (on) => (this.pause.hidden = !on));
     this.when('distance', game.distance, (n) => (this.distance.textContent = metres(n)));
     this.when('shields', `${game.shields}/${game.maxShields}`, () => {
       const n = game.shields;
@@ -147,7 +148,6 @@ export class Hud {
     const inFlight = phase === 'running' || phase === 'choosing';
     this.screen.classList.toggle('off', inFlight);
     this.screen.dataset.phase = phase;
-    this.pause.hidden = phase !== 'running';
     if (inFlight) {
       if (game.time === 0) this.noteLeft = 0;
       return;
