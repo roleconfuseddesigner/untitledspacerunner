@@ -57,7 +57,7 @@ export class Panel {
 
     kids.push(
       el('h3', { textContent: 'Sound' }),
-      el('p', { textContent: 'Plays alongside your audiobook and never stops it.' }),
+      el('p', { textContent: 'Made to play alongside other audio.' }),
       ...this.switches([['sounds', 'Sounds'], ['music', 'Music']]),
     );
 

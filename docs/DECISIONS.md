@@ -112,6 +112,9 @@ Newest last. Each entry says what was chosen and why.
   check this for every path.
 - **16 upgrades and 14 fusions.** Six fusions join two different paths, so mixed
   builds pay off.
+- **Tuned with automated players, 24 runs each.** A skilled pilot beats the boss
+  with every path, in about 23 to 38 seconds. Flying without aiming is clearly
+  worse. Tank's bonus also adds damage, or its boss fights dragged on.
 - **Path bonuses at 3, 6 and 9 levels.** Borrowed from auto battlers: you are
   always one card away from something.
 - **Gold:** kills pay it. Spend it on new cards at a rising price, or save it,
@@ -133,4 +136,4 @@ Newest last. Each entry says what was chosen and why.
 - **Sharpness drops slightly if the phone struggles,** and goes back up if that
   didn't help.
 - **Sound is made in code too.** Music is off by default and sound is set to mix
-  with other audio, because the owner listens to audiobooks while playing.
+  with other audio. Still to be heard and checked on the iPhone.
