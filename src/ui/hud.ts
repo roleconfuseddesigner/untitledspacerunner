@@ -124,9 +124,9 @@ export class Hud {
   /** A ring for each power-up now running. It empties as time runs out. */
   private showPowers(game: Game): void {
     const { powers } = game.combat;
-    this.when('powers', powers.map((p) => p.kind).join(), () => {
+    this.when('powers', powers.map((p) => p.kind + p.count).join(), () => {
       this.powers.innerHTML = powers.map((p) =>
-        `<div>${icon(p.kind)}<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><circle class="left" cx="24" cy="24" r="21" pathLength="1"/></svg></div>`).join('');
+        `<div>${icon(p.kind)}<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><circle class="left" cx="24" cy="24" r="21" pathLength="1"/></svg>${p.count > 1 ? `<span>x${p.count}</span>` : ''}</div>`).join('');
       for (const p of powers) this.shown.delete(`power ${p.kind}`);
     });
     powers.forEach((p, i) => {

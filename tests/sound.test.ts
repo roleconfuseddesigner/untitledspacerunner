@@ -91,6 +91,37 @@ describe('choosing sounds', () => {
     expect(kinds()).toEqual(['repair', 'graze']);
   });
 
+  it('rises with the number on a gate, then says which one you took', () => {
+    const { game, hear, kinds } = running();
+    game.combat.door = { kind: 'bolts', s: 90, lane: 0, count: 2, fill: 0 };
+    kinds();
+    game.combat.door.count = 3;
+    expect(hear()).toMatchObject([{ kind: 'doorUp', step: 1 }]);
+    game.combat.door.count = 4;
+    expect(hear()).toMatchObject([{ kind: 'doorUp', step: 2 }]);
+    game.combat.door = null;
+    game.combat.effects.push(effect('power', 2));
+    expect(kinds()).toEqual(['bolts']);
+  });
+
+  it('treats cargo as treasure, not danger', () => {
+    const { game, kinds } = running();
+    kinds();
+    for (let s = 0; s < 6000; s += 500) game.course.extendTo(s);
+    game.s = game.course.waves[3]! - 1;
+    for (let i = 0; i < 600 && !game.combat.enemies.some((e) => e.kind === 'cargo'); i++) game.step();
+    const cargo = game.combat.enemies.find((e) => e.kind === 'cargo')!;
+    game.combat.enemies = [cargo];
+    game.combat.bullets = [];
+    game.shields = 3;
+    expect(danger(game)).toBe(0);
+    game.combat.effects.length = 0;
+    expect(kinds()).toContain('sparkle');
+    game.combat.enemies = [];
+    game.combat.take('spread', game);
+    expect(kinds()).toContain('treasure');
+  });
+
   it('gives a fusion its own chord instead of the usual chime', () => {
     const { game, kinds } = running();
     kinds();

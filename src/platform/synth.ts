@@ -232,6 +232,26 @@ export class Synth {
         this.tone({ from: 190, to: 36, decay: 0.9, gain: 0.24 });
         [74, 81].forEach((n) => this.bell(n, 0.05, 1.4, 0.06));
         break;
+      case 'missiles':
+        [0, 0.08, 0.16].forEach((wait) => this.hiss({ from: 420, to: 2200, filter: 'bandpass', attack: 0.04, decay: 0.24, gain: 0.1, at: wait }));
+        [69, 74, 77].forEach((n, i) => this.bell(n, 0.055, 0.5, i * 0.08));
+        break;
+      case 'bolts':
+        [74, 77, 81, 86].forEach((n, i) => this.tone({ type: 'triangle', from: hz(n), decay: 0.22, gain: 0.07, at: i * 0.05 }));
+        break;
+      case 'doorUp':
+        // Each number is a step higher, so you can hear it filling.
+        this.bell([74, 77, 81, 86][Math.min(step, 4) - 1] ?? 74, 0.085, 0.5);
+        this.tone({ type: 'triangle', from: hz(62), decay: 0.18, gain: 0.06, pan });
+        break;
+      case 'sparkle':
+        [0, 0.09, 0.2].forEach((wait) => this.tone({ from: hz(this.rng.pick([86, 89, 91, 93])), decay: 0.3, gain: 0.016, pan, at: wait }));
+        break;
+      case 'treasure':
+        [62, 69, 74, 77, 81, 86, 89].forEach((n, i) => this.bell(n, 0.075, 1.3, i * 0.06));
+        this.tone({ type: 'triangle', from: hz(50), attack: 0.01, decay: 0.8, gain: 0.12 });
+        this.hiss({ from: 2500, to: 7000, filter: 'bandpass', attack: 0.15, decay: 0.8, gain: 0.05 });
+        break;
       case 'pulse':
         this.tone({ from: 125, to: 62, attack: 0.015, decay: 0.3, gain: 0.13 });
         this.hiss({ from: 900, to: 260, filter: 'bandpass', attack: 0.02, decay: 0.3, gain: 0.06 });

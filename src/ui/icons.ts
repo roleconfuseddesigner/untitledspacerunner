@@ -27,6 +27,8 @@ const DRAWINGS: Record<OfferId | PowerId, string> = {
   overdrive: 'M13.5 2 5 13.5h6L10 22l9-12h-6.5z',
   bubble: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M7.5 11A5 5 0 0 1 11 7.5',
   magnet: 'M5 3h4v9a3 3 0 0 0 6 0V3h4v9a7 7 0 0 1-14 0zM5 7h4M15 7h4',
+  missiles: 'M12 2c3 3 4 6 4 10v5H8v-5c0-4 1-7 4-10zM8 12l-4 5v3l4-3M16 12l4 5v3l-4-3M12 20v2',
+  bolts: 'M5 10v9M12 4v15M19 10v9M5 5.5v.2M19 5.5v.2',
   nova: 'M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',
 };
 

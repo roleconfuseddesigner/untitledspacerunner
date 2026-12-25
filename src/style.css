@@ -185,24 +185,46 @@ input:focus-visible {
 }
 #powers div {
   position: relative;
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   background: rgb(var(--dusk) / 55%);
 }
 #powers svg {
   position: absolute;
-  inset: 10px;
-  width: 26px;
-  height: 26px;
+  inset: 9px;
+  width: 24px;
+  height: 24px;
 }
 #powers .ring {
   inset: 0;
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   stroke: rgb(255 255 255 / 25%);
   stroke-width: 4;
   transform: rotate(-90deg);
+}
+/* How many, from a multiplier gate. */
+#powers span {
+  position: absolute;
+  right: -5px;
+  bottom: -7px;
+  padding: 0 5px;
+  background: var(--shard);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-shadow: none;
+}
+/* The newest few, so they never reach the distance. */
+#powers div:nth-last-child(n + 5) {
+  display: none;
+}
+@media (max-width: 400px) {
+  #powers div:nth-last-child(n + 4) {
+    display: none;
+  }
 }
 #powers .left {
   stroke: var(--shard);
