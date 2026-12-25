@@ -128,7 +128,7 @@ export class View {
     this.drawSigns(game, origin);
     this.drawDust(game, s, origin);
     this.battle.draw(game, s, x, y, origin, dt);
-    this.sky.update(this.camera, track.yaw(s), game.time);
+    this.sky.update(this.camera, track.yaw(s), game.time, s, origin);
 
     this.renderer.render(this.scene, this.camera);
   }

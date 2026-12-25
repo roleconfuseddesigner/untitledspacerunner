@@ -4,6 +4,7 @@ import {
   positionWorld, smoothstep, sqrt, texture, uniform, varying, vec2, vec3,
 } from 'three/tsl';
 import { Rng } from '../sim/rng';
+import type { Vec3 } from '../sim/track';
 import { BANK, bankTexture, celCloud, CloudSea, Puffs, seaTexture } from './clouds';
 import { PALETTE, skyColour, skySun, SUN_DIRECTION, type Shader } from './look';
 
@@ -45,10 +46,6 @@ export class Sky {
   private readonly puffs = new Puffs();
   private readonly drift = uniform(0);
   private readonly up = new THREE.Vector3(0, 1, 0);
-  private time = 0;
-  private travelled = 0;
-  private x = 0;
-  private z = 0;
 
   constructor(scene: THREE.Scene) {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false, depthTest: false });
@@ -125,24 +122,19 @@ export class Sky {
     return mix(sky, frontColour, smoothstep(0.46, 0.54, front.b).mul(sinking.mul(0.94)));
   }
 
-  /** `heading` is the camera's yaw in radians. `time` is run time in seconds. */
-  update(camera: THREE.Camera, heading: number, time: number): void {
+  /**
+   * `heading` is the camera's yaw in radians, `time` is run time in seconds,
+   * `s` is metres flown and `origin` is the ship's place in the world.
+   */
+  update(camera: THREE.Camera, heading: number, time: number, s: number, origin: Vec3): void {
     const turn = heading * FOLLOW;
     this.far.position.copy(camera.position);
     this.far.rotation.y = -turn;
     (skySun.value as THREE.Vector3).copy(SUN_DIRECTION).applyAxisAngle(this.up, -turn);
     this.drift.value = time * 0.00016;
 
-    if (time < this.time) this.travelled = this.x = this.z = 0;
-    // The sky isn't told how far the ship has flown, so it works it out from
-    // the usual speeds. Nothing in the clouds lines up with the track.
-    const step = (time - this.time) * (time < this.time ? 0 : 78 + 47 * Math.min(1, this.travelled / 9000));
-    this.time = time;
-    this.travelled += step;
-    this.x += Math.sin(heading) * step;
-    this.z -= Math.cos(heading) * step;
-    this.sea.update(heading, this.x, this.z);
-    this.puffs.update(camera, this.travelled);
+    this.sea.update(heading, origin[0], origin[2]);
+    this.puffs.update(camera, s);
   }
 }
 

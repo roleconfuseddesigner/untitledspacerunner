@@ -43,10 +43,10 @@ describe('the sky', () => {
     const camera = new PerspectiveCamera();
     const sunAt = (): number => Math.atan2((skySun.value as Vector3).x, -(skySun.value as Vector3).z);
     const ahead = Math.atan2(SUN_DIRECTION.x, -SUN_DIRECTION.z);
-    sky.update(camera, 0.5, 1);
+    sky.update(camera, 0.5, 1, 78, [0, 0, -78]);
     expect(sunAt() - ahead).toBeGreaterThan(0.1);
     expect(sunAt() - ahead).toBeLessThan(0.4);
-    sky.update(camera, 0, 0);
+    sky.update(camera, 0, 0, 0, [0, 0, 0]);
     expect(sunAt()).toBeCloseTo(ahead);
   });
 });
