@@ -75,23 +75,23 @@ export class Trail {
       const body = smoothstep(1.05, 0.95, across);
       const glow = exp(max(x.sub(half), 0).mul(-6)).mul(smoothstep(1, 0.5, x.div(along.mul(1.5).add(0.62)))).mul(0.4);
       // White at the engine, cooling to coral and then crimson.
-      const cooling = exp(along.mul(-7));
-      const heat = exp(across.mul(across).mul(-7)).mul(cooling.mul(0.55).add(0.45));
+      const cooling = exp(along.mul(-11));
+      const heat = exp(across.mul(across).mul(-8)).mul(cooling.mul(0.5).add(0.5));
       const pulse = sin(along.mul(30).sub(this.flown)).mul(0.08).add(1);
       const deep = mix(color(0xe01a45), color(PALETTE.crimson), cooling);
-      const warm = mix(deep, color(0xff8a86), smoothstep(0.02, 0.42, heat.mul(pulse)));
-      const hot = mix(warm, vec3(1, 0.95, 0.92), smoothstep(0.4, 0.8, heat.mul(pulse)));
+      const warm = mix(deep, color(0xff8a86), smoothstep(0, 0.42, heat.mul(pulse)));
+      const hot = mix(warm, mix(color(0xff9f9a), vec3(1, 0.96, 0.93), cooling), smoothstep(0.36, 0.75, heat.mul(pulse)));
 
       // Fine bright lines run beside the core and just outside the body.
       const thin = (at: number, thick: number) => smoothstep(thick, thick * 0.4, abs(place.x.div(half).sub(at)));
-      const lines = max(max(thin(0.8, 0.05), thin(-0.8, 0.05)), max(thin(-1.32, 0.05), thin(1.5, 0.04)).mul(0.7));
+      const lines = max(max(thin(0.82, 0.05), thin(-0.74, 0.035)).mul(0.8), max(thin(-1.32, 0.05), thin(1.6, 0.04)).mul(0.6));
       const paint = mix(hot, color(0xffa39f), lines.mul(0.65));
 
       // Further back the beam breaks up into streaks.
       const gaps = sin(place.x.div(half).mul(23)).mul(sin(place.x.div(half).mul(9).add(1.3))).mul(0.5).add(0.5);
       const broken = smoothstep(0.12, 0.7, along).mul(gaps).mul(0.85);
       const fade = float(1).sub(along).pow(1.3);
-      return vec4(paint, max(max(body.mul(0.95), glow), lines.mul(0.6)).mul(fade).mul(float(1).sub(broken)));
+      return vec4(paint, max(max(body.mul(0.9), glow), lines.mul(0.6)).mul(fade).mul(float(1).sub(broken)));
     })();
     return m;
   }

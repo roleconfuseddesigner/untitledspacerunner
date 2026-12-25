@@ -14,7 +14,7 @@ const PLATE = PALETTE.hullLight;
 const DARK = 0x150f1b;
 const LIP = 0x6a3444;
 /** A thin highlight along each wing's crease, where the low sun catches it. */
-const GLINT = 0xa06a72;
+const GLINT = 0xc08480;
 
 type P = [number, number, number];
 
@@ -117,8 +117,8 @@ function buildHull(material: THREE.Material): THREE.Mesh {
     slice(1.0, 0.045, 0.1, 0.62, 0.42, 0.3), slice(1.72, 0.03, 0.06, 0.44, 0.34, 0.24),
   ], [LIP, HULL, DARK, DARK, DARK, HULL], CRIMSON);
   // Engine housings: a chunky six-sided barrel, then a bright lip.
-  shell.tube([hexagon(-0.9, 0.1, 0.08), hexagon(-0.3, 0.32, 0.25), hexagon(0.85, 0.35, 0.28)], [PLATE, PLATE, DARK, DARK, DARK, HULL], DARK);
-  shell.tube([hexagon(0.85, 0.35, 0.28), hexagon(1.24, 0.29, 0.235)], [LIP, HULL, DARK, DARK, DARK, HULL], DARK);
+  shell.tube([hexagon(-0.9, 0.1, 0.08), hexagon(-0.3, 0.32, 0.25), hexagon(0.85, 0.37, 0.28)], [PLATE, PLATE, DARK, DARK, DARK, HULL], DARK);
+  shell.tube([hexagon(0.85, 0.37, 0.28), hexagon(1.24, 0.33, 0.255)], [LIP, HULL, DARK, DARK, DARK, HULL], DARK);
   // Two layers of wing: long and low, then a shorter plate over the engines.
   shell.wing([
     { x: 0.34, y: 0.02, from: -1.35, to: 0.95 }, { x: 1.2, y: -0.06, from: -0.05, to: 1.25 },
@@ -144,7 +144,7 @@ function buildHull(material: THREE.Material): THREE.Mesh {
 
 /** Hot discs in the engines, with a soft halo. White middle, crimson edge. */
 function buildCores(material: THREE.Material): THREE.Mesh {
-  const rings: [number, number, number][] = [[0, 0, 1], [0.07, 0.05, 1], [0.16, 0.6, 1], [0.23, 1, 1], [0.235, 1, 0.45], [0.6, 1, 0]];
+  const rings: [number, number, number][] = [[0, 0, 1], [0.07, 0.05, 1], [0.14, 0.6, 1], [0.19, 1, 1], [0.195, 1, 0.38], [0.58, 1, 0]];
   const position: number[] = [];
   const heat: number[] = [];
   for (const side of [-1, 1]) {
