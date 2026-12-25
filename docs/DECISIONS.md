@@ -52,6 +52,16 @@ Newest last. Each entry says what was chosen and why.
 - **Updates download in the background** and apply at the next launch, so
   opening the game never waits for a signal.
 
+## Combo controls, after the owner's first play
+- **Owner's feedback:** a mix of Flick and Drag feels right. A flick lands
+  cleanly on a track. A slide moves freely, even between tracks.
+- **Combo is now the default.** Flick and Drag stay for comparison.
+- **What counts as a flick:** any short touch that moves, or letting go at
+  speed after a slide. The timing is adjustable in the tuning panel.
+- **One flick is one track**, however long the stroke, so it stays predictable.
+- **No dash or invulnerability in Combo.** The flick now means "snap", and
+  making it invulnerable would let the player ignore obstacles.
+
 ## New repo
 - **Moved to `untitledspacerunner`** with a clean history. The game's address
   changed with it, so Home Screen icons made before the move need replacing.

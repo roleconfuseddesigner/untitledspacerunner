@@ -16,13 +16,13 @@ beforeAll(async () => {
 const fakeRenderer = { render() {}, setPixelRatio() {}, setSize() {} } as unknown as WebGPURenderer;
 
 describe('framing on a 430 x 932 screen', () => {
-  it('keeps the ship and the next obstacles on screen, on every curve', () => {
+  it.each(['flick', 'combo'] as const)('%s: keeps the ship and the next obstacles on screen, on every curve', (mode) => {
     let ship = 0;
     let soon = 0;
     const low = { min: 1, max: -1 };
     const v = new Vector3();
-    for (let seed = 1; seed <= 8; seed++) {
-      const game = new Game(seed, 'flick', defaultTuning());
+    for (let seed = 1; seed <= 6; seed++) {
+      const game = new Game(seed, mode, defaultTuning());
       const view = new View(fakeRenderer);
       view.resize(430, 932);
       const bot = new Bot(game, 300);

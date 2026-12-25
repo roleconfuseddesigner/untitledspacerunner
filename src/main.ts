@@ -62,7 +62,8 @@ const advance = (startedAt: number): void => {
 };
 
 const onGesture = (e: GestureEvent): void => {
-  if (e.type === 'flick') game.flick(e.dx, e.dy);
+  if (e.type === 'touch') game.touchStart();
+  else if (e.type === 'flick') game.flick(e.dx, e.dy, e.quick);
   else if (e.type === 'steer') game.steer(e.dx, e.dy);
   else {
     lastTouchWasSwipe = e.type === 'swipeEnd';

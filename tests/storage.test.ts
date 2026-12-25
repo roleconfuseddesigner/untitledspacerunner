@@ -15,7 +15,7 @@ describe('saving', () => {
     expect(store.record('flick', 400)).toBe(false);
     expect(store.record('flick', 500)).toBe(false);
     expect(store.record('drag', 100)).toBe(true);
-    expect(new SaveStore(() => m).data.best).toEqual({ flick: 500, drag: 100 });
+    expect(new SaveStore(() => m).data.best).toEqual({ combo: 0, flick: 500, drag: 100 });
   });
 
   it('still works when storage is blocked or full', () => {
@@ -28,8 +28,13 @@ describe('saving', () => {
 
   it.each([null, '', 'nonsense', '[]', 'null', '3', '{"best":null}', '{"best":{"flick":"x","drag":-4}}'])(
     'recovers from a damaged save: %s', (text) => {
-      expect(parseSave(text)).toMatchObject({ best: { flick: 0, drag: 0 }, mode: 'flick', tuning: defaultTuning() });
+      expect(parseSave(text)).toMatchObject({ best: { combo: 0, flick: 0, drag: 0 }, mode: 'combo', tuning: defaultTuning() });
     });
+
+  it('opens older saves in Combo, then remembers your choice', () => {
+    expect(parseSave('{"mode":"drag","best":{"flick":9,"drag":8}}')).toMatchObject({ mode: 'combo', best: { flick: 9, drag: 8 } });
+    expect(parseSave('{"mode":"drag","best":{"combo":0,"flick":9,"drag":8}}').mode).toBe('drag');
+  });
 
   it('keeps settings in range', () => {
     const t = sanitiseTuning({ topSpeed: 1e9, startSpeed: 'fast', fov: NaN, extra: 1 });

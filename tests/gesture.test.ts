@@ -11,7 +11,7 @@ beforeEach(() => {
   mode = 'flick';
   events = [];
   const tuning = defaultTuning();
-  thumb = new GestureReader(() => ({ mode, tuning }), (e) => events.push(e));
+  thumb = new GestureReader(() => ({ mode, tuning }), (e) => e.type !== 'touch' && events.push(e));
 });
 
 const swipe = (x: number, y: number, dx: number, dy: number, ms: number, id = 1, t0 = 1000): void => {

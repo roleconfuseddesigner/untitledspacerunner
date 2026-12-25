@@ -31,8 +31,9 @@ export function parseSave(text: string | null): Save {
   }
   const best = (typeof raw.best === 'object' && raw.best !== null ? raw.best : {}) as Record<string, unknown>;
   return {
-    best: { flick: metres(best.flick), drag: metres(best.drag) },
-    mode: raw.mode === 'drag' ? 'drag' : 'flick',
+    best: { combo: metres(best.combo), flick: metres(best.flick), drag: metres(best.drag) },
+    // Saves from before Combo existed open in Combo, so it gets noticed.
+    mode: 'combo' in best && (raw.mode === 'drag' || raw.mode === 'flick') ? raw.mode : 'combo',
     tuning: sanitiseTuning(raw.tuning),
     showFps: raw.showFps !== false,
     showAim: raw.showAim !== false,

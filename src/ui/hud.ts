@@ -4,6 +4,7 @@ import type { ControlMode } from '../sim/tuning';
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const HOW: Record<ControlMode, string> = {
+  combo: 'Flick to snap to a track. Slide to glide anywhere, even between tracks.',
   flick: 'Flick up, down, left or right to change position.',
   drag: 'Slide your thumb to steer. Flick and let go to dash through danger.',
 };

@@ -5,6 +5,7 @@ import type { ControlMode, Tuning } from '../src/sim/tuning';
 
 const SCREEN = { height: 932, homeArea: 34 };
 const STROKE_MS = 60;
+const BETWEEN_FLICKS_MS = 200;
 const THUMB_PX_PER_MS = 0.9;
 
 /**
@@ -24,11 +25,12 @@ export class Bot {
   private holding = false;
   private id = 0;
 
-  constructor(private readonly game: Game, private readonly reactionMs: number, private readonly betweenFlicksMs = 200) {
+  constructor(private readonly game: Game, private readonly reactionMs: number, private readonly style: 'flick' | 'drag' = game.mode === 'drag' ? 'drag' : 'flick') {
     this.thumb = new GestureReader(
       () => ({ mode: game.mode, tuning: game.tuning }),
       (e) => {
-        if (e.type === 'flick') game.flick(e.dx, e.dy);
+        if (e.type === 'touch') game.touchStart();
+        if (e.type === 'flick') game.flick(e.dx, e.dy, e.quick);
         if (e.type === 'steer') game.steer(e.dx, e.dy);
       },
     );
@@ -43,7 +45,7 @@ export class Bot {
       this.noticedAt = now;
     }
     if (this.row && now - this.noticedAt >= this.reactionMs) this.goal = this.nearestGap(this.row);
-    if (game.mode === 'flick') this.flickTowardsGoal(now);
+    if (this.style === 'flick') this.flickTowardsGoal(now);
     else this.dragTowardsGoal(now);
   }
 
@@ -77,7 +79,7 @@ export class Bot {
     if (dx === 0 && dy === 0) return;
     this.stroke = { dx, dy, start: now };
     this.at = { c: this.at.c + dx, r: this.at.r + dy };
-    this.readyAt = now + this.betweenFlicksMs;
+    this.readyAt = now + BETWEEN_FLICKS_MS;
     this.thumb.down(++this.id, 215, 600, now, SCREEN);
   }
 
@@ -96,9 +98,9 @@ export class Bot {
   }
 }
 
-export function playRun(seed: number, mode: ControlMode, tuning: Tuning, metres: number, reactionMs: number): Game {
+export function playRun(seed: number, mode: ControlMode, tuning: Tuning, metres: number, reactionMs: number, style?: 'flick' | 'drag'): Game {
   const game = new Game(seed, mode, tuning);
-  const bot = new Bot(game, reactionMs);
+  const bot = new Bot(game, reactionMs, style);
   game.start(seed);
   while (game.phase === 'running' && game.s < metres) {
     bot.update(game.time * 1000);

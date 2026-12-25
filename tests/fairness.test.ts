@@ -34,23 +34,26 @@ describe('fairness', () => {
     }
   });
 
-  for (const mode of ['flick', 'drag'] as const) {
-    it(`${mode}: a player with 300 ms reactions survives 12 km on 40 courses`, () => {
+  for (const [name, mode, style] of [
+    ['flick', 'flick', 'flick'], ['drag', 'drag', 'drag'],
+    ['combo, flicking', 'combo', 'flick'], ['combo, sliding', 'combo', 'drag'],
+  ] as const) {
+    it(`${name}: a player with 300 ms reactions survives 12 km on 40 courses`, () => {
       for (const seed of seeds(40)) {
-        const game = playRun(seed, mode, defaultTuning(), 12000, REACTION_MS);
+        const game = playRun(seed, mode, defaultTuning(), 12000, REACTION_MS, style);
         expect({ seed, phase: game.phase, at: game.distance }).toMatchObject({ phase: 'running' });
       }
     }, 60_000);
 
-    it(`${mode}: survives at top speed from the first metre`, () => {
+    it(`${name}: survives at top speed from the first metre`, () => {
       const t = { ...defaultTuning(), startSpeed: defaultTuning().topSpeed, rampDistance: 500 };
       for (const seed of seeds(40)) {
-        const game = playRun(seed, mode, t, 12000, REACTION_MS);
+        const game = playRun(seed, mode, t, 12000, REACTION_MS, style);
         expect({ seed, phase: game.phase, at: game.distance }).toMatchObject({ phase: 'running' });
       }
     }, 60_000);
 
-    it(`${mode}: survives the hardest speed settings in the tuning panel`, () => {
+    it(`${name}: survives the hardest speed settings in the tuning panel`, () => {
       const t: Tuning = {
         ...defaultTuning(),
         startSpeed: field('startSpeed').max, topSpeed: field('topSpeed').max,
@@ -58,7 +61,7 @@ describe('fairness', () => {
         rowSeconds: field('rowSeconds').min,
       };
       for (const seed of seeds(20)) {
-        const game = playRun(seed, mode, t, 12000, REACTION_MS);
+        const game = playRun(seed, mode, t, 12000, REACTION_MS, style);
         expect({ seed, phase: game.phase, at: game.distance }).toMatchObject({ phase: 'running' });
       }
     }, 60_000);

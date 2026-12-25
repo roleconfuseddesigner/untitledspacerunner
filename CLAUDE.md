@@ -8,7 +8,8 @@ Mood images are in `reference/` (for Stage 4, not before).
 
 ## Current stage
 Stage 1: flight feel, with grey boxes.
-Status: built. Waiting for the owner's feedback. Do not start Stage 2 without it.
+Status: built. Combo controls added after the first feedback and now the
+default. Waiting for more feedback. Do not start Stage 2 without it.
 
 Stages: 1 flight feel, 2 iPhone stress test, 3 choose engine (Three.js or
 Godot), 4 one finished biome, 5 combat, upgrades and one boss, 6 town,

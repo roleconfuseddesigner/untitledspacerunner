@@ -1,6 +1,6 @@
 import { clamp } from './maths';
 
-export type ControlMode = 'flick' | 'drag';
+export type ControlMode = 'combo' | 'flick' | 'drag';
 
 export interface Tuning {
   startSpeed: number;
@@ -17,6 +17,8 @@ export interface Tuning {
   flickMoveTime: number;
   dragSensitivity: number;
   dragSmoothing: number;
+  comboFlickTime: number;
+  comboFlickSpeed: number;
   dashFlickSpeed: number;
   dashDistance: number;
   dashTime: number;
@@ -26,7 +28,7 @@ export interface Tuning {
 
 export interface TuningField {
   key: keyof Tuning;
-  group: 'Speed' | 'Camera' | 'Flick' | 'Drag' | 'Dash';
+  group: 'Speed' | 'Camera' | 'Flick' | 'Slide' | 'Combo' | 'Dash';
   label: string;
   unit: string;
   min: number;
@@ -50,8 +52,10 @@ export const TUNING_FIELDS: readonly TuningField[] = [
   { key: 'boostFov', group: 'Camera', label: 'Extra view when boosting', unit: '°', min: 0, max: 30, step: 1, value: 16 },
   { key: 'flickDistance', group: 'Flick', label: 'Flick length needed', unit: 'px', min: 10, max: 70, step: 1, value: 24 },
   { key: 'flickMoveTime', group: 'Flick', label: 'Time to change position', unit: 's', min: 0.06, max: 0.3, step: 0.01, value: 0.16 },
-  { key: 'dragSensitivity', group: 'Drag', label: 'Steering sensitivity', unit: 'm/px', min: 0.015, max: 0.12, step: 0.005, value: 0.045 },
-  { key: 'dragSmoothing', group: 'Drag', label: 'Steering smoothness', unit: 's', min: 0, max: 0.2, step: 0.01, value: 0.05 },
+  { key: 'dragSensitivity', group: 'Slide', label: 'Steering sensitivity', unit: 'm/px', min: 0.015, max: 0.12, step: 0.005, value: 0.045 },
+  { key: 'dragSmoothing', group: 'Slide', label: 'Steering smoothness', unit: 's', min: 0, max: 0.2, step: 0.01, value: 0.05 },
+  { key: 'comboFlickTime', group: 'Combo', label: 'Longest touch that counts as a flick', unit: 's', min: 0.1, max: 0.4, step: 0.01, value: 0.22 },
+  { key: 'comboFlickSpeed', group: 'Combo', label: 'Flick speed needed after a slide', unit: 'px/s', min: 200, max: 1500, step: 25, value: 600 },
   { key: 'dashFlickSpeed', group: 'Dash', label: 'Flick speed needed', unit: 'px/s', min: 200, max: 1500, step: 25, value: 550 },
   { key: 'dashDistance', group: 'Dash', label: 'Distance', unit: 'm', min: 2, max: 9, step: 0.2, value: 6 },
   { key: 'dashTime', group: 'Dash', label: 'Duration', unit: 's', min: 0.08, max: 0.4, step: 0.01, value: 0.18 },

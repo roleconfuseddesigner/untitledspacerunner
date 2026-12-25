@@ -7,7 +7,7 @@ import { playRun } from './bot';
 const row = (over: Partial<Row> = {}): Row => ({
   s: 100, route: 0, cleared: false, shapes: [{ c0: 0, c1: 0, r0: -1, r1: 1 }], blocked: [], ...over,
 });
-const newGame = (mode: 'flick' | 'drag' = 'flick', seed = 1): Game => {
+const newGame = (mode: 'combo' | 'flick' | 'drag' = 'flick', seed = 1): Game => {
   const g = new Game(seed, mode, defaultTuning());
   g.start(seed);
   return g;
@@ -137,7 +137,7 @@ describe('restart and pause', () => {
 
   it('gives at least one second of clear space on resume, wherever you pause', () => {
     for (let seed = 1; seed <= 15; seed++) {
-      for (const mode of ['flick', 'drag'] as const) {
+      for (const mode of ['combo', 'flick', 'drag'] as const) {
         for (const at of [100, 900, 2500, 6000]) {
           const g = playRun(seed, mode, defaultTuning(), at, 300);
           g.pause();

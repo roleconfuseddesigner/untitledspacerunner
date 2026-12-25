@@ -54,6 +54,8 @@ export class Game {
   private slideY = still();
   private targetX = 0;
   private targetY = 0;
+  /** Where the ship was aimed when this touch began, and how long ago. */
+  private touch = { x: 0, y: 0, age: Infinity };
   private dash: { fromX: number; fromY: number; toX: number; toY: number; time: number } | null = null;
 
   constructor(seed: number, mode: ControlMode, public tuning: Tuning) {
@@ -88,6 +90,7 @@ export class Game {
     this.slideX = still();
     this.slideY = still();
     this.targetX = this.targetY = 0;
+    this.touch = { x: 0, y: 0, age: Infinity };
     this.dash = null;
     this.previous = { s: 0, x: 0, y: 0 };
   }
@@ -119,16 +122,23 @@ export class Game {
     const r = Math.round(clamp(this.y / LANE_Y, -1, 1));
     this.slideX = { from: this.x, to: c * LANE_X, time: 0, duration: this.tuning.flickMoveTime };
     this.slideY = { from: this.y, to: r * LANE_Y, time: 0, duration: this.tuning.flickMoveTime };
-    this.targetX = this.x;
-    this.targetY = this.y;
+    this.targetX = mode === 'combo' ? this.slideX.to : this.x;
+    this.targetY = mode === 'combo' ? this.slideY.to : this.y;
+    this.touch.age = Infinity;
   }
 
-  /** A flick. dy is positive upwards. */
-  flick(dx: number, dy: number): void {
+  /** A thumb has landed. Flicks in Combo are measured from here. */
+  touchStart(): void {
+    this.touch = { x: this.targetX, y: this.targetY, age: 0 };
+  }
+
+  /** A flick. dy is positive upwards. `quick` means it was the whole touch. */
+  flick(dx: number, dy: number, quick = false): void {
     if (this.phase !== 'running') return;
     const sideways = Math.abs(dx) >= Math.abs(dy);
     if (sideways && dx !== 0) this.lastSideFlick = dx > 0 ? 1 : -1;
     if (this.mode === 'drag') return this.startDash(dx, dy);
+    if (this.mode === 'combo') return this.snap(dx, dy, sideways, quick);
     // A second flick mid-move simply extends the slide, so none are lost.
     const lane = sideways ? LANE_X : LANE_Y;
     const old = sideways ? this.slideX : this.slideY;
@@ -141,10 +151,30 @@ export class Game {
 
   /** Thumb movement in screen pixels. dy is positive upwards. */
   steer(dx: number, dy: number): void {
-    if (this.phase !== 'running' || this.mode !== 'drag' || this.dash) return;
+    if (this.phase !== 'running' || this.mode === 'flick' || this.dash) return;
     const k = this.tuning.dragSensitivity;
     this.targetX = clamp(this.targetX + dx * k, -LANE_X, LANE_X);
     this.targetY = clamp(this.targetY + dy * k, -LANE_Y, LANE_Y);
+  }
+
+  /**
+   * Combo's flick: land exactly on a track. A quick flick moves one track from
+   * where the touch began, so the bit of sliding inside it never matters.
+   * A flick at the end of a slide lands on the next track in its path.
+   */
+  private snap(dx: number, dy: number, sideways: boolean, quick: boolean): void {
+    const from = quick ? this.touch : { x: this.targetX, y: this.targetY };
+    // Already nearly on a track? Then a quick flick means the one beyond it.
+    const slack = quick ? 0.3 : 0.02;
+    const next = (at: number, lane: number, way: number): number =>
+      clamp(way > 0 ? Math.ceil(at / lane + slack) : Math.floor(at / lane - slack), -1, 1) * lane;
+    const nearest = (at: number, lane: number): number => clamp(Math.round(at / lane), -1, 1) * lane;
+    this.targetX = sideways ? next(from.x, LANE_X, dx) : nearest(from.x, LANE_X);
+    this.targetY = sideways ? nearest(from.y, LANE_Y) : next(from.y, LANE_Y, dy);
+    const duration = this.tuning.flickMoveTime;
+    this.slideX = { from: this.x, to: this.targetX, time: 0, duration };
+    this.slideY = { from: this.y, to: this.targetY, time: 0, duration };
+    this.touch.age = Infinity;
   }
 
   private startDash(dx: number, dy: number): void {
@@ -212,6 +242,7 @@ export class Game {
   }
 
   private move(dt: number): void {
+    this.touch.age += dt;
     if (this.mode === 'flick') {
       for (const a of [this.slideX, this.slideY]) a.time = Math.min(a.duration, a.time + dt);
       this.x = slideValue(this.slideX);
@@ -231,9 +262,25 @@ export class Game {
       }
       return;
     }
+    if (this.mode === 'combo' && this.slideX.time < this.slideX.duration) {
+      // Snapping. A new slide of the thumb bends the move, with no jolt.
+      this.slideX.to = this.targetX;
+      this.slideY.to = this.targetY;
+      for (const a of [this.slideX, this.slideY]) a.time = Math.min(a.duration, a.time + dt);
+      this.x = slideValue(this.slideX);
+      this.y = slideValue(this.slideY);
+      return;
+    }
+    let toX = this.targetX;
+    let toY = this.targetY;
+    if (this.mode === 'combo' && this.touch.age < this.tuning.comboFlickTime) {
+      // This may still turn out to be a flick, so don't overshoot its track.
+      toX = clamp(toX, this.touch.x - LANE_X, this.touch.x + LANE_X);
+      toY = clamp(toY, this.touch.y - LANE_Y, this.touch.y + LANE_Y);
+    }
     const k = approach(dt, this.tuning.dragSmoothing);
-    this.x += (this.targetX - this.x) * k;
-    this.y += (this.targetY - this.y) * k;
+    this.x += (toX - this.x) * k;
+    this.y += (toY - this.y) * k;
   }
 
   private collide(): void {

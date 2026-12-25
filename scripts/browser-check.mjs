@@ -113,7 +113,7 @@ const autopilot = (page) => page.evaluate(() => {
     if (g.phase !== 'running') return;
     const row = g.rowsAhead(g.s + 300).find((r) => r.s + 3 > g.s);
     if (!row) return;
-    const c = Math.round(g.slideX.to / 4.4), r = Math.round(g.slideY.to / 3.6);
+    const c = Math.round(g.targetX / 4.4), r = Math.round(g.targetY / 3.6);
     let best = null, cost = 99;
     for (let i = 0; i < 9; i++) {
       const gc = (i % 3) - 1, gr = Math.floor(i / 3) - 1, d = Math.abs(gc - c) + Math.abs(gr - r);
@@ -132,12 +132,12 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
 
   // Real touches, including one that starts on the pause button.
   await swipe(cdp, 215, 600, 60, 0);
-  assert.equal(await page.evaluate(() => window.__game.slideX.to), 4.4);
+  assert.equal(await page.evaluate(() => window.__game.targetX), 4.4);
   const pause = await page.locator('#pause').boundingBox();
   await swipe(cdp, pause.x + 22, pause.y + 22, -60, 0);
   await page.waitForTimeout(80);
   assert.equal(await phase(page), 'running');
-  assert.equal(await page.evaluate(() => window.__game.slideX.to), 0);
+  assert.equal(await page.evaluate(() => window.__game.targetX), 0);
 
   await autopilot(page);
   for (const [shot, s] of [['2-early', 150], ['3-cruise', 330]]) {
@@ -199,12 +199,24 @@ for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?de
   assert.ok((await page.locator('#panel textarea').count()) === 1 || (await page.getByText('Copied').count()) === 1);
   await page.getByRole('button', { name: 'Done' }).tap();
 
+  // Combo: a slow slide rests between tracks.
+  await page.touchscreen.tap(215, 300);
+  await page.evaluate(() => window.__game.course.rows.forEach((r) => (r.cleared = true)));
+  await swipe(cdp, 215, 600, 45, 0, { steps: 10, wait: 50 });
+  await page.waitForTimeout(300);
+  const rest = await page.evaluate(() => window.__game.x);
+  assert.ok(rest > 1 && rest < 3, `rests between tracks, got ${rest}`);
+  await page.screenshot({ path: `artifacts/${name}-12-combo-between.png` });
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+
   // Drag mode: steer, then dash.
   await page.getByRole('button', { name: 'Drag' }).tap();
   await page.touchscreen.tap(215, 300);
   await page.evaluate(() => window.__game.course.rows.forEach((r) => (r.cleared = true)));
+  const start = await page.evaluate(() => window.__game.targetX);
   await swipe(cdp, 215, 600, -40, 0, { steps: 8, wait: 40 });
-  assert.ok((await page.evaluate(() => window.__game.targetX)) < -0.5);
+  const moved = (await page.evaluate(() => window.__game.targetX)) - start;
+  assert.ok(Math.abs(moved + 1.8) < 0.05, `drag moved ${moved}`);
   // Count dashes, as a slow test machine may miss the brief dash itself.
   await page.evaluate(() => {
     const g = window.__game, flick = g.flick.bind(g);

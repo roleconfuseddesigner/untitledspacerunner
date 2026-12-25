@@ -2,7 +2,9 @@ import type { ControlMode, Tuning } from './tuning';
 
 /** Everything a thumb can mean. y and dy are positive upwards. */
 export type GestureEvent =
-  | { type: 'flick'; dx: number; dy: number }
+  | { type: 'touch' }
+  /** `quick` means the whole touch was one short stroke. */
+  | { type: 'flick'; dx: number; dy: number; quick: boolean }
   | { type: 'steer'; dx: number; dy: number }
   | { type: 'tap'; startedAt: number }
   | { type: 'swipeEnd'; startedAt: number };
@@ -30,6 +32,8 @@ const TAP_TRAVEL = 12;
 const TAP_MS = 400;
 const FLICK_WINDOW_MS = 200;
 const DASH_WINDOW_MS = 90;
+/** Short, so the slow slide before a flick doesn't water it down. */
+const COMBO_WINDOW_MS = 55;
 
 /** Turns raw touches into flicks, steering and taps. Times are in ms. */
 export class GestureReader {
@@ -46,7 +50,10 @@ export class GestureReader {
     if (screen.homeArea > 0 && y >= screen.height - screen.homeArea) return false;
     const start = { x, y, t };
     this.touches.set(id, { start, samples: [start], flicked: false, furthest: 0 });
-    this.steering ??= id;
+    if (this.steering === null) {
+      this.steering = id;
+      this.emit({ type: 'touch' });
+    }
     return true;
   }
 
@@ -56,7 +63,7 @@ export class GestureReader {
     const last = touch.samples[touch.samples.length - 1]!;
     this.track(touch, x, y, t);
     const { mode, tuning } = this.settings();
-    if (mode === 'drag') {
+    if (mode !== 'flick') {
       if (this.steering === id && (x !== last.x || y !== last.y)) {
         this.emit({ type: 'steer', dx: x - last.x, dy: last.y - y });
       }
@@ -70,7 +77,8 @@ export class GestureReader {
     if (!touch) return;
     this.move(id, x, y, t);
     const { mode, tuning } = this.settings();
-    if (mode === 'drag') this.tryDash(touch, t, tuning);
+    if (mode === 'drag') this.tryRelease(touch, t, tuning.flickDistance * 0.75, tuning.dashFlickSpeed, DASH_WINDOW_MS);
+    if (mode === 'combo' && this.steering === id) this.tryCombo(touch, t, tuning);
     this.forget(id);
     const startedAt = touch.start.t;
     if (touch.furthest <= TAP_TRAVEL && t - startedAt <= TAP_MS) this.emit({ type: 'tap', startedAt });
@@ -107,20 +115,34 @@ export class GestureReader {
     const dy = from.y - now.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < tuning.flickDistance) return;
     touch.flicked = true;
-    this.emit({ type: 'flick', dx, dy });
+    this.emit({ type: 'flick', dx, dy, quick: true });
   }
 
-  /** In Drag, a dash is letting go while the thumb is still moving fast. */
-  private tryDash(touch: Touch, t: number, tuning: Tuning): void {
-    const recent = touch.samples.filter((p) => t - p.t <= DASH_WINDOW_MS);
+  /**
+   * In Combo, a short stroke is always a flick, however gentle. After a longer
+   * slide, only letting go at speed is. Everything else is steering.
+   */
+  private tryCombo(touch: Touch, t: number, tuning: Tuning): void {
+    if (t - touch.start.t > tuning.comboFlickTime * 1000) {
+      return this.tryRelease(touch, t, tuning.flickDistance, tuning.comboFlickSpeed, COMBO_WINDOW_MS);
+    }
+    const end = touch.samples[touch.samples.length - 1]!;
+    const dx = end.x - touch.start.x;
+    const dy = touch.start.y - end.y;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) >= tuning.flickDistance) this.emit({ type: 'flick', dx, dy, quick: true });
+  }
+
+  /** A flick made by letting go while the thumb is still moving fast. */
+  private tryRelease(touch: Touch, t: number, distance: number, speed: number, windowMs: number): void {
+    const recent = touch.samples.filter((p) => t - p.t <= windowMs);
     const from = recent[0]!;
     const to = recent[recent.length - 1]!;
     const dx = to.x - from.x;
     const dy = from.y - to.y;
     const travel = Math.hypot(dx, dy);
     const seconds = Math.max(0.016, (to.t - from.t) / 1000);
-    if (travel >= tuning.flickDistance * 0.75 && travel / seconds >= tuning.dashFlickSpeed) {
-      this.emit({ type: 'flick', dx, dy });
+    if (travel >= distance && travel / seconds >= speed) {
+      this.emit({ type: 'flick', dx, dy, quick: false });
     }
   }
 }
