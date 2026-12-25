@@ -1,66 +1,98 @@
 import * as THREE from 'three/webgpu';
+import { abs, attribute, color, exp, float, Fn, max, mix, sin, smoothstep, uniform, vec3, vec4 } from 'three/tsl';
 import type { Vec3 } from '../sim/track';
+import { PALETTE } from './look';
 
 const POINTS = 30;
+/** Half the ribbon's width in metres. It widens from the engine to the far end. */
+const width = (along: number): number => 0.62 + 1.5 * along;
 
 export interface TrailPoint {
   centre: Vec3;
   right: Vec3;
 }
 
-/** One flat ribbon of light, fading along its length. */
-class Ribbon {
-  readonly mesh: THREE.Mesh;
+/**
+ * One engine's beam: a white-hot core, a crimson body and a soft glow. All of
+ * it is one flat ribbon, painted across its width by the shader, so the beams
+ * never stack up see-through layers.
+ */
+export class Trail {
+  static readonly points = POINTS;
+  readonly group = new THREE.Group();
   private readonly position = new THREE.BufferAttribute(new Float32Array(POINTS * 6), 3);
+  /** Metres flown, so the streaks run only when the ship does. */
+  private readonly flown = uniform(0);
+  private last: Vec3 | null = null;
 
-  constructor(color: number, alpha: number, private readonly width: number, private readonly spread: number, order: number) {
+  constructor() {
     const geometry = new THREE.BufferGeometry();
-    const c = new THREE.Color(color);
-    const colors = new Float32Array(POINTS * 8);
+    const place = new Float32Array(POINTS * 4);
     const index: number[] = [];
     for (let i = 0; i < POINTS; i++) {
-      const fade = alpha * (1 - i / (POINTS - 1)) ** 1.2;
-      for (const k of [0, 1]) colors.set([c.r, c.g, c.b, fade], (i * 2 + k) * 4);
+      const along = i / (POINTS - 1);
+      place.set([-width(along), along, width(along), along], i * 4);
       if (i > 0) index.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2);
     }
     this.position.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('position', this.position);
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+    geometry.setAttribute('place', new THREE.BufferAttribute(place, 2));
     geometry.setIndex(index);
-    const material = new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-    });
-    this.mesh = new THREE.Mesh(geometry, material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = order;
+    const mesh = new THREE.Mesh(geometry, this.material());
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 1;
+    this.group.add(mesh);
   }
 
   update(points: readonly TrailPoint[], origin: Vec3): void {
     const a = this.position.array as Float32Array;
     points.forEach(({ centre, right }, i) => {
-      const w = this.width + this.spread * (i / POINTS);
+      const w = width(i / (POINTS - 1));
       for (let k = 0; k < 3; k++) {
         a[i * 6 + k] = centre[k]! - origin[k]! - right[k]! * w;
         a[i * 6 + 3 + k] = centre[k]! - origin[k]! + right[k]! * w;
       }
     });
     this.position.needsUpdate = true;
-  }
-}
-
-export class Trail {
-  static readonly points = POINTS;
-  readonly group = new THREE.Group();
-  private readonly ribbons = [
-    new Ribbon(0xff1f40, 0.92, 0.17, 0.2, 1),
-    new Ribbon(0xffb3b0, 0.95, 0.06, 0.04, 2),
-  ];
-
-  constructor() {
-    this.group.add(...this.ribbons.map((r) => r.mesh));
+    const l = this.last ?? origin;
+    // Slower than the ship really flies: at full speed the streaks would strobe.
+    const moved = Math.hypot(origin[0] - l[0], origin[1] - l[1], origin[2] - l[2]);
+    this.flown.value = (this.flown.value + Math.min(moved, 5) * 0.12) % 1000;
+    this.last = [...origin];
   }
 
-  update(points: readonly TrailPoint[], origin: Vec3): void {
-    for (const r of this.ribbons) r.update(points, origin);
+  private material(): THREE.Material {
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    m.colorNode = Fn(() => {
+      // Metres from the middle, and 0 to 1 along the length. Real metres keep
+      // the lines straight where the ribbon widens.
+      const place = attribute<'vec2'>('place', 'vec2');
+      const along = place.y;
+      const x = abs(place.x);
+      const half = along.mul(0.8).add(0.18);
+      const across = x.div(half);
+
+      const body = smoothstep(1.05, 0.95, across);
+      const glow = exp(max(x.sub(half), 0).mul(-6)).mul(smoothstep(1, 0.5, x.div(along.mul(1.5).add(0.62)))).mul(0.4);
+      // White at the engine, cooling to coral and then crimson.
+      const cooling = exp(along.mul(-7));
+      const heat = exp(across.mul(across).mul(-7)).mul(cooling.mul(0.55).add(0.45));
+      const pulse = sin(along.mul(30).sub(this.flown)).mul(0.08).add(1);
+      const deep = mix(color(0xe01a45), color(PALETTE.crimson), cooling);
+      const warm = mix(deep, color(0xff8a86), smoothstep(0.02, 0.42, heat.mul(pulse)));
+      const hot = mix(warm, vec3(1, 0.95, 0.92), smoothstep(0.4, 0.8, heat.mul(pulse)));
+
+      // Fine bright lines run beside the core and just outside the body.
+      const thin = (at: number, thick: number) => smoothstep(thick, thick * 0.4, abs(place.x.div(half).sub(at)));
+      const lines = max(max(thin(0.8, 0.05), thin(-0.8, 0.05)), max(thin(-1.32, 0.05), thin(1.5, 0.04)).mul(0.7));
+      const paint = mix(hot, color(0xffa39f), lines.mul(0.65));
+
+      // Further back the beam breaks up into streaks.
+      const gaps = sin(place.x.div(half).mul(23)).mul(sin(place.x.div(half).mul(9).add(1.3))).mul(0.5).add(0.5);
+      const broken = smoothstep(0.12, 0.7, along).mul(gaps).mul(0.85);
+      const fade = float(1).sub(along).pow(1.3);
+      return vec4(paint, max(max(body.mul(0.95), glow), lines.mul(0.6)).mul(fade).mul(float(1).sub(broken)));
+    })();
+    return m;
   }
 }
