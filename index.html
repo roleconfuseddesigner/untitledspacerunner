@@ -21,24 +21,25 @@
         <div id="score">
           <div id="distance"><span id="distance-value">0</span><small>m</small></div>
           <div id="shields" role="img"></div>
-          <div id="meter"><i></i><b class="gem"></b></div>
         </div>
+        <div id="powers"></div>
         <button id="pause" type="button" aria-label="Pause"><i></i><i></i></button>
         <div id="fps"></div>
+        <div id="level"><strong>Lv 1</strong><div id="meter"><i></i><b class="gem"></b></div><div id="gold" role="img" aria-label="Gold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2.5 8 4.5v10l-8 4.5-8-4.5V7zM12 8l3 4-3 4-3-4z"/></svg><span>0</span></div></div>
+        <p id="hint" hidden>Green fills your level bar</p>
         <div id="boss" hidden>
           <b class="gem"></b>
           <div><i></i></div>
           <span>The Warden</span>
         </div>
-        <div id="fork" hidden>
-          <div class="side" data-side="-1"><b class="gem"></b><span>Guns</span></div>
-          <div class="side" data-side="1"><span>Hull</span><b class="gem"></b></div>
+        <div id="fork" role="img" aria-label="The track splits" hidden>
+          <div class="side" data-side="-1"><b class="gem"></b></div>
+          <div class="side" data-side="1"><b class="gem"></b></div>
         </div>
-        <div id="gate" hidden></div>
         <div id="note"><b class="gem"></b><strong></strong><span></span></div>
       </div>
       <div id="screen" data-phase="loading">
-        <div class="card">
+        <div class="sheet">
           <p id="why"></p>
           <h1 id="title" aria-label="Untitled Flight"><span class="small">Untitled</span><span class="large">Fl<span class="i">ı</span>ght</span></h1>
           <p id="result"></p>
@@ -48,6 +49,11 @@
           <p id="prompt">Loading</p>
         </div>
       </div>
+      <section id="levelup" aria-labelledby="levelup-title" hidden>
+        <h2 id="levelup-title">Level up</h2>
+        <div id="cards"></div>
+        <button id="reroll" type="button" data-index="3"></button>
+      </section>
       <div id="turn">Turn your phone upright</div>
       <section id="panel" hidden aria-label="Tuning"></section>
     </div>

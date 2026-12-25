@@ -9,6 +9,7 @@ import { Game, STEP_SECONDS } from './sim/game';
 import { GestureReader, type GestureEvent } from './sim/gesture';
 import type { ControlMode } from './sim/tuning';
 import { Hud } from './ui/hud';
+import { LevelUp, REROLL, settle } from './ui/levelup';
 import { Panel } from './ui/panel';
 
 const params = new URLSearchParams(location.search);
@@ -34,6 +35,8 @@ let bestBefore = 0;
 let crashedAt = 0;
 let dirty = true;
 let lastTouchWasSwipe = false;
+/** Seconds since the last level up. The game eases back to full speed. */
+let sinceChoice = Infinity;
 
 const showState = (): void => {
   hud.showScreen(game, newBest, game.phase === 'crashed' ? bestBefore : save.best[game.mode]);
@@ -42,6 +45,7 @@ const showState = (): void => {
 
 const startRun = (): void => {
   newBest = false;
+  sinceChoice = Infinity;
   game.start(newSeed());
   showState();
 };
@@ -53,6 +57,24 @@ const pause = (): void => {
   gestures.reset();
   showState();
 };
+
+const choose = (index: number): void => {
+  if (game.phase !== 'choosing') return;
+  if (index === REROLL) {
+    game.reroll();
+    return;
+  }
+  game.choose(index);
+  sinceChoice = 0;
+  gestures.reset();
+  if (!save.taught) {
+    save.taught = true;
+    store.write();
+  }
+  showState();
+  allowSound();
+};
+const levelUp = new LevelUp(choose);
 
 /** A tap or short swipe on an open screen moves the game on. */
 const advance = (startedAt: number): void => {
@@ -107,7 +129,7 @@ window.addEventListener('pointerdown', (e) => {
   if (inPanel(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
   touched = true;
   // Buttons on a card are only buttons. In flight, a flick may start on one.
-  if (onButton(e) && game.phase !== 'running') return;
+  if ((onButton(e) && game.phase !== 'running') || game.phase === 'choosing') return;
   const used = gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp, { height: app.clientHeight, homeArea });
   const r = hud.score.getBoundingClientRect();
   if (used && started && e.clientX <= r.right && e.clientY <= r.bottom) {
@@ -166,6 +188,11 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') panel.close();
     return;
   }
+  if (game.phase === 'choosing') {
+    if (['1', '2', '3'].includes(e.key)) levelUp.press(Number(e.key) - 1, e.timeStamp);
+    else if (e.key === 'r') levelUp.press(REROLL, e.timeStamp);
+    return;
+  }
   const arrow = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[e.key];
   if (arrow && !e.repeat) game.flick(...arrow);
   else if (e.key === 'p' || e.key === 'Escape') pause();
@@ -177,12 +204,12 @@ window.addEventListener('keydown', (e) => {
 
 const leave = (): void => {
   pause();
-  // The crash card may still be ringing out.
+  // The crash card may still be ringing out. A level up stays as it is.
   sound.rest();
 };
 document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
 window.addEventListener('pagehide', leave);
-window.addEventListener('blur', pause);
+window.addEventListener('blur', leave);
 const sideways = matchMedia('(orientation: landscape) and (max-height: 500px) and (pointer: coarse)');
 sideways.addEventListener('change', () => { if (sideways.matches) pause(); });
 
@@ -245,7 +272,8 @@ async function main(): Promise<void> {
     const dt = Math.min(0.1, gap / 1000);
 
     if (game.phase === 'running') {
-      owed += dt;
+      sinceChoice += dt;
+      owed += dt * settle(sinceChoice);
       while (owed >= STEP_SECONDS && game.phase === 'running') {
         game.step();
         owed -= STEP_SECONDS;
@@ -258,6 +286,12 @@ async function main(): Promise<void> {
         gestures.reset();
         showState();
         sound.rest(CRASH_TAIL_MS);
+      }
+      if ((game.phase as string) === 'choosing') {
+        owed = 0;
+        endHold();
+        gestures.reset();
+        showState();
       }
       frames++;
       worst = Math.max(worst, gap);
@@ -275,7 +309,8 @@ async function main(): Promise<void> {
 
     // Drawing empties the list of effects, so listen to them first.
     sound.update(game, dt);
-    hud.update(game, dt);
+    levelUp.show(game.phase === 'choosing' ? game.combat : null, now);
+    hud.update(game, dt, !save.taught);
     // Nothing moves while paused, so save battery.
     if (started && (dirty || game.phase === 'running' || game.phase === 'crashed')) {
       dirty = false;

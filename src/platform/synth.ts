@@ -193,19 +193,52 @@ export class Synth {
         this.bell(note, 0.05, 0.28, at);
         break;
       }
-      case 'full':
-        [74, 77, 81, 86].forEach((n, i) => this.bell(n, 0.055, 0.5, 0.08 + i * 0.06));
+      case 'levelUp':
+        // A happy climb that lands softly, then leaves you in peace to read.
+        [62, 65, 69, 72, 74, 77, 81].forEach((n, i) => this.bell(n, 0.06 + i * 0.003, i === 6 ? 1.6 : 0.5, i * 0.055));
+        this.hiss({ from: 700, to: 4200, filter: 'bandpass', attack: 0.3, decay: 0.5, gain: 0.04 });
         break;
-      case 'gate':
-        this.bell(74, 0.055, 0.7);
-        this.bell(81, 0.05, 0.8, 0.13);
+      case 'newCards':
+        // Three cards landing, one after another.
+        [0, 0.07, 0.14].forEach((wait, i) => {
+          this.hiss({ from: 2400 + i * 500, filter: 'bandpass', q: 1.2, decay: 0.06, gain: 0.09, at: wait });
+          this.bell([69, 72, 74][i]!, 0.035, 0.3, wait);
+        });
         break;
       case 'fork':
         this.bell(69, 0.055, 0.6);
         this.bell(74, 0.05, 0.6, 0.16);
         break;
-      case 'upgrade':
-        [69, 74, 77, 81].forEach((n, i) => this.bell(n, 0.075, 0.9, i * 0.055));
+      case 'chosen':
+        this.tone({ type: 'triangle', from: hz(50), decay: 0.5, gain: 0.1 });
+        [69, 74, 81].forEach((n, i) => this.bell(n, 0.08, 0.8, i * 0.05));
+        break;
+      case 'overdrive':
+        this.tone({ type: 'sawtooth', from: 147, to: 587, cutoff: 1500, attack: 0.05, decay: 0.45, gain: 0.08 });
+        [74, 81, 86].forEach((n, i) => this.bell(n, 0.05, 0.4, 0.12 + i * 0.05));
+        break;
+      case 'bubble':
+        this.tone({ from: 294, to: 440, attack: 0.08, hold: 0.1, decay: 0.7, gain: 0.09 });
+        this.tone({ from: 298, to: 660, attack: 0.12, hold: 0.1, decay: 0.8, gain: 0.06 });
+        break;
+      case 'magnet':
+        [0, 0.13, 0.26].forEach((wait, i) => this.tone({ type: 'triangle', from: 196, to: 294 + i * 73, attack: 0.02, decay: 0.2, gain: 0.08, at: wait }));
+        break;
+      case 'repair':
+        [65, 69, 72, 77].forEach((n, i) => this.bell(n, 0.065, 0.9, i * 0.09));
+        break;
+      case 'nova':
+        this.hiss({ from: 5200, to: 90, attack: 0.02, decay: 1.2, gain: 0.26 });
+        this.tone({ from: 190, to: 36, decay: 0.9, gain: 0.24 });
+        [74, 81].forEach((n) => this.bell(n, 0.05, 1.4, 0.06));
+        break;
+      case 'pulse':
+        this.tone({ from: 125, to: 62, attack: 0.015, decay: 0.3, gain: 0.13 });
+        this.hiss({ from: 900, to: 260, filter: 'bandpass', attack: 0.02, decay: 0.3, gain: 0.06 });
+        break;
+      case 'graze':
+        this.hiss({ from: 3000, to: 5200, filter: 'bandpass', q: 1.4, attack: 0.02, decay: 0.09, gain: 0.05 });
+        this.bell(86, 0.022, 0.16);
         break;
       case 'fusion':
         [50, 57, 62, 65, 69, 72, 76].forEach((n, i) => this.bell(n, 0.075, 2, i * 0.045));
@@ -246,7 +279,7 @@ export class Synth {
         this.hiss({ from: 1300, to: 60, decay: 1.6, gain: 0.26 });
         break;
       case 'boost':
-        this.hiss({ from: 380, to: 1900, filter: 'bandpass', attack: 0.16, decay: 0.55, gain: 0.08 });
+        this.hiss({ from: 380, to: 1900, filter: 'bandpass', attack: 0.16, decay: 0.55, gain: 0.14 });
         break;
     }
   }

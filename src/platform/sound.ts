@@ -1,6 +1,6 @@
 import type { Game } from '../sim/game';
 import { Rng } from '../sim/rng';
-import { danger, Listener } from './cues';
+import { danger, Listener, type Cue } from './cues';
 import { STEP_LENGTH, writeStep } from './music';
 import { createMaster, createNoise, Engine, Synth } from './synth';
 
@@ -35,6 +35,8 @@ export class Sound {
   private awake = false;
   private timer = 0;
   private readonly listener = new Listener();
+  /** Cues from the moment before audio got going, such as the very first. */
+  private waiting: Cue[] = [];
   private readonly rng = new Rng(23);
   private mood = 0;
   private engineIn = 0;
@@ -73,6 +75,7 @@ export class Sound {
       return;
     }
     this.awake = false;
+    this.waiting.length = 0;
     const { ctx, volume } = this.rig;
     volume.gain.cancelScheduledValues(ctx.currentTime);
     volume.gain.setTargetAtTime(0, ctx.currentTime, FADE_SECONDS / 2);
@@ -84,8 +87,11 @@ export class Sound {
     // Always listen, so switching sound on mid-run doesn't replay old news.
     const cues = this.listener.hear(game);
     const { rig, settings } = this;
-    if (!rig || !this.awake || rig.ctx.state !== 'running') return;
-    if (settings.sounds) for (const cue of cues) rig.cues.play(cue);
+    if (!rig || !this.awake) return;
+    if (settings.sounds) this.waiting = [...this.waiting, ...cues].slice(-6);
+    if (rig.ctx.state !== 'running') return;
+    for (const cue of this.waiting) rig.cues.play(cue);
+    this.waiting.length = 0;
 
     if ((this.engineIn -= dt) <= 0) {
       this.engineIn = ENGINE_EVERY;
@@ -96,7 +102,8 @@ export class Sound {
     // Tension arrives quickly and drains away slowly.
     const target = danger(game);
     this.mood += (target - this.mood) * (1 - Math.exp(-dt / (target > this.mood ? 1.5 : 5)));
-    if (settings.music && game.phase === 'running') this.playMusic(rig);
+    // The music carries on, at its calmest, while you choose an upgrade.
+    if (settings.music && (game.phase === 'running' || game.phase === 'choosing')) this.playMusic(rig);
   }
 
   private playMusic({ ctx, bed }: Rig): void {

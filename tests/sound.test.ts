@@ -19,7 +19,7 @@ const running = () => {
   const kinds = (): CueKind[] => hear().map((c) => c.kind);
   return { game, hear, kinds };
 };
-const effect = (kind: 'boom' | 'spark' | 'hurt' | 'collect', size = 1) => ({ kind, size, d: 20, x: 0, y: 0 });
+const effect = (kind: 'boom' | 'collect' | 'power' | 'nova' | 'graze', size = 1) => ({ kind, size, d: 20, x: 0, y: 0 });
 
 describe('choosing sounds', () => {
   it('says nothing before a run, or twice about the same moment', () => {
@@ -45,8 +45,6 @@ describe('choosing sounds', () => {
     const { game, kinds } = running();
     game.combat.levels.rapid = 3;
     game.combat.levels.spread = 3;
-    game.combat.levels.boost = 3;
-    game.combat.boostTime = 99;
     let guns = 0;
     for (let i = 0; i < 120; i++) {
       game.step();
@@ -67,11 +65,37 @@ describe('choosing sounds', () => {
     expect([collect(0), collect(0.3), collect(0.3), collect(2)]).toEqual([0, 1, 2, 0]);
   });
 
+  it('celebrates a level up once, then new cards, then the choice', () => {
+    const { game, kinds } = running();
+    kinds();
+    game.combat.openChoice();
+    game.phase = 'choosing';
+    expect(kinds()).toEqual(['levelUp']);
+    expect(kinds()).toEqual([]);
+    game.combat.gold = 500;
+    expect(game.reroll()).toBe(true);
+    expect(kinds()).toEqual(['newCards']);
+    game.choose(0);
+    expect(kinds()).toEqual(['chosen']);
+  });
+
+  it('knows which power-up you flew into', () => {
+    const { game, kinds } = running();
+    game.combat.power = { kind: 'magnet', s: 50, x: 0, y: 0 };
+    kinds();
+    game.combat.power = null;
+    game.combat.effects.push(effect('power', 2));
+    expect(kinds()).toEqual(['magnet']);
+    // A shield growing back is the same effect, but smaller.
+    game.combat.effects.push(effect('power', 1), effect('graze'));
+    expect(kinds()).toEqual(['repair', 'graze']);
+  });
+
   it('gives a fusion its own chord instead of the usual chime', () => {
     const { game, kinds } = running();
     kinds();
     game.combat.take('spread', game);
-    expect(kinds()).toEqual(['upgrade']);
+    expect(kinds()).toEqual(['chosen']);
     game.combat.take('rapid', game);
     expect(kinds()).toEqual(['fusion']);
   });

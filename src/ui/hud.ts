@@ -1,5 +1,6 @@
 import type { Game } from '../sim/game';
-import { FUSIONS, MAX_LEVEL, OFFERS, type FusionId, type OfferId, type UpgradeId } from '../sim/upgrades';
+import { FUSIONS, OFFERS, pathLevel, PATHS, type FusionId, type PathId, type UpgradeId } from '../sim/upgrades';
+import { icon, pathStyle, pips } from './icons';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const NOTE_SECONDS = 2;
@@ -13,20 +14,6 @@ const KILLED_BY = {
   shot: 'Shot down',
   beam: 'Caught in a beam',
 } as const;
-
-/** One small line drawing each, on a 24 by 24 grid. */
-const ICONS: Record<OfferId, string> = {
-  spread: 'M12 21V4M12 21 4 7M12 21l8-14M9.5 6.5 12 4l2.5 2.5M4 11V7l3.7 1.5M20 11V7l-3.7 1.5',
-  rapid: 'm5 10 7-7 7 7M5 16l7-7 7 7M5 22l7-7 7 7',
-  seeker: 'M4 21c0-7 2-11 8-12.5M16.5 3 21 7.5 16.5 12 12 7.5zM16.5 7.400v.2',
-  drone: 'm12 4 4 10-4-2.5L8 14zM4 13l2.5 2.5L4 18l-2.5-2.5zM20 13l2.5 2.5L20 18l-2.5-2.5z',
-  ram: 'm12 3 7 13-7-4-7 4zM2 21h6M16 21h6M11 20l2 2',
-  boost: 'm12 2 4.5 7-4.5 7-4.5-7zM12 19v3M7 16v4M17 16v4',
-  repair: 'm12 2 10 10-10 10L2 12zM12 8v8M8 12h8',
-};
-const icon = (id: OfferId): string => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[id]}"/></svg>`;
-/** A row of diamonds: how many you have, out of the most you can have. */
-const pips = (n: number): string => `<span class="pips">${Array.from({ length: MAX_LEVEL }, (_, i) => `<b class="gem${i < n ? '' : ' gone'}"></b>`).join('')}</span>`;
 
 const owned = (game: Game): UpgradeId[] => (Object.keys(game.combat.levels) as UpgradeId[]).filter((id) => game.combat.levels[id] > 0);
 const fusions = (game: Game): string[] => (Object.keys(FUSIONS) as FusionId[]).filter((f) => game.combat.fused(f)).map((f) => FUSIONS[f].name);
@@ -48,7 +35,11 @@ export class Hud {
   private readonly fps = $('fps');
   private readonly fork = $('fork');
   private readonly sides = [...document.querySelectorAll<HTMLElement>('#fork .side')];
-  private readonly gate = $('gate');
+  private readonly level = $('level').querySelector('strong')!;
+  private readonly gold = $('gold').querySelector('span')!;
+  private readonly hint = $('hint');
+  private readonly powers = $('powers');
+  private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private readonly boss = $('boss');
   private readonly bossBar = $('boss').querySelector('i')!;
   private readonly note = $('note');
@@ -65,11 +56,12 @@ export class Hud {
     apply(value);
   }
 
-  update(game: Game, dt: number): void {
+  update(game: Game, dt: number, teach: boolean): void {
     const { combat } = game;
     const alive = game.phase !== 'crashed';
     this.when('distance', game.distance, (n) => (this.distance.textContent = metres(n)));
-    this.when('shields', game.shields, (n) => {
+    this.when('shields', `${game.shields}/${game.maxShields}`, () => {
+      const n = game.shields;
       this.shields.setAttribute('aria-label', `${n} of ${game.maxShields} shields`);
       this.shields.replaceChildren(...Array.from({ length: game.maxShields }, (_, i) => {
         const gem = document.createElement('b');
@@ -78,10 +70,8 @@ export class Hud {
       }));
       this.shields.classList.toggle('last', n === 1);
     });
-    this.when('meter', combat.owed > 0 ? 1 : combat.shards / combat.shardsNeeded, (n) => {
-      this.meter.style.transform = `scaleX(${n})`;
-      this.meter.parentElement!.classList.toggle('full', n === 1);
-    });
+    this.showLevel(game);
+    this.showPowers(game);
 
     const forkOn = game.forkAhead && alive;
     this.when('fork', forkOn, (on) => (this.fork.hidden = !on));
@@ -91,11 +81,8 @@ export class Hud {
       });
     }
 
-    const gate = alive && !forkOn ? combat.gate : null;
-    this.when('gate', gate, () => this.showGate(gate, game));
-    if (gate) {
-      this.when('choice', game.column, (c) => [...this.gate.children].forEach((e, i) => e.classList.toggle('on', i === c + 1)));
-    }
+    // Until your first level up, say what the green shards are for.
+    this.when('hint', teach && game.phase === 'running' && !forkOn && !combat.boss && game.time > 1.5, (on) => (this.hint.hidden = !on));
 
     const parts = combat.enemies.filter((e) => e.kind === 'pod' || e.kind === 'core');
     const bossOn = alive && parts.length > 0;
@@ -116,19 +103,38 @@ export class Hud {
       this.noteLeft = NOTE_SECONDS;
     }
     if (game.phase === 'running') this.noteLeft -= dt;
-    // The gate choices use the same space and matter more.
-    this.when('note', game.phase === 'running' && this.noteLeft > 0 && !gate && !forkOn, (on) => this.note.classList.toggle('on', on));
+    this.when('note', game.phase === 'running' && this.noteLeft > 0 && !forkOn, (on) => this.note.classList.toggle('on', on));
   }
 
-  private showGate(gate: Game['combat']['gate'], game: Game): void {
-    this.gate.hidden = gate === null;
-    if (!gate) return;
-    this.shown.delete('choice');
-    this.gate.innerHTML = gate.offers.map((id, i) => {
-      const level = id === 'repair' ? 0 : game.combat.levels[id];
-      const extra = gate.fusions[i] ? '<em>Fusion</em>' : level > 0 ? pips(level + 1) : '';
-      return `<div>${icon(id)}<strong>${OFFERS[id].name}</strong><span>${OFFERS[id].effect}</span>${extra}</div>`;
-    }).join('');
+  private showLevel(game: Game): void {
+    const { combat, phase } = game;
+    const choosing = phase === 'choosing';
+    this.when('level', combat.level, (n) => (this.level.textContent = `Lv ${n}`));
+    this.when('gold', combat.gold, (n) => (this.gold.textContent = metres(n)));
+    this.when('meter', choosing || combat.owed > 0 ? 1 : combat.shards / combat.shardsNeeded, (n) => {
+      this.meter.style.transform = `scaleX(${n})`;
+      this.meter.parentElement!.classList.toggle('full', n === 1);
+      // A small bounce ties the shard you just caught to this bar.
+      if (n > 0 && phase === 'running' && !this.calm.matches) {
+        this.level.animate([{ transform: 'scale(1.22)' }, { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+      }
+    });
+  }
+
+  /** A ring for each power-up now running. It empties as time runs out. */
+  private showPowers(game: Game): void {
+    const { powers } = game.combat;
+    this.when('powers', powers.map((p) => p.kind).join(), () => {
+      this.powers.innerHTML = powers.map((p) =>
+        `<div>${icon(p.kind)}<svg class="ring" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/><circle class="left" cx="24" cy="24" r="21" pathLength="1"/></svg></div>`).join('');
+      for (const p of powers) this.shown.delete(`power ${p.kind}`);
+    });
+    powers.forEach((p, i) => {
+      // Fifty small steps look smooth and cost far less than one a frame.
+      this.when(`power ${p.kind}`, Math.ceil((p.left / p.full) * 50) / 50, (n) => {
+        this.powers.children[i]!.querySelector<SVGElement>('.left')!.style.strokeDashoffset = `${1 - n}`;
+      });
+    });
   }
 
   setFps(text: string): void {
@@ -138,10 +144,11 @@ export class Hud {
   /** `best` is what there was to beat, so not counting the run just ended. */
   showScreen(game: Game, newBest: boolean, best: number): void {
     const { phase, combat } = game;
-    this.screen.classList.toggle('off', phase === 'running');
+    const inFlight = phase === 'running' || phase === 'choosing';
+    this.screen.classList.toggle('off', inFlight);
     this.screen.dataset.phase = phase;
     this.pause.hidden = phase !== 'running';
-    if (phase === 'running') {
+    if (inFlight) {
       if (game.time === 0) this.noteLeft = 0;
       return;
     }
@@ -160,7 +167,7 @@ export class Hud {
       crashed: '',
     }[phase];
     $('stats').innerHTML = crashed
-      ? [[clock(game.time), 'Time'], [metres(combat.kills), 'Kills'], [combat.upgradesTaken, 'Upgrades']]
+      ? [[clock(game.time), 'Time'], [metres(combat.kills), 'Kills'], [combat.level, 'Level']]
         .map(([n, name]) => `<div><strong>${n}</strong><span>${name}</span></div>`).join('')
       : '';
     this.showBuild(phase === 'ready' ? [] : owned(game), game);
@@ -171,8 +178,11 @@ export class Hud {
     const fused = fusions(game);
     const build = $('build');
     build.setAttribute('aria-label', [...fused, ...ids.map((id) => `${OFFERS[id].name} ${levels[id]}`)].join(', '));
+    const paths = (Object.keys(PATHS) as PathId[]).filter((p) => pathLevel(levels, p) > 0);
+    build.classList.toggle('many', ids.length > 8);
     build.innerHTML = ids.length === 0 ? '' :
-      `<div class="kit">${ids.map((id) => `<div>${icon(id)}<span>${OFFERS[id].name}</span>${pips(levels[id])}</div>`).join('')}</div>` +
+      `<div class="kit">${ids.map((id) => `<div ${pathStyle(OFFERS[id].path)}>${icon(id)}<span>${OFFERS[id].name}</span>${pips(levels[id])}</div>`).join('')}</div>` +
+      `<div class="paths">${paths.map((p) => `<span ${pathStyle(p)}><b class="gem"></b>${PATHS[p].name} ${pathLevel(levels, p)}</span>`).join('')}</div>` +
       (fused.length ? `<div class="fused">${fused.map((name) => `<em>${name}</em>`).join('')}</div>` : '');
   }
 

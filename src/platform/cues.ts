@@ -1,4 +1,4 @@
-import type { Combat, Shot } from '../sim/combat';
+import type { Combat, PowerId, Shot } from '../sim/combat';
 import type { Game } from '../sim/game';
 import { FUSIONS, type FusionId } from '../sim/upgrades';
 
@@ -7,7 +7,8 @@ import { FUSIONS, type FusionId } from '../sim/upgrades';
 
 export type CueKind =
   | 'start' | 'gun' | 'drone' | 'rocket' | 'enemyShot' | 'hit' | 'clang' | 'boom' | 'smash'
-  | 'shard' | 'full' | 'gate' | 'fork' | 'upgrade' | 'fusion' | 'shieldLost' | 'crash'
+  | 'shard' | 'levelUp' | 'newCards' | 'chosen' | 'fusion' | 'fork' | 'shieldLost' | 'crash'
+  | 'overdrive' | 'bubble' | 'magnet' | 'repair' | 'nova' | 'pulse' | 'graze'
   | 'beamWarn' | 'beamFire' | 'bossArrive' | 'coreOpen' | 'bossDown' | 'boost';
 
 export interface Cue {
@@ -24,7 +25,7 @@ export interface Cue {
 
 /** Shortest time between two of the same sound. */
 const GAP: Partial<Record<CueKind, number>> = {
-  gun: 0.075, drone: 0.12, rocket: 0.1, enemyShot: 0.09, hit: 0.07, clang: 0.16, boom: 0.03, smash: 0.05,
+  gun: 0.075, drone: 0.12, rocket: 0.1, enemyShot: 0.09, hit: 0.07, clang: 0.16, boom: 0.03, smash: 0.05, pulse: 0.2, graze: 0.12,
 };
 /** A shard within this long of the last one climbs a note. */
 const CHAIN_SECONDS = 0.9;
@@ -33,13 +34,15 @@ const BOOSTING = 0.4;
 interface Look {
   combat: Combat;
   phase: Game['phase'];
-  shards: number;
+  /** Rises with each set of new cards bought. */
+  rerollCost: number;
   upgrades: number;
   fusions: number;
   bosses: number;
   boss: boolean;
   open: boolean;
-  gate: object | null;
+  /** The power-up waiting on the track, as it is gone once you have it. */
+  power: PowerId | null;
   fork: boolean;
   warning: boolean;
   firing: boolean;
@@ -51,9 +54,9 @@ const countFusions = (c: Combat): number => (Object.keys(FUSIONS) as FusionId[])
 function lookAt(game: Game): Look {
   const c = game.combat;
   return {
-    combat: c, phase: game.phase, shards: c.shards, upgrades: c.upgradesTaken, fusions: countFusions(c),
+    combat: c, phase: game.phase, rerollCost: c.rerollCost, upgrades: c.upgradesTaken, fusions: countFusions(c),
     bosses: c.bossesBeaten, boss: c.boss !== null, open: c.enemies.some((e) => e.kind === 'core' && !e.shut),
-    gate: c.gate, fork: game.forkAhead, warning: c.beams.some((b) => b.warn > 0),
+    power: c.power?.kind ?? null, fork: game.forkAhead, warning: c.beams.some((b) => b.warn > 0),
     firing: c.beams.some((b) => b.warn <= 0), boost: game.boost > BOOSTING,
   };
 }
@@ -68,10 +71,10 @@ export class Listener {
 
   /** Call once a frame, after the rules have moved and before drawing. */
   hear(game: Game): Cue[] {
-    if (game.phase !== 'running' && game.phase !== 'crashed') return [];
+    if (game.phase === 'ready' || game.phase === 'paused') return [];
     const now = lookAt(game);
     const fresh = this.last?.combat !== game.combat;
-    const was = fresh || !this.last ? { ...now, upgrades: 0, fusions: 0, boss: false, gate: null } : this.last;
+    const was = fresh || !this.last ? { ...now, upgrades: 0, fusions: 0, boss: false } : this.last;
     this.last = now;
     // Nothing more to hear once the crash card is up.
     if (!fresh && was.phase === 'crashed') return [];
@@ -92,13 +95,15 @@ export class Listener {
       add('start');
     }
     this.hearShots(game, add);
-    this.hearEffects(game, add);
+    this.hearEffects(game, was.power, add);
 
     const { combat } = game;
-    if (now.shards < was.shards) add('full');
+    if (now.phase === 'choosing') {
+      if (was.phase !== 'choosing') add('levelUp');
+      else if (now.rerollCost > was.rerollCost) add('newCards');
+    }
     if (now.fusions > was.fusions) add('fusion');
-    else if (now.upgrades > was.upgrades) add('upgrade');
-    if (now.gate && now.gate !== was.gate) add('gate');
+    else if (now.upgrades > was.upgrades) add('chosen');
     if (now.fork && !was.fork) add('fork');
     if (now.boost && !was.boost) add('boost');
     if (now.warning && !was.warning) add('beamWarn', { size: combat.beams.find((b) => b.warn > 0)!.warn });
@@ -125,7 +130,7 @@ export class Listener {
     }
   }
 
-  private hearEffects(game: Game, add: (kind: CueKind, more?: Partial<Cue>) => void): void {
+  private hearEffects(game: Game, waiting: PowerId | null, add: (kind: CueKind, more?: Partial<Cue>) => void): void {
     let shards = 0;
     for (const fx of game.combat.effects) {
       const pan = side(fx.x - game.x);
@@ -135,8 +140,12 @@ export class Listener {
       else if (fx.kind === 'clang') add('clang', { pan });
       else if (fx.kind === 'hurt') {
         if (game.phase !== 'crashed') add('shieldLost');
-      } else if (fx.size < 1 && shards < 3) {
-        // Collecting an upgrade is also an effect, but the gate speaks for it.
+      } else if (fx.kind === 'pulse' || fx.kind === 'nova' || fx.kind === 'graze') add(fx.kind);
+      else if (fx.kind === 'power') {
+        // A small one is a shield growing back. Nova makes its own noise.
+        const kind = fx.size < 2 ? 'repair' : waiting;
+        if (kind && kind !== 'nova') add(kind);
+      } else if (shards < 3) {
         this.chain = game.time - this.chainAt < CHAIN_SECONDS ? this.chain + 1 : 0;
         this.chainAt = game.time;
         add('shard', { step: this.chain, delay: shards++ * 0.045 });
