@@ -46,6 +46,8 @@ export const cellIndex = (c: number, r: number): number => c + 1 + 3 * (r + 1);
 
 const pillar = (c: number): Shape => ({ c0: c, c1: c, r0: -1, r1: 1 });
 const beam = (r: number): Shape => ({ c0: -1, c1: 1, r0: r, r1: r });
+const pillars = (c0: number, c1: number): Shape => ({ c0, c1, r0: -1, r1: 1 });
+const beams = (r0: number, r1: number): Shape => ({ c0: -1, c1: 1, r0, r1 });
 const cell = (c: number, r: number): Shape => ({ c0: c, c1: c, r0: r, r1: r });
 
 function pattern(tier: 0 | 1 | 2, ...shapes: Shape[]): Pattern {
@@ -60,8 +62,8 @@ function pattern(tier: 0 | 1 | 2, ...shapes: Shape[]): Pattern {
 export const PATTERNS: readonly Pattern[] = [
   pattern(0, pillar(-1)), pattern(0, pillar(0)), pattern(0, pillar(1)),
   pattern(0, beam(-1)), pattern(0, beam(0)), pattern(0, beam(1)),
-  pattern(1, pillar(-1), pillar(0)), pattern(1, pillar(0), pillar(1)), pattern(1, pillar(-1), pillar(1)),
-  pattern(1, beam(-1), beam(0)), pattern(1, beam(0), beam(1)), pattern(1, beam(-1), beam(1)),
+  pattern(1, pillars(-1, 0)), pattern(1, pillars(0, 1)), pattern(1, pillar(-1), pillar(1)),
+  pattern(1, beams(-1, 0)), pattern(1, beams(0, 1)), pattern(1, beam(-1), beam(1)),
   pattern(1, pillar(0), beam(0)), pattern(1, pillar(-1), beam(-1)), pattern(1, pillar(1), beam(1)),
   pattern(1, pillar(-1), beam(1)), pattern(1, pillar(1), beam(-1)),
   pattern(2, pillar(-1), pillar(1), cell(0, -1)), pattern(2, pillar(-1), pillar(1), cell(0, 1)),

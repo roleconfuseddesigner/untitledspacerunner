@@ -1,0 +1,268 @@
+// Plays the production build in headless Chrome at iPhone size.
+// Usage: npm run build && npm run check:browser   (needs Playwright)
+// Add webgl2, webgpu or offline to run one part. By default all run at once.
+// Screenshots go to artifacts/, which is not committed.
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { preview } from 'vite';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const began = Date.now();
+const PARTS = ['webgl2', 'webgpu', 'offline'];
+const part = process.argv[2];
+if (!part) {
+  const runs = PARTS.map((p) => new Promise((done) => {
+    spawn(process.execPath, [fileURLToPath(import.meta.url), p], { stdio: 'inherit' }).on('exit', done);
+  }));
+  process.exit((await Promise.all(runs)).every((code) => code === 0) ? 0 : 1);
+}
+
+mkdirSync('artifacts', { recursive: true });
+const port = 4180 + PARTS.indexOf(part);
+let server = await preview({ preview: { port, strictPort: true } });
+const url = `http://localhost:${port}/SpaceJam/`;
+// WebGPU needs these flags to survive without a screen. The offline part runs
+// without them on purpose: WebGPU then breaks, which tests the switch to WebGL2.
+const SOFTWARE_GPU = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader'];
+const NO_DISPLAY = ['--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'];
+const browser = await chromium.launch({ args: part === 'webgpu' ? [...SOFTWARE_GPU, ...NO_DISPLAY] : SOFTWARE_GPU });
+const problems = [];
+let closing = false;
+// Caused by taking screenshots, not by the game.
+const HARMLESS = /GPU stall due to ReadPixels/;
+const requests = [];
+
+async function open(query, options = {}) {
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true,
+    // Software WebGPU is slow, so draw fewer pixels.
+    deviceScaleFactor: part === 'webgpu' ? 0.5 : 1, ...options });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const ask = globalThis.GPUAdapter?.prototype.requestDevice;
+    if (ask) GPUAdapter.prototype.requestDevice = async function (...a) {
+      return (window.__device = await ask.apply(this, a));
+    };
+  });
+  page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !HARMLESS.test(m.text()) && problems.push(`${query} ${closing ? '(while closing) ' : ''}${m.text()}`));
+  page.on('pageerror', (e) => problems.push(`${query} ${e}`));
+  page.on('request', (r) => requests.push(r.url()));
+  await page.goto(url + query);
+  await page.getByText('Tap to fly').waitFor();
+  return { page, context, cdp: await context.newCDPSession(page) };
+}
+
+/** Saves what the game really drew, and fails if it is a blank picture. */
+async function capture(page, path) {
+  const data = await page.evaluate(() => window.__capture());
+  const png = Buffer.from(data.split(',')[1], 'base64');
+  writeFileSync(path, png);
+  const colours = await page.evaluate(async (src) => {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = 43;
+    c.height = 93;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, 43, 93);
+    const d = g.getImageData(0, 0, 43, 93).data;
+    const seen = new Set();
+    let crimson = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+      if (d[i] > 190 && d[i + 1] < 110 && d[i + 2] < 130) crimson++;
+    }
+    return { seen: seen.size, crimson };
+  }, data);
+  assert.ok(colours.seen > 15 && colours.crimson > 5, `${path} looks blank: ${JSON.stringify(colours)}`);
+}
+
+const phase = (page) => page.evaluate(() => window.__game.phase);
+const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 30_000, polling: 30 });
+
+async function swipe(cdp, x, y, dx, dy, { steps = 4, wait = 12 } = {}) {
+  const at = (px, py) => [{ x: px, y: py, id: 1 }];
+  // Sent without waiting for replies: a slow test machine would otherwise
+  // stretch a quick flick into a slow one.
+  const sent = [];
+  const send = (type, touchPoints) => sent.push(cdp.send('Input.dispatchTouchEvent', { type, touchPoints }));
+  send('touchStart', at(x, y));
+  for (let i = 1; i <= steps; i++) {
+    await new Promise((r) => setTimeout(r, wait));
+    send('touchMove', at(x + (dx * i) / steps, y + (dy * i) / steps));
+  }
+  send('touchEnd', []);
+  await Promise.all(sent);
+}
+
+/** Skips to just past the first obstacle after s, staying on the same route. */
+const skipTo = (page, s) => page.evaluate((v) => {
+  const g = window.__game;
+  g.course.extendTo(v + 500);
+  g.s = g.course.rows.find((r) => r.s > v && (r.route === 0 || r.route === g.route)).s + 4;
+}, s);
+
+/** Steers to the nearest gap, so long flights can be photographed. */
+const autopilot = (page) => page.evaluate(() => {
+  const g = window.__game;
+  clearInterval(window.__auto);
+  window.__auto = setInterval(() => {
+    if (g.phase !== 'running') return;
+    const row = g.rowsAhead(g.s + 300).find((r) => r.s + 3 > g.s);
+    if (!row) return;
+    const c = Math.round(g.slideX.to / 4.4), r = Math.round(g.slideY.to / 3.6);
+    let best = null, cost = 99;
+    for (let i = 0; i < 9; i++) {
+      const gc = (i % 3) - 1, gr = Math.floor(i / 3) - 1, d = Math.abs(gc - c) + Math.abs(gr - r);
+      if (!row.blocked[i] && d < cost) { best = [gc, gr]; cost = d; }
+    }
+    if (best[0] !== c) g.flick(best[0] - c, 0);
+    if (best[1] !== r) g.flick(0, best[1] - r);
+  }, 25);
+});
+
+for (const [name, query] of [['webgl2', '?debug&seed=7&webgl2'], ['webgpu', '?debug&seed=7']].filter(([n]) => n === part)) {
+  const { page, context, cdp } = await open(query);
+  await page.screenshot({ path: `artifacts/${name}-1-start.png` });
+  await page.touchscreen.tap(215, 500);
+  assert.equal(await phase(page), 'running');
+
+  // Real touches, including one that starts on the pause button.
+  await swipe(cdp, 215, 600, 60, 0);
+  assert.equal(await page.evaluate(() => window.__game.slideX.to), 4.4);
+  const pause = await page.locator('#pause').boundingBox();
+  await swipe(cdp, pause.x + 22, pause.y + 22, -60, 0);
+  await page.waitForTimeout(80);
+  assert.equal(await phase(page), 'running');
+  assert.equal(await page.evaluate(() => window.__game.slideX.to), 0);
+
+  await autopilot(page);
+  for (const [shot, s] of [['2-early', 150], ['3-cruise', 330]]) {
+    await until(page, (v) => window.__game.s > v, s);
+    await page.screenshot({ path: `artifacts/${name}-${shot}.png` });
+    await capture(page, `artifacts/${name}-${shot}-drawn.png`);
+  }
+  await skipTo(page, await page.evaluate(() => window.__game.course.forkNotice - 160));
+  await until(page, () => window.__game.forkAhead);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `artifacts/${name}-4-fork-sign.png` });
+  await capture(page, `artifacts/${name}-4-fork-sign-drawn.png`);
+  await until(page, () => window.__game.s > window.__game.course.fork.start + 70);
+  await page.screenshot({ path: `artifacts/${name}-5-fork-boost.png` });
+  await skipTo(page, await page.evaluate(() => window.__game.course.fork.start + 330));
+  await until(page, () => window.__game.s > window.__game.course.fork.start + 420);
+  await page.screenshot({ path: `artifacts/${name}-6-on-route.png` });
+  // Skip ahead to see it near top speed.
+  for (const from of [3000, 6000]) {
+    await page.evaluate(() => (window.__game.route = 0));
+    await skipTo(page, from);
+    await until(page, (v) => window.__game.s > v + 150, from);
+    await page.screenshot({ path: `artifacts/${name}-7-far-${from}.png` });
+    await capture(page, `artifacts/${name}-7-far-${from}-drawn.png`);
+  }
+
+  // Pause button, resume, then leaving the app.
+  await page.touchscreen.tap(pause.x + 22, pause.y + 22);
+  await until(page, () => window.__game.phase === 'paused');
+  await page.screenshot({ path: `artifacts/${name}-8-paused.png` });
+  await page.touchscreen.tap(215, 400);
+  assert.equal(await phase(page), 'running');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await phase(page), 'paused');
+  await page.touchscreen.tap(215, 400);
+
+  // Crash, then time the restart from tap to the next drawn frame.
+  await page.evaluate(() => clearInterval(window.__auto));
+  await until(page, () => window.__game.phase === 'crashed');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `artifacts/${name}-9-crashed.png` });
+  const before = Date.now();
+  await page.touchscreen.tap(215, 500);
+  await until(page, () => window.__game.phase === 'running' && window.__game.s > 0);
+  const restart = Date.now() - before;
+  assert.ok(restart < 1000, `restart took ${restart} ms`);
+
+  // Hidden panel: hold the distance counter.
+  const score = await page.locator('#score').boundingBox();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: score.x + 40, y: score.y + 20, id: 1 }] });
+  await page.waitForTimeout(1200);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.ok(await page.locator('#panel').isVisible());
+  assert.equal(await phase(page), 'paused');
+  await page.screenshot({ path: `artifacts/${name}-10-panel.png` });
+  const graphics = await page.locator('#panel').getByText('Now using').textContent();
+  await page.getByRole('button', { name: 'Copy settings' }).tap();
+  await page.waitForTimeout(100);
+  assert.ok((await page.locator('#panel textarea').count()) === 1 || (await page.getByText('Copied').count()) === 1);
+  await page.getByRole('button', { name: 'Done' }).tap();
+
+  // Drag mode: steer, then dash.
+  await page.getByRole('button', { name: 'Drag' }).tap();
+  await page.touchscreen.tap(215, 300);
+  await page.evaluate(() => window.__game.course.rows.forEach((r) => (r.cleared = true)));
+  await swipe(cdp, 215, 600, -40, 0, { steps: 8, wait: 40 });
+  assert.ok((await page.evaluate(() => window.__game.targetX)) < -0.5);
+  // Count dashes, as a slow test machine may miss the brief dash itself.
+  await page.evaluate(() => {
+    const g = window.__game, flick = g.flick.bind(g);
+    window.__dashes = 0;
+    g.flick = (dx, dy) => {
+      flick(dx, dy);
+      if (g.invulnerable > 0) window.__dashes++;
+    };
+  });
+  await until(page, () => window.__game.dashCooldown === 0);
+  await swipe(cdp, 215, 600, 90, 0, { steps: 3, wait: 8 });
+  assert.equal(await page.evaluate(() => window.__dashes), 1, 'dash fired');
+  await page.screenshot({ path: `artifacts/${name}-11-drag-dash.png` });
+  assert.ok(graphics.includes(name === 'webgpu' ? 'WebGPU' : 'WebGL2'), graphics);
+
+  // Take the graphics away, as iOS sometimes does.
+  await page.waitForTimeout(500);
+  await page.evaluate((gpu) => {
+    if (gpu) window.__device.destroy();
+    else document.querySelector('canvas').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+  }, name === 'webgpu');
+  await page.getByText('Tap to reload').waitFor();
+  await page.touchscreen.tap(215, 300);
+  await page.getByText('Tap to fly').waitFor();
+  console.log(`${name}: ok. ${graphics} Restart ${restart} ms.`);
+  closing = true;
+  await context.close();
+}
+
+// Offline: load once, stop the server, cut the network, open again.
+if (part === 'offline') {
+  const broken = await open('?debug');
+  await broken.page.waitForURL(/webgl2/);
+  await broken.page.getByText('Tap to fly').waitFor();
+  await broken.page.touchscreen.tap(215, 500);
+  await capture(broken.page, 'artifacts/fallback-drawn.png');
+  await broken.context.close();
+  console.log('broken WebGPU switches to WebGL2: ok');
+  problems.length = 0; // That first load is meant to complain.
+
+  const { page, context } = await open('?debug&webgl2', { serviceWorkers: 'allow' });
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await until(page, () => navigator.serviceWorker.controller !== null);
+  await server.close();
+  server = null;
+  await context.setOffline(true);
+  const again = await context.newPage();
+  again.on('pageerror', (e) => problems.push(`offline ${e}`));
+  await again.goto(`${url}?debug&webgl2`);
+  await again.getByText('Tap to fly').waitFor();
+  await again.touchscreen.tap(215, 500);
+  await until(again, () => window.__game.s > 40);
+  await again.screenshot({ path: 'artifacts/offline.png' });
+  console.log('offline: ok');
+}
+
+const outside = requests.filter((r) => !r.startsWith(url) && !/^(data|blob):/.test(r));
+console.log(`${part}: ${Math.round((Date.now() - began) / 1000)} s. Requests to other addresses:`, outside.length, outside, 'console problems:', [...new Set(problems)]);
+await browser.close();
+await server?.close();
+process.exit(outside.length || problems.length ? 1 : 0);

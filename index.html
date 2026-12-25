@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <title>Untitled Flight</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#8a90a3" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Untitled Flight" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="%BASE_URL%icon-192.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage" aria-hidden="true"></div>
+      <div id="hud">
+        <div id="score">
+          <div id="distance"><span id="distance-value">0</span><small>m</small></div>
+          <div id="best"></div>
+        </div>
+        <button id="pause" type="button" aria-label="Pause"><i></i><i></i></button>
+        <div id="fps"></div>
+        <div id="fork" hidden>
+          <div class="side" data-side="-1"><b>‹‹</b><span>Left</span></div>
+          <div class="side" data-side="1"><span>Right</span><b>››</b></div>
+        </div>
+      </div>
+      <div id="screen">
+        <div class="card">
+          <h1 id="title">Untitled Flight</h1>
+          <p id="result"></p>
+          <p id="prompt">Loading</p>
+          <div id="modes" role="group" aria-label="Controls">
+            <button type="button" data-mode="flick">Flick</button>
+            <button type="button" data-mode="drag">Drag</button>
+          </div>
+          <p id="how"></p>
+        </div>
+      </div>
+      <div id="turn">Turn your phone upright</div>
+      <section id="panel" hidden aria-label="Tuning"></section>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
