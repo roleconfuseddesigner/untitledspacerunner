@@ -179,9 +179,13 @@ export class Hud {
     const build = $('build');
     build.setAttribute('aria-label', [...fused, ...ids.map((id) => `${OFFERS[id].name} ${levels[id]}`)].join(', '));
     const paths = (Object.keys(PATHS) as PathId[]).filter((p) => pathLevel(levels, p) > 0);
-    build.classList.toggle('many', ids.length > 8);
+    const many = ids.length > 8;
+    build.classList.toggle('many', many);
+    // Even rows, so no picture is left alone on the last one.
+    const most = many ? 6 : 5;
+    const columns = Math.ceil(ids.length / Math.ceil(ids.length / most));
     build.innerHTML = ids.length === 0 ? '' :
-      `<div class="kit">${ids.map((id) => `<div ${pathStyle(OFFERS[id].path)}>${icon(id)}<span>${OFFERS[id].name}</span>${pips(levels[id])}</div>`).join('')}</div>` +
+      `<div class="kit" style="--columns:${columns};--most:${most}">${ids.map((id) => `<div ${pathStyle(OFFERS[id].path)}>${icon(id)}<span>${OFFERS[id].name}</span>${pips(levels[id])}</div>`).join('')}</div>` +
       `<div class="paths">${paths.map((p) => `<span ${pathStyle(p)}><b class="gem"></b>${PATHS[p].name} ${pathLevel(levels, p)}</span>`).join('')}</div>` +
       (fused.length ? `<div class="fused">${fused.map((name) => `<em>${name}</em>`).join('')}</div>` : '');
   }
