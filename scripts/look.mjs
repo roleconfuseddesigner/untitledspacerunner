@@ -10,13 +10,16 @@ const [port = '4300', ...only] = process.argv.slice(2);
 const MOMENTS = {
   cruise: (g, go) => go(5.2),
   swarm: (g, go) => go(4, () => g.combat.enemies.some((e) => e.d < 45)),
-  gate: (g, go) => go(12, () => g.combat.gate && g.combat.gate.s - g.s < 90),
+  power: (g, go) => go(14, () => g.combat.power && g.combat.power.s - g.s < 80),
+  running: (g, go) => { go(4); for (const k of ['overdrive', 'bubble', 'magnet']) g.combat.usePower(k, g); go(1); },
+  levelup: (g, go) => { Object.assign(g.combat.levels, { spread: 1, flick: 2 }); g.combat.gold = 34; g.combat.owed = 1; go(8, () => g.phase === 'choosing'); },
+  pulse: (g, go) => { go(5); Object.assign(g.combat.levels, { pulse: 2, plating: 2 }); go(2.7, () => g.combat.effects.some((e) => e.kind === 'pulse')); go(0.08); },
   walls: (g, go) => { g.s = g.course.rows[0].s - 60; go(0.1); },
   armoured: (g, go) => { g.course.extendTo(6000); g.s = g.course.waves[2] - 2; go(5, () => g.combat.enemies.some((e) => e.kind === 'armoured' && e.d < 60)); go(1.5); },
   fork: (g, go) => { g.s = g.course.forkNotice; go(0.9); },
   route: (g, go) => { g.s = g.course.fork.start - 20; g.flick(1, 0); go(7); },
   later: (g, go) => { g.course.extendTo(6000); g.s = 5200; go(1.2); },
-  build: (g, go) => { Object.assign(g.combat.levels, { spread: 3, rapid: 3, seeker: 3, drone: 3, ram: 2, boost: 2 }); g.course.extendTo(6000); g.s = 4300; go(4); },
+  build: (g, go) => { Object.assign(g.combat.levels, { spread: 3, rapid: 3, seeker: 3, drone: 3, ram: 2, pulse: 1, focus: 2 }); g.course.extendTo(6000); g.s = 4300; go(4); },
   boss: (g, go, boss) => { boss(); go(4.2); },
   beam: (g, go, boss) => { boss(); go(20, () => g.combat.beams.some((b) => b.warn < 0.3)); },
   core: (g, go, boss) => { boss(); go(3); for (const e of g.combat.enemies) if (e.kind === 'pod') e.hp = 0; go(1.2); },
@@ -52,8 +55,13 @@ for (const name of wanted) {
     const g = window.__game;
     delete g.step;
     g.start(7);
+    // Cards would stop the tour, so level-ups wait unless a moment asks.
+    g.combat.owed = 0;
     g.shields = 1e6;
-    const go = (seconds, until) => { for (let i = 0; i < seconds * 120 && !(until && until()); i++) g.step(); };
+    const go = (seconds, until) => { for (let i = 0; i < seconds * 120 && !(until && until()); i++) {
+      if (g.phase === 'choosing' && !until) g.choose(0);
+      g.step();
+    } };
     const boss = () => {
       for (let s = g.s; g.course.bossAt === null; s += 500) g.course.extendTo(s);
       Object.assign(g.combat.levels, { spread: 2, rapid: 2, drone: 2, seeker: 1 });

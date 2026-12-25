@@ -1,10 +1,9 @@
-import { LANE_X, LANE_Y, ROW_DEPTH, shapeHit, SHIP_HALF, type Slot } from './course';
+import { LANE_X, LANE_Y, ROW_DEPTH, shapeHit, SHIP_HALF, type Row, type Slot } from './course';
 import type { Game } from './game';
 import { clamp, easeOut } from './maths';
 import { Rng, subSeed } from './rng';
 import {
-  ALL, completes, FUSIONS, GUNS, hasFusion, HULL, makeOffers, noLevels, OFFERS,
-  type FusionId, type Levels, type OfferId,
+  completes, FUSIONS, hasFusion, makeOffers, noLevels, tierOf, type FusionId, type Levels, type OfferId, type PathId,
 } from './upgrades';
 
 // Everything in a fight is placed relative to the ship: d is metres ahead.
@@ -70,10 +69,23 @@ export interface Beam {
   live: number;
 }
 
-export interface Gate {
+/** Short-lived boosts found on the track. No reading, no decision. */
+export type PowerId = 'overdrive' | 'bubble' | 'magnet' | 'nova' | 'repair';
+
+/** How long each lasts in seconds. 0 means it happens at once. */
+export const POWER_SECONDS: Record<PowerId, number> = { overdrive: 7, bubble: 7, magnet: 9, nova: 0, repair: 0 };
+
+export interface Power {
+  kind: PowerId;
   s: number;
-  offers: readonly OfferId[];
-  fusions: readonly (FusionId | null)[];
+  x: number;
+  y: number;
+}
+
+/** The three cards on offer while the game waits for you to choose. */
+export interface Choice {
+  offers: OfferId[];
+  fusions: (FusionId | null)[];
 }
 
 export interface Boss {
@@ -90,7 +102,7 @@ export interface Boss {
 }
 
 export interface Effect {
-  kind: 'boom' | 'spark' | 'smash' | 'hurt' | 'collect' | 'clang';
+  kind: 'boom' | 'spark' | 'smash' | 'hurt' | 'collect' | 'clang' | 'pulse' | 'nova' | 'power' | 'graze';
   d: number;
   x: number;
   y: number;
@@ -118,7 +130,43 @@ const BLOCK_WIDTH = 0.85;
 const BLOCK_FROM = 14;
 const HOLD_DISTANCE = 42;
 const BOSS_DISTANCE = 56;
-export const GATE_SECONDS = 4;
+/** How far ahead a power-up and its trail of shards appear. */
+const SLOT_SECONDS = 4;
+/** Dodging out of danger this late counts as a close call. */
+const LATE_SECONDS = 0.5;
+const CLOSE_CALL_SECONDS = 2.5;
+const FLICK_SHOT_REST = 0.35;
+/** Time for the last shard to land before the cards appear. */
+const LEVEL_UP_DELAY = 0.25;
+const LEVEL_UP_REST = 3;
+const REROLL_COST = 10;
+const JACKPOT_GOLD = 40;
+const INSURANCE_GOLD = 15;
+const SHOCKSTEP_REST = 1.1;
+const PLAIN_REACH = 3.4;
+/** Each upgrade's strength at levels 1, 2 and 3. */
+const STRENGTH = {
+  focus: [0.6, 0.95, 1.3],
+  flickShots: [3, 4, 5],
+  flickDamage: [1.1, 1.4, 1.7],
+  graze: [0.6, 0.95, 1.3],
+  phase: [0.26, 0.33, 0.4],
+  phaseRest: [3, 2.3, 1.6],
+  mend: [24, 17, 12],
+  pulseRest: [3, 2.6, 2.2],
+  pulseReach: [58, 66, 75],
+  pulseDamage: [8, 12, 17],
+  ramRest: [7, 5, 3.5],
+  magnet: [7, 13, 24],
+  wealth: [0.6, 1.1, 1.8],
+  study: [0.25, 0.5, 0.8],
+  /** Extra damage at 100 gold. */
+  hoard: [0.7, 1.15, 1.6],
+  /** Path bonuses, by how many are won. */
+  fireBonus: [0, 0.15, 0.35, 0.65],
+  agilityBonus: [0, 0.12, 0.28, 0.5],
+  salvageBonus: [0, 0.2, 0.45, 0.8],
+} as const;
 
 const SIZE: Record<EnemyKind, { x: number; y: number; z: number }> = {
   swarm: { x: 1.1, y: 1, z: 1.4 },
@@ -127,7 +175,9 @@ const SIZE: Record<EnemyKind, { x: number; y: number; z: number }> = {
   pod: { x: 1.9, y: 4.6, z: 2.5 },
   core: { x: 2.2, y: 2.6, z: 2.5 },
 };
-const HP: Record<EnemyKind, number> = { swarm: 2, shooter: 7, armoured: 20, pod: 95, core: 235 };
+const HP: Record<EnemyKind, number> = { swarm: 2, shooter: 7, armoured: 20, pod: 190, core: 560 };
+/** Gold goes straight to you. Shards are what you fly for. */
+const GOLD: Record<EnemyKind, number> = { swarm: 1, shooter: 2, armoured: 5, pod: 8, core: 20 };
 const SHARDS: Record<EnemyKind, number> = { swarm: 2, shooter: 5, armoured: 9, pod: 6, core: 0 };
 
 const LANES = [-1, 0, 1] as const;
@@ -139,17 +189,27 @@ export class Combat {
   bullets: Bullet[] = [];
   pickups: Pickup[] = [];
   beams: Beam[] = [];
-  gate: Gate | null = null;
+  /** The power-up waiting on the track. Only ever one. */
+  power: Power | null = null;
+  /** Power-ups running now. */
+  powers: { kind: PowerId; left: number; full: number }[] = [];
+  choice: Choice | null = null;
   boss: Boss | null = null;
   kills = 0;
   bossesBeaten = 0;
   upgradesTaken = 0;
   shards = 0;
-  /** Upgrades earned but not yet offered. */
+  /** Spend it on new cards, or save it for Hoard. */
+  gold = 0;
+  /** Level-ups earned but not yet chosen. */
   owed = 0;
-  /** Seconds of extra boost earned from kills. */
-  boostTime = 0;
   ramCooldown = 0;
+  /** Focus: how long you have held this track, as 0 to 1. */
+  focus = 0;
+  /** Seconds left of faster fire after a close call. */
+  closeCall = 0;
+  /** Seconds left of slipping through danger after a flick. */
+  phasing = 0;
   /** One-off happenings for the drawing code to show, then empty. */
   effects: Effect[] = [];
   notes: Note[] = [];
@@ -159,19 +219,59 @@ export class Combat {
   private gunTimer = 0;
   private rocketTimer = 1;
   private droneTimer = 0;
-  private boostKills = 0;
+  private droneCount = 0;
+  private phaseRest = 0;
+  private flickRest = 0;
+  private mendTimer = 0;
+  private pulseTimer = 1;
+  private levelUpWait = LEVEL_UP_DELAY;
+  private lastPower: PowerId | null = null;
+  /** Where the ship was over the last moment, oldest first. */
+  private trail: { x: number; y: number }[] = [];
   private waveIndex = 0;
   private slotIndex = 0;
   private earned = 0;
+  /** Parts of a shard or a coin left over from bonuses. */
+  private spareShards = 0;
+  private spareGold = 0;
+  private towardsJackpot = 0;
+  private rerolls = 0;
+  private ambush = 0;
+  /** Blasts won but not yet set off. One a step, so a blast can't loop. */
+  private jackpots = 0;
+  private shockRest = 0;
 
   /** With `active` false there are no enemies or upgrades, only the track. */
   constructor(seed: number, readonly active: boolean) {
     this.rng = new Rng(subSeed(seed, 77));
   }
 
-  /** Shards needed for the next upgrade. */
+  /** Shards needed for the next level. */
   get shardsNeeded(): number {
-    return 20 + this.earned * 4;
+    return 12 + this.earned * 3;
+  }
+
+  /** Your level this run, starting at 1. */
+  get level(): number {
+    return this.earned + 1;
+  }
+
+  tier(path: PathId): number {
+    return tierOf(this.levels, path);
+  }
+
+  /** New cards cost more each time within one choice. */
+  get rerollCost(): number {
+    return REROLL_COST * (this.rerolls + 1);
+  }
+
+  has(kind: PowerId): boolean {
+    return this.powers.some((p) => p.kind === kind);
+  }
+
+  /** True while nothing can hurt you, apart from the usual recovery. */
+  get safe(): boolean {
+    return this.phasing > 0 || this.has('bubble');
   }
 
   fused(id: FusionId): boolean {
@@ -196,10 +296,24 @@ export class Combat {
 
   step(dt: number, game: Game): void {
     if (!this.active) return;
-    this.boostTime = Math.max(0, this.boostTime - dt);
+    for (const p of this.powers) p.left -= dt;
+    this.powers = this.powers.filter((p) => p.left > 0);
     this.ramCooldown = Math.max(0, this.ramCooldown - dt);
+    this.phasing = Math.max(0, this.phasing - dt);
+    this.phaseRest = Math.max(0, this.phaseRest - dt);
+    this.flickRest = Math.max(0, this.flickRest - dt);
+    this.closeCall = Math.max(0, this.closeCall - dt);
+    this.ambush = Math.max(0, this.ambush - dt);
+    this.shockRest = Math.max(0, this.shockRest - dt);
+    this.levelUpWait = Math.max(0, this.levelUpWait - dt);
+    this.followShip(dt, game);
     this.followCourse(game);
-    this.passGate(game);
+    this.takePower(game);
+    this.tankStep(dt, game);
+    if (this.jackpots > 0) {
+      this.jackpots = 0;
+      this.nova(game, 18);
+    }
     this.fire(dt, game);
     this.moveShots(dt, game);
     this.moveEnemies(dt, game);
@@ -212,14 +326,147 @@ export class Combat {
 
   /**
    * The ship touched something solid. Returns true if it is smashed instead of
-   * hurting: Ram breaks one breakable thing, Battering ram breaks anything
-   * for as long as a boost lasts.
+   * hurting: Ram breaks one breakable thing, then rests. Battering ram and the
+   * bubble break anything.
    */
   smash(game: Game, breakable: boolean): boolean {
-    if (this.fused('battering') && game.boost > 0.4) return true;
-    if (!breakable || this.levels.ram === 0 || this.ramCooldown > 0) return false;
-    this.ramCooldown = [7, 5, 3.5][this.levels.ram - 1]!;
+    if (this.has('bubble')) return true;
+    const { ram } = this.levels;
+    const battering = this.fused('battering');
+    if (ram === 0 || this.ramCooldown > 0 || !(breakable || battering)) return false;
+    this.ramCooldown = battering ? 1.2 : STRENGTH.ramRest[ram - 1]!;
+    if (battering) this.pulse(game);
+    if (this.fused('warhead')) for (let i = 0; i < 8; i++) this.rocket(game, game.x + (i - 3.5) * 0.6, game.y + (i % 2) - 0.5);
     return true;
+  }
+
+  // ---- Levelling up ----
+
+  /** Is this a good moment to stop and choose? */
+  readyToChoose(game: Game): boolean {
+    return this.active && this.owed > 0 && this.levelUpWait === 0 && !game.forkAhead &&
+      !(this.boss && this.boss.dying > 0) && !this.beams.some((b) => b.warn <= 0);
+  }
+
+  openChoice(): void {
+    this.owed--;
+    this.rerolls = 0;
+    this.deal();
+  }
+
+  private deal(): void {
+    const offers = makeOffers(this.rng, this.levels);
+    this.choice = { offers, fusions: offers.map((id) => completes(this.levels, id)) };
+  }
+
+  reroll(): boolean {
+    if (!this.choice || this.gold < this.rerollCost) return false;
+    this.gold -= this.rerollCost;
+    this.rerolls++;
+    this.deal();
+    return true;
+  }
+
+  choose(index: number, game: Game): void {
+    const id = this.choice?.offers[index];
+    if (!id) return;
+    this.choice = null;
+    this.levelUpWait = LEVEL_UP_REST;
+    this.take(id, game);
+  }
+
+  take(id: OfferId, game: Game): void {
+    this.upgradesTaken++;
+    if (id === 'repair') {
+      game.shields = game.maxShields;
+      return;
+    }
+    const fusion = completes(this.levels, id);
+    const room = game.maxShields;
+    this.levels[id]++;
+    // New shields arrive full.
+    game.shields += game.maxShields - room;
+    if (id === 'mend') this.mendTimer = Math.max(this.mendTimer, 6);
+    if (fusion) this.notes.push({ title: FUSIONS[fusion].name, detail: FUSIONS[fusion].effect });
+  }
+
+  // ---- Agility ----
+
+  /** Every flick lands here, even one with nowhere left to go. */
+  flicked(game: Game): void {
+    const { flick, phase } = this.levels;
+    if (phase > 0 && this.phaseRest === 0) {
+      this.phasing = STRENGTH.phase[phase - 1]!;
+      this.phaseRest = STRENGTH.phaseRest[phase - 1]!;
+      if (this.fused('ambush')) this.ambush = 1.6;
+    }
+    if (this.fused('shockstep') && this.shockRest === 0 && this.enemies.length > 0) {
+      this.shockRest = SHOCKSTEP_REST;
+      this.pulse(game);
+    }
+    if (flick === 0 || this.flickRest > 0) return;
+    this.flickRest = FLICK_SHOT_REST;
+    const lanes = this.fused('mirage') ? LANES : [game.column];
+    for (const lane of lanes) {
+      for (let i = 0; i < STRENGTH.flickShots[flick - 1]!; i++) {
+        this.shoot(game, lane * LANE_X, STRENGTH.flickDamage[flick - 1]!, 2.5 - i * 3);
+      }
+    }
+  }
+
+  private followShip(dt: number, game: Game): void {
+    this.trail.push({ x: game.x, y: game.y });
+    if (this.trail.length > LATE_SECONDS / dt) this.trail.shift();
+    const was = this.trail[0]!;
+    const held = Math.abs(was.x - game.x) < 0.8;
+    // Staying on a track charges Focus. Up and down doesn't break it.
+    this.focus = held ? Math.min(1, this.focus + dt / 1.4) : Math.max(0, this.focus - dt * 4);
+  }
+
+  private graze(d: number, x: number, y: number): void {
+    if (this.levels.graze === 0) return;
+    if (this.closeCall < CLOSE_CALL_SECONDS - 0.2) this.effects.push({ kind: 'graze', d, x, y, size: 1 });
+    this.closeCall = CLOSE_CALL_SECONDS;
+  }
+
+  /** The ship passed a row unhurt. Was it in the way a moment ago? */
+  passedRow(row: Row, game: Game): void {
+    const was = this.trail[0];
+    if (this.levels.graze === 0 || !was) return;
+    if (shapeHit(row, was.x, was.y, 0, 0)) this.graze(0, game.x, game.y);
+  }
+
+  // ---- Tank ----
+
+  private tankStep(dt: number, game: Game): void {
+    const { mend, pulse } = this.levels;
+    if (mend > 0 && game.shields < game.maxShields) {
+      this.mendTimer += dt;
+      if (this.mendTimer >= STRENGTH.mend[mend - 1]!) {
+        this.mendTimer = 0;
+        game.shields++;
+        this.effects.push({ kind: 'power', d: 0, x: game.x, y: game.y, size: 1 });
+      }
+    } else this.mendTimer = 0;
+    if (pulse > 0 && (this.pulseTimer -= dt) <= 0) {
+      const reach = STRENGTH.pulseReach[pulse - 1]!;
+      // It waits for something to hit, so none are wasted.
+      if (this.enemies.some((e) => e.d < reach && e.d > 0 && !e.shut)) {
+        this.pulseTimer = STRENGTH.pulseRest[pulse - 1]!;
+        this.pulse(game);
+      }
+    }
+  }
+
+  /** A ring of force: hurts everything near and wipes out close shots. */
+  private pulse(game: Game): void {
+    const level = Math.max(1, this.levels.pulse) - 1;
+    const reach = STRENGTH.pulseReach[level]!;
+    this.effects.push({ kind: 'pulse', d: 0, x: game.x, y: game.y, size: reach });
+    for (const e of this.enemies) {
+      if (e.d < reach && e.d > -5 && !e.shut && e.leaving === 0) this.damage(e, STRENGTH.pulseDamage[level]! * this.might(game), game);
+    }
+    this.bullets = this.bullets.filter((b) => b.d > 26);
   }
 
   // ---- What the course brings ----
@@ -235,70 +482,77 @@ export class Combat {
       this.waveIndex++;
     }
 
-    const lead = game.course.speedAt(game.s) * course.boostAmount * GATE_SECONDS;
+    const lead = game.course.speedAt(game.s) * course.boostAmount * SLOT_SECONDS;
     while (this.slotIndex < course.slots.length && course.slots[this.slotIndex]!.s - lead <= game.s) {
       const slot = course.slots[this.slotIndex]!;
       if (slot.route !== 0 && game.route === 0 && game.s < course.fork.start) break;
       this.slotIndex++;
       if (slot.s <= game.s || (slot.route !== 0 && slot.route !== game.route)) continue;
-      this.openSlot(slot, game);
+      this.layPower(slot, game);
     }
 
     if (course.bossAt !== null && game.s >= course.bossAt && !this.boss) this.startBoss();
   }
 
-  private openSlot(slot: Slot, game: Game): void {
-    this.layShards(slot, game);
-    if (!slot.forced && this.owed === 0) return;
-    if (this.owed > 0) this.owed--;
-    const pool = slot.route === -1 ? GUNS : slot.route === 1 ? HULL : ALL;
-    const offers = makeOffers(this.rng, this.levels, pool, game.shields < game.maxShields, this.upgradesTaken);
-    this.gate = { s: slot.s, offers, fusions: offers.map((id) => completes(this.levels, id)) };
-  }
-
-  /** A flowing line of shards that leads the thumb across the tracks. */
-  private layShards(slot: Slot, game: Game): void {
+  /** A flowing line of shards that leads the thumb into a power-up. */
+  private layPower(slot: Slot, game: Game): void {
+    const r = this.rng;
     const v = game.course.speedAt(slot.s);
-    const from = this.rng.range(-1, 1);
-    const swing = this.rng.next() < 0.5 ? -1 : 1;
-    const height = this.rng.range(-0.8, 0.8);
+    const end = { x: r.pick(LANES), y: r.pick(LANES) };
+    const from = r.pick(LANES);
     for (let i = 0; i < 6; i++) {
-      const t = i / 5;
+      const t = i / 6;
+      const ease = t * t * (3 - 2 * t);
       this.pickups.push({
-        d: slot.s - v * (2.1 - 1.5 * t) - game.s,
-        x: clamp(from + swing * Math.sin(t * Math.PI) * 1.4, -1, 1) * LANE_X,
-        y: height * Math.cos(t * Math.PI) * LANE_Y,
+        d: slot.s - v * 1.7 * (1 - t) - game.s,
+        x: (from + (end.x - from) * ease) * LANE_X,
+        y: end.y * ease * LANE_Y,
         fixed: true,
       });
     }
+    const hurt = game.shields < game.maxShields;
+    const bag: PowerId[] = ['overdrive', 'overdrive', 'bubble', 'magnet', 'nova', 'nova'];
+    if (hurt) bag.push('repair', 'repair', 'repair');
+    const kind = r.pick(bag.filter((k) => k !== this.lastPower));
+    this.lastPower = kind;
+    this.power = { kind, s: slot.s, x: end.x * LANE_X, y: end.y * LANE_Y };
   }
 
-  private passGate(game: Game): void {
-    const gate = this.gate;
-    if (!gate || game.s < gate.s) return;
-    this.gate = null;
-    this.take(gate.offers[game.column + 1]!, game);
+  private takePower(game: Game): void {
+    const p = this.power;
+    if (!p || p.s - game.s > 3) return;
+    const near = Math.abs(p.x - game.x) < 2.7 && Math.abs(p.y - game.y) < 2.5;
+    if (near) this.usePower(p.kind, game);
+    if (near || p.s < game.s - 3) this.power = null;
   }
 
-  take(id: OfferId, game: Game): void {
-    this.upgradesTaken++;
-    this.effects.push({ kind: 'collect', d: 0, x: game.x, y: game.y, size: 3 });
-    if (id === 'repair') {
-      game.shields = Math.min(game.maxShields, game.shields + 1);
-      this.notes.push({ title: 'Repair', detail: 'One shield back' });
-      return;
+  usePower(kind: PowerId, game: Game): void {
+    this.effects.push({ kind: 'power', d: 0, x: game.x, y: game.y, size: 2 });
+    if (kind === 'repair') game.shields = Math.min(game.maxShields, game.shields + 1);
+    else if (kind === 'nova') this.nova(game);
+    else {
+      const full = POWER_SECONDS[kind];
+      this.powers = [...this.powers.filter((p) => p.kind !== kind), { kind, left: full, full }];
     }
-    const fusion = completes(this.levels, id);
-    this.levels[id]++;
-    if (fusion) this.notes.push({ title: FUSIONS[fusion].name, detail: FUSIONS[fusion].effect });
-    else this.notes.push({ title: `${OFFERS[id].name} ${this.levels[id]}`, detail: OFFERS[id].effect });
+  }
+
+  /** Clears the screen. Bosses only feel it. */
+  private nova(game: Game, bossDamage = 30): void {
+    this.effects.push({ kind: 'nova', d: 0, x: game.x, y: game.y, size: SHOT_RANGE });
+    this.bullets = [];
+    for (const e of this.enemies) {
+      if (e.d < 210 && !e.shut) this.damage(e, e.kind === 'pod' || e.kind === 'core' ? bossDamage : 1e9, game);
+    }
+    for (const row of game.rowsAhead(game.s + SHOT_RANGE)) {
+      for (const h of row.shapes) if (Number.isFinite(h.hp) && h.hp > 0) this.breakShape(h, row.s - game.s, true);
+    }
   }
 
   // ---- Enemies ----
 
   /** Enemies toughen steadily, a little behind a healthy build. */
   toughness(game: Game): number {
-    return 1 + game.time / 38;
+    return 1 + game.time / 30;
   }
 
   private add(kind: EnemyKind, game: Game, at: Partial<Enemy>): Enemy {
@@ -393,7 +647,8 @@ export class Combat {
     const half = SIZE.swarm;
     if (Math.abs(e.d) < half.z + SHIP_HALF.z && Math.abs(e.x - game.x) < half.x + SHIP_HALF.x * 0.8 &&
         Math.abs(e.y - game.y) < half.y + SHIP_HALF.y) {
-      if (game.invulnerable <= 0 && !this.smash(game, true)) game.hurt('swarm');
+      if (game.invulnerable <= 0 && this.phasing <= 0 && !this.smash(game, true)) game.hurt('swarm');
+      if (this.phasing > 0) return;
       this.damage(e, 1e9, game);
     }
   }
@@ -449,17 +704,28 @@ export class Combat {
     if (e.hp > 0) return;
     this.kills++;
     this.effects.push({ kind: 'boom', d: e.d, x: e.x, y: e.y, size: { swarm: 1, shooter: 1.6, armoured: 2.6, pod: 3.4, core: 5 }[e.kind] });
+    this.earn(GOLD[e.kind]);
     for (let i = 0; i < SHARDS[e.kind]; i++) {
       this.pickups.push({
         d: e.d + i * 2.2, x: clamp(e.x + this.rng.range(-1.2, 1.2), -LANE_X, LANE_X),
         y: clamp(e.y + this.rng.range(-1, 1), -LANE_Y, LANE_Y), fixed: false,
       });
     }
-    if (this.levels.boost > 0 && ++this.boostKills >= [10, 8, 6][this.levels.boost - 1]!) {
-      this.boostKills = 0;
-      this.boostTime = 2.5 + this.levels.boost * 0.5;
-    }
     if (e.kind === 'core' && this.boss) this.beatBoss(this.boss, game);
+  }
+
+  private earn(amount: number): void {
+    const { wealth } = this.levels;
+    const more = 1 + (wealth > 0 ? STRENGTH.wealth[wealth - 1]! : 0) + STRENGTH.salvageBonus[this.tier('salvage')]!;
+    this.spareGold += amount * more;
+    const whole = Math.floor(this.spareGold);
+    this.spareGold -= whole;
+    this.gold += whole;
+    if (!this.fused('jackpot')) return;
+    this.towardsJackpot += whole;
+    if (this.towardsJackpot < JACKPOT_GOLD) return;
+    this.towardsJackpot -= JACKPOT_GOLD;
+    this.jackpots++;
   }
 
   // ---- Your weapons ----
@@ -473,22 +739,34 @@ export class Combat {
     return best;
   }
 
-  private shoot(game: Game, aimX: number, damage: number): void {
+  /** Everything that makes your hits harder right now. */
+  private might(game: Game): number {
+    const { focus, hoard } = this.levels;
+    return (1 + STRENGTH.fireBonus[this.tier('fire')]!) *
+      (focus > 0 ? 1 + STRENGTH.focus[focus - 1]! * this.focus : 1) *
+      (hoard > 0 ? 1 + STRENGTH.hoard[hoard - 1]! * Math.min(1.5, this.gold / 100) : 1) *
+      (this.ambush > 0 ? 2 : 1) *
+      (this.fused('fortress') && game.shields >= game.maxShields ? 1.6 : 1) *
+      (this.has('overdrive') ? 1.3 : 1);
+  }
+
+  private shoot(game: Game, aimX: number, damage: number, d = 2.5): void {
     this.shots.push({
-      d: 2.5, x: game.x, y: game.y, vx: ((aimX - game.x) * GUN_SPEED) / AIM_DISTANCE, damage,
+      d, x: game.x, y: game.y, vx: ((aimX - game.x) * GUN_SPEED) / AIM_DISTANCE, damage: damage * this.might(game),
       speed: GUN_SPEED, kind: 'gun', target: this.nearest(aimX, AIM_WIDTH, 0), hit: [],
     });
   }
 
-  private rocket(x: number, y: number): void {
+  private rocket(game: Game, x: number, y: number): void {
     const target = this.nearest(x, 99, 0);
     if (!target) return;
-    this.shots.push({ d: 1, x, y, vx: 0, damage: 4, speed: 115, kind: 'rocket', target, hit: [] });
+    this.shots.push({ d: 1, x, y, vx: 0, damage: 4 * this.might(game), speed: 115, kind: 'rocket', target, hit: [] });
   }
 
   private fire(dt: number, game: Game): void {
     const { levels } = this;
-    const hurry = 1 + 0.4 * levels.rapid + (levels.boost > 0 && game.boost > 0.4 ? 0.35 : 0);
+    const late = this.closeCall > 0 && levels.graze > 0 ? STRENGTH.graze[levels.graze - 1]! : 0;
+    const hurry = 1 + 0.4 * levels.rapid + late + STRENGTH.agilityBonus[this.tier('agility')]! + (this.has('overdrive') ? 1.1 : 0);
     this.gunTimer -= dt * hurry;
     if (this.gunTimer <= 0) {
       this.gunTimer += 1 / GUN_RATE;
@@ -499,24 +777,24 @@ export class Combat {
     }
     if (levels.seeker > 0 && (this.rocketTimer -= dt) <= 0) {
       this.rocketTimer = 1.3;
-      for (let i = 0; i < levels.seeker; i++) this.rocket(game.x + (i - 1) * 0.8, game.y - 0.4);
+      for (let i = 0; i < levels.seeker; i++) this.rocket(game, game.x + (i - 1) * 0.8, game.y - 0.4);
     }
-    if (levels.drone > 0 && (this.droneTimer -= dt) <= 0) {
+    if (levels.drone > 0 && (this.droneTimer -= dt * (1 + late)) <= 0) {
       this.droneTimer = 0.42;
-      const volley = this.fused('hunters') && Math.floor(game.time / 0.42) % 4 === 0;
+      const volley = this.fused('hunters') && this.droneCount++ % 4 === 0;
       for (const p of this.dronePlaces(game.time)) {
         const x = game.x + p.x;
         const y = game.y + p.y;
         const target = this.nearest(x, 99, 0);
         if (!target) continue;
-        this.shots.push({ d: 0.5, x, y, vx: 0, damage: 0.9, speed: 180, kind: 'drone', target, hit: [] });
-        if (volley) this.rocket(x, y);
+        this.shots.push({ d: 0.5, x, y, vx: 0, damage: 1.1 * this.might(game), speed: 180, kind: 'drone', target, hit: [] });
+        if (volley) this.rocket(game, x, y);
       }
     }
   }
 
   private moveShots(dt: number, game: Game): void {
-    const pierce = this.fused('storm');
+    const pierce = this.fused('storm') || this.has('overdrive');
     const rows = game.rowsAhead(game.s + SHOT_RANGE);
     for (const shot of this.shots) {
       const before = shot.d;
@@ -535,6 +813,8 @@ export class Combat {
         if (Math.abs(e.x - shot.x) > half.x + 0.25 || Math.abs(e.y - shot.y) > half.y + 0.25) continue;
         this.damage(e, shot.damage, game);
         this.effects.push({ kind: 'spark', d: e.d - half.z, x: shot.x, y: shot.y, size: 0.5 });
+        if (shot.kind === 'gun' && this.fused('prospector') && this.rng.next() < 0.07) this.earn(1);
+        if (shot.kind === 'rocket' && this.fused('comet')) this.burst(e, shot.damage * 0.7, game);
         if (pierce && shot.kind === 'gun' && !e.shut) {
           shot.hit.push(e.id);
           shot.target = null;
@@ -575,6 +855,14 @@ export class Combat {
     for (const row of rows) for (const h of row.shapes) h.flash = Math.max(0, h.flash - dt);
   }
 
+  /** Comet: a rocket's blast reaches everything beside its target. */
+  private burst(at: Enemy, damage: number, game: Game): void {
+    this.effects.push({ kind: 'boom', d: at.d, x: at.x, y: at.y, size: 1.3 });
+    for (const e of this.enemies) {
+      if (e !== at && !e.shut && Math.abs(e.d - at.d) < 16 && Math.hypot(e.x - at.x, e.y - at.y) < 8) this.damage(e, damage, game);
+    }
+  }
+
   breakShape(h: { c0: number; c1: number; r0: number; r1: number; hp: number }, d: number, reward: boolean): void {
     h.hp = 0;
     const x = ((h.c0 + h.c1) / 2) * LANE_X;
@@ -595,7 +883,7 @@ export class Combat {
       if (Math.abs(b.x - game.x) < BULLET_HALF + SHIP_HALF.x * 0.75 && Math.abs(b.y - game.y) < BULLET_HALF + SHIP_HALF.y) {
         b.d = -99;
         game.hurt('shot');
-      }
+      } else if (before >= 0 && b.d < 0 && Math.hypot(b.x - game.x, b.y - game.y) < 4) this.graze(0, b.x, b.y);
     }
     this.bullets = this.bullets.filter((b) => b.d > -12);
   }
@@ -604,6 +892,13 @@ export class Combat {
     for (const b of this.beams) {
       if (b.warn > 0) {
         b.warn -= dt;
+        const was = this.trail[0];
+        if (b.warn <= 0 && was) {
+          const from = b.axis === 'x' ? was.x / LANE_X : was.y / LANE_Y;
+          const now = b.axis === 'x' ? game.x / LANE_X : game.y / LANE_Y;
+          const inside = (at: number): boolean => b.lanes.some((l) => Math.abs(at - l) < 0.5);
+          if (inside(from) && !inside(now)) this.graze(0, game.x, game.y);
+        }
         continue;
       }
       b.live -= dt;
@@ -619,24 +914,45 @@ export class Combat {
       const dx = game.x - p.x;
       const dy = game.y - p.y;
       const away = Math.hypot(dx, dy);
-      if (p.d < 22 && p.d > -2 && away < 3.4) {
+      const magnet = this.has('magnet') || this.fused('miners');
+      const reach = this.levels.magnet > 0 ? STRENGTH.magnet[this.levels.magnet - 1]! : PLAIN_REACH;
+      if (p.d < (magnet ? 110 : 18 + reach * 1.5) && p.d > -2 && (magnet || away < reach)) {
         const pull = Math.min(1, dt * 11);
+        if (magnet) p.d -= 60 * dt;
         p.x += dx * pull;
         p.y += dy * pull;
       }
       if (p.d < 2 && p.d > -4 && away < 2.1) {
         p.d = -99;
         this.effects.push({ kind: 'collect', d: 0, x: p.x, y: p.y, size: 0.6 });
-        if (++this.shards >= this.shardsNeeded) {
-          this.shards = 0;
-          this.earned++;
-          this.owed++;
-          // Fighting well keeps you alive, so hiding is never the best plan.
-          game.shields = Math.min(game.maxShields, game.shields + 1);
-        }
+        this.collect(game);
       }
     }
     this.pickups = this.pickups.filter((p) => p.d > -10);
+  }
+
+  private collect(game: Game): void {
+    const { study } = this.levels;
+    this.spareShards += 1 + (study > 0 ? STRENGTH.study[study - 1]! : 0) + STRENGTH.salvageBonus[this.tier('salvage')]!;
+    const whole = Math.floor(this.spareShards);
+    this.spareShards -= whole;
+    this.shards += whole;
+    if (this.fused('harvest')) {
+      const target = this.nearest(game.x, 99, 0);
+      if (target) this.shots.push({ d: 1, x: game.x, y: game.y, vx: 0, damage: 2.4 * this.might(game), speed: 180, kind: 'drone', target, hit: [] });
+    }
+    if (this.shards < this.shardsNeeded) return;
+    this.shards -= this.shardsNeeded;
+    this.earned++;
+    this.owed++;
+    this.levelUpWait = Math.max(this.levelUpWait, LEVEL_UP_DELAY);
+  }
+
+  /** Insurance: gold covers a hit, if there is enough of it. */
+  covered(): boolean {
+    if (!this.fused('insurance') || this.gold < INSURANCE_GOLD) return false;
+    this.gold -= INSURANCE_GOLD;
+    return true;
   }
 
   // ---- Boss ----
@@ -724,7 +1040,8 @@ export class Combat {
     this.beams = [];
     this.bullets = [];
     for (const e of this.enemies) if (e.kind === 'swarm') e.leaving ||= 0.01;
-    this.owed += 2;
+    this.owed++;
+    this.earned++;
     game.shields = game.maxShields;
     this.notes.push({ title: 'Warden down', detail: 'Shields full. Keep going' });
     game.course.release(game.s + game.course.speedAt(game.s) * 2.5);
