@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { LANE_X, LANE_Y } from '../src/sim/course';
 import { Game, SHIELDS } from '../src/sim/game';
 import { Rng } from '../src/sim/rng';
+import { LOOK_SECONDS, threatOf } from '../src/sim/threat';
 import { defaultTuning } from '../src/sim/tuning';
 import {
   completes, FUSIONS, hasFusion, makeOffers, MAX_LEVEL, noLevels, OFFERS, PATHS, TIERS, tierOf, UPGRADES, type FusionId, type PathId,
 } from '../src/sim/upgrades';
-import { BEAM_WARN, CARGO_SECONDS, DOOR_MAX } from '../src/sim/combat';
+import { beamCovers, BEAM_WARN, CARGO_SECONDS, DOOR_MAX, type Power, type PowerId } from '../src/sim/combat';
 import { fight } from './fighter';
 
 const start = (seed = 7): Game => {
@@ -167,7 +168,7 @@ describe('power-ups', () => {
   it('are taken by flying into them, and missed by flying past', () => {
     for (const lane of [0, 1]) {
       const g = quiet(start());
-      g.combat.power = { kind: 'overdrive', s: g.s + 30, x: lane * LANE_X, y: 0 };
+      g.combat.power = { kind: 'overdrive', s: g.s + 30, x: lane * LANE_X, y: 0, count: 1, fill: 0 };
       run(g, 1);
       expect(g.combat.power).toBeNull();
       expect(g.combat.has('overdrive')).toBe(lane === 0);
@@ -205,6 +206,49 @@ describe('power-ups', () => {
   });
 });
 
+describe('warnings you can trust', () => {
+  it('a beam says it covers you exactly when it would hurt', () => {
+    for (const axis of ['x', 'y'] as const) {
+      for (let at = -6; at <= 6; at += 0.37) {
+        const g = quiet(start());
+        if (axis === 'x') g.x = at; else g.y = Math.max(-LANE_Y, Math.min(LANE_Y, at));
+        const beam = { axis, lanes: [0, 1], warn: 0, live: 0.05 };
+        g.combat.beams.push(beam);
+        const covered = beamCovers(beam, g.x, g.y);
+        expect(threatOf(g).beam).toBe(covered);
+        // Hold still, whatever the thumb last asked for.
+        const { x, y } = g;
+        Object.assign(g, { targetX: x, targetY: y });
+        run(g, 0.03);
+        expect(g.hits > 0).toBe(covered);
+      }
+    }
+  });
+
+  it('a wall counts as a threat only if holding this line would hit it', () => {
+    let hits = 0, misses = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const g = new Game(seed, 'combo', defaultTuning(), { combat: false });
+      g.start(seed);
+      g.shields = 1e6;
+      for (const row of g.course.rows.slice(0, 5)) {
+        g.s = row.s - 45;
+        const { wall, wallIn } = threatOf(g);
+        const before = g.hits;
+        while (g.s < row.s + 12) g.step();
+        expect(g.hits > before).toBe(wall !== null);
+        if (wall) {
+          hits++;
+          expect(wallIn).toBeLessThan(LOOK_SECONDS);
+        } else misses++;
+        run(g, 1);
+      }
+    }
+    expect(hits).toBeGreaterThan(2);
+    expect(misses).toBeGreaterThan(2);
+  });
+});
+
 describe('things worth shooting', () => {
   const door = (g: Game, lane: -1 | 0 | 1) => (g.combat.door = { kind: 'missiles', s: g.s + 240, lane, count: 2, fill: 0 });
 
@@ -224,6 +268,56 @@ describe('things worth shooting', () => {
     expect(d.count).toBe(2);
     expect(g.combat.door).toBeNull();
     expect(g.combat.powers).toHaveLength(0);
+  });
+
+  const float = (g: Game, kind: PowerId, lane = 0): Power =>
+    (g.combat.power = { kind, s: g.s + 200, x: lane * LANE_X, y: LANE_Y, count: 1, fill: 0 });
+
+  it('a floating power-up counts up while you shoot it, even from another height', () => {
+    const g = quiet(start());
+    const p = float(g, 'magnet');
+    run(g, 1.6);
+    expect(p.count).toBeGreaterThan(1);
+    expect(p.count).toBeLessThanOrEqual(DOOR_MAX);
+  });
+
+  it('a floating power-up in another lane stays as it is', () => {
+    const g = quiet(start());
+    const p = float(g, 'magnet', 1);
+    run(g, 1.6);
+    expect(p.count).toBe(1);
+  });
+
+  it('a bigger number makes every kind better', () => {
+    const shards = (count: number): number => {
+      const g = quiet(start());
+      g.combat.usePower('magnet', g, count);
+      g.combat.pickups.push({ d: 3, x: 0, y: 0, fixed: false });
+      run(g, 0.5);
+      return g.combat.shards;
+    };
+    expect([shards(1), shards(4)]).toEqual([1, 4]);
+
+    const g = quiet(start());
+    g.shields = 1;
+    g.combat.usePower('repair', g, 2);
+    expect(g.shields).toBe(3);
+
+    let blasts = 0;
+    g.combat.usePower('nova', g, 3);
+    run(g, 3, () => {
+      blasts += g.combat.effects.filter((e) => e.kind === 'nova').length;
+      g.combat.effects.length = 0;
+    });
+    expect(blasts).toBe(3);
+
+    const rate = (count: number): number => {
+      const h = quiet(start());
+      h.combat.usePower('overdrive', h, count);
+      run(h, 1);
+      return h.combat.shots.length;
+    };
+    expect(rate(5)).toBeGreaterThan(rate(1) * 1.3);
   });
 
   const cargo = (g: Game, x: number): void => {

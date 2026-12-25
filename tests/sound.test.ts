@@ -81,7 +81,7 @@ describe('choosing sounds', () => {
 
   it('knows which power-up you flew into', () => {
     const { game, kinds } = running();
-    game.combat.power = { kind: 'magnet', s: 50, x: 0, y: 0 };
+    game.combat.power = { kind: 'magnet', s: 50, x: 0, y: 0, count: 1, fill: 0 };
     kinds();
     game.combat.power = null;
     game.combat.effects.push(effect('power', 2));

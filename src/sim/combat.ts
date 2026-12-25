@@ -70,6 +70,12 @@ export interface Beam {
   live: number;
 }
 
+/** Would this beam hit a ship at this spot? The rules and the warning colour both ask. */
+export function beamCovers(b: Beam, x: number, y: number): boolean {
+  const at = b.axis === 'x' ? x / LANE_X : y / LANE_Y;
+  return b.lanes.some((l) => Math.abs(at - l) < 0.5);
+}
+
 /** Short-lived boosts found on the track. No reading, no decision. */
 export type PowerId = 'overdrive' | 'bubble' | 'magnet' | 'nova' | 'repair' | DoorKind;
 
@@ -81,19 +87,23 @@ export const POWER_SECONDS: Record<PowerId, number> = {
   overdrive: 7, bubble: 7, magnet: 9, nova: 0, repair: 0, missiles: 8, bolts: 8,
 };
 
-/** Fills one column, top to bottom. Shooting it raises the number on it. */
-export interface Door {
-  kind: DoorKind;
+/** Something you can shoot to raise its number before you take it. */
+interface Counter {
   s: number;
-  lane: -1 | 0 | 1;
   count: number;
   /** Progress to the next number, 0 to 1. */
   fill: number;
 }
 
-export interface Power {
+/** Fills one column, top to bottom. */
+export interface Door extends Counter {
+  kind: DoorKind;
+  lane: -1 | 0 | 1;
+}
+
+/** Floats in one spot. Worth taking as it is, and better if you shoot it first. */
+export interface Power extends Counter {
   kind: PowerId;
-  s: number;
   x: number;
   y: number;
 }
@@ -159,6 +169,10 @@ const REROLL_COST = 10;
 export const DOOR_MAX = 5;
 /** Damage that raises a gate's number by one, before toughness. */
 const DOOR_STEP = 5;
+/** Floating power-ups start lower and are in view for less time. */
+const POWER_STEP = 3;
+/** Seconds between the blasts of a Nova that was shot up. */
+const NOVA_GAP = 0.45;
 /** Seconds before cargo gets away. */
 export const CARGO_SECONDS = 9;
 const JACKPOT_GOLD = 40;
@@ -264,6 +278,8 @@ export class Combat {
   /** Blasts won but not yet set off. One a step, so a blast can't loop. */
   private jackpots = 0;
   private slotsUsed = 0;
+  private novasLeft = 0;
+  private novaTimer = 0;
   private missileTimer = 0;
   private shockRest = 0;
 
@@ -291,8 +307,8 @@ export class Combat {
     return REROLL_COST * (this.rerolls + 1);
   }
 
-  /** The number a running gate power gives you, or 0. */
-  private times(kind: DoorKind): number {
+  /** The number on a running power-up, or 0. */
+  private times(kind: PowerId): number {
     return this.powers.find((p) => p.kind === kind)?.count ?? 0;
   }
 
@@ -341,6 +357,11 @@ export class Combat {
     this.followCourse(game);
     this.takePower(game);
     this.takeDoor(game);
+    if (this.novasLeft > 0 && (this.novaTimer -= dt) <= 0) {
+      this.novasLeft--;
+      this.novaTimer = NOVA_GAP;
+      this.nova(game);
+    }
     this.tankStep(dt, game);
     if (this.jackpots > 0) {
       this.jackpots = 0;
@@ -552,14 +573,14 @@ export class Combat {
     if (hurt) bag.push('repair', 'repair', 'repair');
     const kind = r.pick(bag.filter((k) => k !== this.lastPower));
     this.lastPower = kind;
-    this.power = { kind, s: slot.s, x: end.x * LANE_X, y: end.y * LANE_Y };
+    this.power = { kind, s: slot.s, x: end.x * LANE_X, y: end.y * LANE_Y, count: 1, fill: 0 };
   }
 
   private takePower(game: Game): void {
     const p = this.power;
     if (!p || p.s - game.s > 3) return;
     const near = Math.abs(p.x - game.x) < 2.7 && Math.abs(p.y - game.y) < 2.5;
-    if (near) this.usePower(p.kind, game);
+    if (near) this.usePower(p.kind, game, p.count);
     if (near || p.s < game.s - 3) this.power = null;
   }
 
@@ -570,22 +591,26 @@ export class Combat {
     if (Math.abs(door.lane * LANE_X - game.x) < LANE_X / 2) this.usePower(door.kind, game, door.count);
   }
 
-  /** Shots spent on a gate raise its number instead of hurting enemies. */
-  private feedDoor(door: Door, damage: number, game: Game): void {
-    if (door.count >= DOOR_MAX) return;
-    door.fill += damage / (DOOR_STEP * this.toughness(game));
-    if (door.fill < 1) return;
-    door.count++;
-    door.fill = 0;
-    this.effects.push({ kind: 'power', d: door.s - game.s, x: door.lane * LANE_X, y: 0, size: 1.5 });
+  /** Shots spent on it raise its number instead of hurting enemies. */
+  private feed(c: Counter, x: number, y: number, damage: number, step: number, game: Game): void {
+    if (c.count >= DOOR_MAX) return;
+    c.fill += damage / (step * this.toughness(game));
+    if (c.fill < 1) return;
+    c.count++;
+    c.fill = 0;
+    this.effects.push({ kind: 'power', d: c.s - game.s, x, y, size: 1.5 });
   }
 
+  /** `count` is the number on it, 1 to 5. Every kind gets clearly better. */
   usePower(kind: PowerId, game: Game, count = 1): void {
-    this.effects.push({ kind: 'power', d: 0, x: game.x, y: game.y, size: 2 });
-    if (kind === 'repair') game.shields = Math.min(game.maxShields, game.shields + 1);
-    else if (kind === 'nova') this.nova(game);
-    else {
-      const full = POWER_SECONDS[kind];
+    this.effects.push({ kind: 'power', d: 0, x: game.x, y: game.y, size: 1.5 + count / 2 });
+    if (kind === 'repair') game.shields = Math.min(game.maxShields, game.shields + count);
+    else if (kind === 'nova') {
+      this.novasLeft = count - 1;
+      this.novaTimer = NOVA_GAP;
+      this.nova(game);
+    } else {
+      const full = POWER_SECONDS[kind] * (kind === 'bubble' ? 1 + 0.3 * (count - 1) : 1);
       this.powers = [...this.powers.filter((p) => p.kind !== kind), { kind, left: full, full, count }];
     }
   }
@@ -833,7 +858,7 @@ export class Combat {
       (hoard > 0 ? 1 + STRENGTH.hoard[hoard - 1]! * Math.min(1.5, this.gold / 60) : 1) *
       (this.ambush > 0 ? 2 : 1) *
       (this.fused('fortress') && game.shields >= game.maxShields ? 1.6 : 1) *
-      (this.has('overdrive') ? 1.3 : 1);
+      (this.has('overdrive') ? 1.2 + 0.1 * this.times('overdrive') : 1);
   }
 
   private shoot(game: Game, aimX: number, damage: number, d = 2.5): void {
@@ -852,7 +877,7 @@ export class Combat {
   private fire(dt: number, game: Game): void {
     const { levels } = this;
     const late = this.closeCall > 0 && levels.graze > 0 ? STRENGTH.graze[levels.graze - 1]! : 0;
-    const hurry = 1 + 0.4 * levels.rapid + late + STRENGTH.agilityBonus[this.tier('agility')]! + (this.has('overdrive') ? 1.1 : 0);
+    const hurry = 1 + 0.4 * levels.rapid + late + STRENGTH.agilityBonus[this.tier('agility')]! + (this.has('overdrive') ? 0.8 + 0.3 * this.times('overdrive') : 0);
     this.gunTimer -= dt * hurry;
     if (this.gunTimer <= 0) {
       this.gunTimer += 1 / GUN_RATE;
@@ -902,6 +927,11 @@ export class Combat {
         const time = Math.max(dt, (t.d - shot.d) / shot.speed);
         shot.x += ((t.x - shot.x) / time) * dt;
         shot.y += ((t.y - shot.y) / time) * dt;
+      } else if (!t && shot.kind === 'gun' && this.power && this.faces(shot, this.power, game)) {
+        const p = this.power;
+        const time = Math.max(dt, (p.s - game.s - shot.d) / shot.speed);
+        shot.x += ((p.x - shot.x) / time) * dt;
+        shot.y += ((p.y - shot.y) / time) * dt;
       } else shot.x += shot.vx * dt;
 
       for (const e of this.enemies) {
@@ -938,7 +968,17 @@ export class Combat {
         const at = door.s - game.s;
         if (before <= at && shot.d >= at && Math.abs(shot.x - door.lane * LANE_X) < LANE_X / 2) {
           this.effects.push({ kind: 'spark', d: at, x: shot.x, y: shot.y, size: 0.7 });
-          this.feedDoor(door, shot.damage, game);
+          this.feed(door, door.lane * LANE_X, 0, shot.damage, DOOR_STEP, game);
+          shot.d = Infinity;
+          continue;
+        }
+      }
+      const power = this.power;
+      if (power && shot.kind === 'gun') {
+        const at = power.s - game.s;
+        if (before <= at && shot.d >= at && Math.hypot(shot.x - power.x, shot.y - power.y) < 1.9) {
+          this.effects.push({ kind: 'spark', d: at, x: shot.x, y: shot.y, size: 0.7 });
+          this.feed(power, power.x, power.y, shot.damage, POWER_STEP, game);
           shot.d = Infinity;
           continue;
         }
@@ -960,6 +1000,11 @@ export class Combat {
     }
     this.shots = this.shots.filter((s) => s.d < SHOT_RANGE);
     for (const row of rows) for (const h of row.shapes) h.flash = Math.max(0, h.flash - dt);
+  }
+
+  /** Is a floating power-up straight ahead of this shot? */
+  private faces(shot: Shot, p: Power, game: Game): boolean {
+    return p.s - game.s > shot.d && Math.abs(shot.x - p.x) < LANE_X / 2;
   }
 
   /** Comet: a rocket's blast reaches everything beside its target. */
@@ -1004,16 +1049,12 @@ export class Combat {
         b.warn -= dt;
         const was = this.trail[0];
         if (b.warn <= 0 && was) {
-          const from = b.axis === 'x' ? was.x / LANE_X : was.y / LANE_Y;
-          const now = b.axis === 'x' ? game.x / LANE_X : game.y / LANE_Y;
-          const inside = (at: number): boolean => b.lanes.some((l) => Math.abs(at - l) < 0.5);
-          if (inside(from) && !inside(now)) this.graze(0, game.x, game.y);
+          if (beamCovers(b, was.x, was.y) && !beamCovers(b, game.x, game.y)) this.graze(0, game.x, game.y);
         }
         continue;
       }
       b.live -= dt;
-      const at = b.axis === 'x' ? game.x / LANE_X : game.y / LANE_Y;
-      if (b.lanes.some((l) => Math.abs(at - l) < 0.5)) game.hurt('beam');
+      if (beamCovers(b, game.x, game.y)) game.hurt('beam');
     }
     this.beams = this.beams.filter((b) => b.live > 0);
   }
@@ -1043,7 +1084,8 @@ export class Combat {
 
   private collect(game: Game): void {
     const { study } = this.levels;
-    this.spareShards += 1 + (study > 0 ? STRENGTH.study[study - 1]! : 0) + STRENGTH.salvageBonus[this.tier('salvage')]!;
+    // Magnet's number is what each shard is worth.
+    this.spareShards += Math.max(1, this.times('magnet')) + (study > 0 ? STRENGTH.study[study - 1]! : 0) + STRENGTH.salvageBonus[this.tier('salvage')]!;
     const whole = Math.floor(this.spareShards);
     this.spareShards -= whole;
     this.shards += whole;
