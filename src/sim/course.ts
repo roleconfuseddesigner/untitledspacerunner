@@ -36,12 +36,10 @@ export interface Block extends Shape {
   flash: number;
 }
 
-/** A place where an upgrade gate can appear. */
+/** A place where a power-up waits, with a trail of shards leading to it. */
 export interface Slot {
   s: number;
   route: Route;
-  /** Always opens, even if no upgrade has been earned. */
-  forced: boolean;
 }
 
 export interface Row {
@@ -139,7 +137,7 @@ export function shapeHit(row: Row, x: number, y: number, marginX: number, margin
 
 /**
  * One run's worth of track from a seed: obstacles, where enemy waves arrive,
- * where upgrade gates can open, the fork, and the boss.
+ * where power-ups wait, the fork, and the boss.
  */
 export class Course {
   readonly track: Track;
@@ -165,15 +163,15 @@ export class Course {
     let s = this.after(0, 1.4);
     this.waves.push(s);
     s = this.after(s, WAVE_SECONDS);
-    this.slots.push({ s, route: 0, forced: true });
+    this.slots.push({ s, route: 0 });
     s = this.fill(this.after(s, 1.1), Infinity, 0, this.shared, 3);
     s = this.after(s, GATE_CLEAR_SECONDS - 0.8);
-    this.slots.push({ s, route: 0, forced: true });
+    this.slots.push({ s, route: 0 });
     s = this.after(s, 0.6);
     this.waves.push(s);
     this.forkNotice = this.after(s, WAVE_SECONDS - 0.6);
 
-    // The fork. Each route ends in its own kind of upgrade.
+    // The fork. Each route ends in a power-up.
     const start = this.forkNotice + this.speedAt(this.forkNotice) * tuning.boostAmount * (FORK_NOTICE_SECONDS + 0.1);
     this.fork = { start, end: start + Math.max(900, this.speedAt(start) * 15) };
     this.track = new Track(seed, this.fork);
@@ -182,7 +180,7 @@ export class Course {
       while (this.track.separation(from) < 34) from += 5;
       let to = this.fork.end;
       while (this.track.separation(to) < 34) to -= 5;
-      this.slots.push({ s: to, route, forced: true });
+      this.slots.push({ s: to, route });
       const until = to - this.speedAt(to) * GATE_CLEAR_SECONDS;
       this.fill(from, until, route, new RowPicker(new Rng(subSeed(seed, route + 5))));
     }
@@ -200,7 +198,7 @@ export class Course {
     return s;
   }
 
-  /** The repeating rhythm: fight, choose, fly, fight, fly, choose. */
+  /** The repeating rhythm: fight, power up, fly, fight, fly, power up. */
   private addSection(): void {
     if (this.cursor >= this.bossDue) {
       this.bossAt = this.after(this.cursor, 1);
@@ -211,13 +209,13 @@ export class Course {
       this.waves.push(this.cursor);
       this.cursor = this.after(this.cursor, WAVE_SECONDS);
     } else if (beat === 1 || beat === 5) {
-      this.addSlot(false);
+      this.addSlot();
     } else this.cursor = this.fill(this.cursor, Infinity, 0, this.shared, beat === 2 ? 4 : 3);
   }
 
-  private addSlot(forced: boolean): void {
+  private addSlot(): void {
     const s = this.after(this.cursor, GATE_CLEAR_SECONDS);
-    this.slots.push({ s, route: 0, forced });
+    this.slots.push({ s, route: 0 });
     this.cursor = this.after(s, 0.9);
   }
 
@@ -228,7 +226,7 @@ export class Course {
     this.cursor = s;
     this.beat = 0;
     this.bossDue = this.after(s, LATER_BOSS_SECONDS);
-    this.addSlot(true);
+    this.addSlot();
   }
 
   /** Cruising speed grows with distance, so a course is fixed by its seed. */

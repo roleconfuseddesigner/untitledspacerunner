@@ -6,6 +6,7 @@ import { placeOnFrame, type Frame, type Route, type Vec3 } from '../sim/track';
 import { Battle } from './battle';
 import { BoxBatch, boxOnFrame } from './boxes';
 import { hazeNode } from './look';
+import { Quality } from './quality';
 import { ENGINE, Ship } from './ship';
 import { Sky } from './sky';
 import { Trail, type TrailPoint } from './trails';
@@ -49,6 +50,8 @@ export class View {
   private cam = { x: 0, y: 0, roll: 0, lookX: 0, lookY: 0, boost: 0 };
   private lean = { roll: 0, pitch: 0 };
   private crashTime = 0;
+  private readonly quality = new Quality();
+  private size = { width: 1, height: 1 };
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private readonly renderer: THREE.WebGPURenderer) {
@@ -93,7 +96,8 @@ export class View {
   }
 
   resize(width: number, height: number): void {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+    this.size = { width, height };
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO) * this.quality.scale);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
@@ -102,6 +106,7 @@ export class View {
   /** `blend` is how far we are between the last two rule steps, 0 to 1. */
   draw(game: Game, blend: number, dt: number, showAim: boolean): void {
     if (game.course !== this.course) this.newRun(game);
+    if (game.phase === 'running' && this.quality.frame(dt * 1000)) this.resize(this.size.width, this.size.height);
     const course = game.course;
     const track = course.track;
     const s = lerp(game.previous.s, game.s, blend);
