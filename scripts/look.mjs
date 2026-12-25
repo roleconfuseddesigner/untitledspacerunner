@@ -10,7 +10,9 @@ const [port = '4300', ...only] = process.argv.slice(2);
 const MOMENTS = {
   cruise: (g, go) => go(5.2),
   swarm: (g, go) => go(4, () => g.combat.enemies.some((e) => e.d < 45)),
-  power: (g, go) => go(14, () => g.combat.power && g.combat.power.s - g.s < 80),
+  power: (g, go) => go(20, () => g.combat.power && g.combat.power.s - g.s < 80),
+  door: (g, go) => { go(8.5, () => g.combat.door && g.combat.door.s - g.s < 110); go(0.4); },
+  cargo: (g, go) => { g.course.extendTo(6000); g.s = g.course.waves[3] - 2; go(8, () => g.combat.enemies.some((e) => e.kind === 'cargo' && e.d < 40)); },
   running: (g, go) => { go(4); for (const k of ['overdrive', 'bubble', 'magnet']) g.combat.usePower(k, g); go(1); },
   levelup: (g, go) => { Object.assign(g.combat.levels, { spread: 1, flick: 2 }); g.combat.gold = 34; g.combat.owed = 1; go(8, () => g.phase === 'choosing'); },
   pulse: (g, go) => { go(5); Object.assign(g.combat.levels, { pulse: 2, plating: 2 }); go(2.7, () => g.combat.effects.some((e) => e.kind === 'pulse')); go(0.08); },

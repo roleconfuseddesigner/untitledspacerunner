@@ -13,8 +13,8 @@ describe('balance', () => {
   it('a beginner gets a real run, but not an endless one', () => {
     const runs = play({ careless: 0.6, reactionMs: 420, betweenMs: 300 });
     const seconds = mean(runs.map((r) => r.seconds));
-    expect(seconds).toBeGreaterThan(80);
-    expect(seconds).toBeLessThan(200);
+    expect(seconds).toBeGreaterThan(90);
+    expect(seconds).toBeLessThan(215);
   }, 40_000);
 
   it('most average players meet the boss, about two and a half minutes in', () => {
@@ -23,15 +23,15 @@ describe('balance', () => {
     expect(met.length).toBeGreaterThan(SEEDS * 0.5);
     expect(mean(met)).toBeGreaterThan(130);
     expect(mean(met)).toBeLessThan(200);
-    expect(mean(runs.map((r) => r.gates.length))).toBeGreaterThan(6);
+    expect(mean(runs.map((r) => r.levels.length))).toBeGreaterThan(6);
   }, 40_000);
 
-  it('the boss can be beaten and takes a while', () => {
-    const runs = play({ careless: 0.03, reactionMs: 270, betweenMs: 190 });
+  it.each(['fire', 'agility', 'tank', 'salvage'] as const)('%s can beat the boss, and it takes a while', (build) => {
+    const runs = play({ careless: 0.03, reactionMs: 270, betweenMs: 190, build });
     const fights = runs.flatMap((r) => (r.firstBoss?.beaten ? [r.firstBoss.beaten - r.firstBoss.met] : []));
-    expect(fights.length).toBeGreaterThan(SEEDS * 0.7);
-    expect(mean(fights)).toBeGreaterThan(18);
-    expect(mean(fights)).toBeLessThan(55);
+    expect(fights.length).toBeGreaterThan(SEEDS * 0.6);
+    expect(mean(fights)).toBeGreaterThan(15);
+    expect(mean(fights)).toBeLessThan(60);
   }, 40_000);
 
   it('lining up shots clearly beats only dodging', () => {

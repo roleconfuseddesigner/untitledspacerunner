@@ -158,12 +158,14 @@ function choose(game: Game, at: { c: number; r: number }, careless: boolean, aim
       }
       if (aims) {
         for (const e of combat.enemies) {
-          if (!e.shut && !e.leaving && e.d < 150 && Math.abs(e.x - x) < 2.2) score += e.kind === 'swarm' ? 1.5 : 3;
+          if (!e.shut && !e.leaving && e.d < 150 && Math.abs(e.x - x) < 2.2) score += e.kind === 'swarm' ? 1.5 : e.kind === 'cargo' ? 4 : 3;
         }
         for (const p of combat.pickups) {
           if (p.d > 5 && p.d < 60 && Math.abs(p.x - x) < 2 && Math.abs(p.y - y) < 2) score += 0.8;
         }
       }
+      const { door } = combat;
+      if (aims && door && door.s - game.s < game.speed * 2.5 && c === door.lane) score += 4;
       const p = combat.power;
       if (aims && p && p.s - game.s < game.speed * 1.6 && Math.abs(p.x - x) < 1 && Math.abs(p.y - y) < 1) score += 5;
       if (score > bestScore) {

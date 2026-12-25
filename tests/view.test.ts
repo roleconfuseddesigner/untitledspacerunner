@@ -65,9 +65,10 @@ describe('framing on a 430 x 932 screen', () => {
     for (const g of [plain, drawn]) {
       g.start(4);
       g.shields = 1e6;
-      Object.assign(g.combat.levels, { spread: 3, rapid: 3, seeker: 3, drone: 3, ram: 3, boost: 3 });
+      Object.assign(g.combat.levels, { spread: 3, rapid: 3, seeker: 3, drone: 3, ram: 3, pulse: 3 });
     }
     for (let i = 0; i < 120 * 40; i++) {
+      if (plain.phase === 'choosing') for (const g of [plain, drawn]) g.choose(0);
       plain.step();
       drawn.step();
       if (i % 4 === 0) view.draw(drawn, 1, STEP_SECONDS * 4, true);

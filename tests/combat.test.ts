@@ -3,8 +3,10 @@ import { LANE_X, LANE_Y } from '../src/sim/course';
 import { Game, SHIELDS } from '../src/sim/game';
 import { Rng } from '../src/sim/rng';
 import { defaultTuning } from '../src/sim/tuning';
-import { ALL, completes, GUNS, hasFusion, HULL, makeOffers, MAX_LEVEL, noLevels } from '../src/sim/upgrades';
-import { BEAM_WARN } from '../src/sim/combat';
+import {
+  completes, FUSIONS, hasFusion, makeOffers, MAX_LEVEL, noLevels, OFFERS, PATHS, TIERS, tierOf, UPGRADES, type FusionId, type PathId,
+} from '../src/sim/upgrades';
+import { BEAM_WARN, CARGO_SECONDS, DOOR_MAX } from '../src/sim/combat';
 import { fight } from './fighter';
 
 const start = (seed = 7): Game => {
@@ -33,64 +35,305 @@ const toBoss = (seed: number): Game => {
   return g;
 };
 
+/** Straight to the cards. */
+const levelUp = (g: Game): void => {
+  g.combat.owed = 1;
+  run(g, 5);
+  expect(g.phase).toBe('choosing');
+};
+
 describe('upgrades', () => {
   it('always offers three different things, none of them maxed out', () => {
     const rng = new Rng(3);
     for (let i = 0; i < 2000; i++) {
       const levels = noLevels();
-      for (const id of ALL) levels[id] = Math.floor(rng.next() * (MAX_LEVEL + 1));
-      const pool = rng.pick([ALL, GUNS, HULL]);
-      const offers = makeOffers(rng, levels, pool, rng.next() < 0.5, i % 6);
+      for (const id of UPGRADES) levels[id] = Math.floor(rng.next() * (MAX_LEVEL + 1));
+      const offers = makeOffers(rng, levels);
       expect(offers).toHaveLength(3);
       const real = offers.filter((o) => o !== 'repair');
       expect(new Set(real).size).toBe(real.length);
-      for (const o of real) expect(levels[o] < MAX_LEVEL && pool.includes(o)).toBe(true);
+      for (const o of real) expect(levels[o]).toBeLessThan(MAX_LEVEL);
     }
   });
 
-  it('offers a fusion you are one step from, from the third choice on', () => {
-    for (let i = 0; i < 200; i++) {
-      const levels = { ...noLevels(), ram: 1 };
-      expect(makeOffers(new Rng(i), levels, ALL, false, 2)).toContain('boost');
+  it('shows three different paths first, and at least two after that', () => {
+    for (let i = 0; i < 300; i++) {
+      const rng = new Rng(i);
+      expect(new Set(makeOffers(rng, noLevels()).map((o) => OFFERS[o].path)).size).toBe(3);
+      const levels = { ...noLevels(), spread: 2, seeker: 1 };
+      expect(new Set(makeOffers(rng, levels).map((o) => OFFERS[o].path)).size).toBeGreaterThan(1);
     }
+  });
+
+  it('always offers a fusion you are one step from', () => {
+    for (let i = 0; i < 200; i++) {
+      const offers = makeOffers(new Rng(i), { ...noLevels(), pulse: 1 });
+      expect(offers.some((o) => completes({ ...noLevels(), pulse: 1 }, o))).toBe(true);
+    }
+  });
+
+  it('gives every path two fusions of its own, and one with every other path', () => {
+    const pairs = Object.values(FUSIONS).map(({ parts }) => parts.map((p) => OFFERS[p].path!).sort().join('+')).sort();
+    const paths = (Object.keys(PATHS) as PathId[]).sort();
+    const wanted = paths.flatMap((a, i) => [...paths.slice(i + 1).map((b) => `${a}+${b}`), `${a}+${a}`, `${a}+${a}`]).sort();
+    expect(pairs).toEqual(wanted);
   });
 
   it('switches a fusion on when both parts are owned', () => {
     const levels = { ...noLevels(), spread: 1 };
     expect(completes(levels, 'rapid')).toBe('storm');
-    expect(completes(levels, 'drone')).toBeNull();
+    expect(completes(levels, 'mend')).toBeNull();
     expect(hasFusion(levels, 'storm')).toBe(false);
     levels.rapid = 1;
     expect(hasFusion(levels, 'storm')).toBe(true);
     expect(completes(levels, 'rapid')).toBeNull();
   });
 
-  it('takes the offer in the column you fly through', () => {
-    for (const column of [-1, 0, 1]) {
+  it('counts path bonuses at 3, 6 and 9 levels', () => {
+    const levels = noLevels();
+    let owned = 0;
+    for (const id of ['spread', 'rapid', 'seeker', 'focus'] as const) {
+      for (let k = 0; k < MAX_LEVEL; k++) {
+        levels[id]++;
+        owned++;
+        expect(tierOf(levels, 'fire')).toBe(TIERS.filter((n) => owned >= n).length);
+      }
+    }
+    expect(tierOf(levels, 'tank')).toBe(0);
+  });
+});
+
+describe('levelling up', () => {
+  it('waits for a choice once the bar is full, and nothing moves meanwhile', () => {
+    const g = quiet(start());
+    for (let i = 0; i < g.combat.shardsNeeded; i++) g.combat.pickups.push({ d: 3, x: 0, y: 0, fixed: false });
+    run(g, 1);
+    expect(g.phase).toBe('choosing');
+    expect(g.combat.level).toBe(2);
+    const { s, time } = g;
+    for (let i = 0; i < 500; i++) g.step();
+    g.flick(1, 0);
+    g.steer(50, 0);
+    expect([g.s, g.time, g.phase]).toEqual([s, time, 'choosing']);
+  });
+
+  it('gives you the card you pick, then a safe second', () => {
+    const g = start();
+    levelUp(g);
+    const id = g.combat.choice!.offers[1]!;
+    g.choose(7);
+    expect(g.phase).toBe('choosing');
+    g.choose(1);
+    expect(g.phase).toBe('running');
+    if (id !== 'repair') expect(g.combat.levels[id]).toBe(1);
+    g.combat.bullets.push({ d: 5, x: g.x, y: g.y, vd: -38, vx: 0, vy: 0 });
+    run(g, 0.9);
+    expect(g.hits).toBe(0);
+  });
+
+  it('sells new cards for gold, at a rising price', () => {
+    const g = start();
+    levelUp(g);
+    g.combat.gold = 0;
+    expect(g.reroll()).toBe(false);
+    const price = g.combat.rerollCost;
+    g.combat.gold = price + 5;
+    expect(g.reroll()).toBe(true);
+    expect(g.combat.gold).toBe(5);
+    expect(g.combat.rerollCost).toBeGreaterThan(price);
+    expect(g.combat.choice!.offers).toHaveLength(3);
+  });
+
+  it('never interrupts the fork or a live beam', () => {
+    const g = start();
+    g.shields = 1e6;
+    g.course.extendTo(4000);
+    g.s = g.course.forkNotice + 1;
+    g.combat.owed = 1;
+    run(g, 1);
+    expect(g.phase).toBe('running');
+    expect(g.combat.owed).toBe(1);
+  });
+
+  it('adds shields for Plating and for Tank bonuses, already full', () => {
+    const g = start();
+    for (let i = 0; i < 3; i++) g.combat.take('plating', g);
+    expect(g.maxShields).toBe(SHIELDS + 4);
+    expect(g.shields).toBe(SHIELDS + 4);
+  });
+});
+
+describe('power-ups', () => {
+  it('are taken by flying into them, and missed by flying past', () => {
+    for (const lane of [0, 1]) {
       const g = quiet(start());
-      if (column) g.flick(column, 0);
-      run(g, 0.5);
-      g.combat.gate = { s: g.s + 1, offers: ['ram', 'spread', 'drone'], fusions: [null, null, null] };
-      run(g, 0.1);
-      expect(g.combat.gate).toBeNull();
-      expect(g.combat.levels[(['ram', 'spread', 'drone'] as const)[column + 1]!]).toBe(1);
-      expect(g.phase).toBe('running');
+      g.combat.power = { kind: 'overdrive', s: g.s + 30, x: lane * LANE_X, y: 0 };
+      run(g, 1);
+      expect(g.combat.power).toBeNull();
+      expect(g.combat.has('overdrive')).toBe(lane === 0);
     }
   });
 
-  it('gives weapon gates on the left of the first fork and hull gates on the right', () => {
-    for (const side of [-1, 1] as const) {
-      const g = start(5);
+  it('run out', () => {
+    const g = quiet(start());
+    g.combat.usePower('bubble', g);
+    expect(g.combat.safe).toBe(true);
+    g.hurt('shot');
+    expect(g.shields).toBe(SHIELDS);
+    run(g, 7.2);
+    expect(g.combat.safe).toBe(false);
+  });
+
+  it('only ever wait where a trail of shards leads', () => {
+    let seen = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const g = start(seed);
       g.shields = 1e6;
-      g.course.extendTo(6000);
-      g.s = g.course.fork.start - 30;
-      g.flick(side, 0);
-      let seen: readonly string[] = [];
-      run(g, 12, () => { if (!seen.length && g.route !== 0 && g.combat.gate) seen = g.combat.gate.offers; });
-      expect(g.route === 0 || g.route === side).toBe(true);
-      expect(seen).toHaveLength(3);
-      const pool: readonly string[] = [...(side < 0 ? GUNS : HULL), 'repair'];
-      for (const o of seen) expect(pool).toContain(o);
+      let last: unknown = null;
+      run(g, 60, () => {
+        const p = g.combat.power;
+        if (g.phase === 'choosing') g.choose(0);
+        if (!p || p === last) return;
+        last = p;
+        seen++;
+        const end = g.combat.pickups.filter((q) => q.fixed).at(-1)!;
+        expect(Math.hypot(end.x - p.x, end.y - p.y)).toBeLessThan(1);
+        expect(p.s - g.s).toBeGreaterThan(g.speed * 2);
+      });
+    }
+    expect(seen).toBeGreaterThan(5);
+  });
+});
+
+describe('things worth shooting', () => {
+  const door = (g: Game, lane: -1 | 0 | 1) => (g.combat.door = { kind: 'missiles', s: g.s + 240, lane, count: 2, fill: 0 });
+
+  it('a gate counts up while you shoot it, and gives what it shows', () => {
+    const g = quiet(start());
+    const d = door(g, 0);
+    run(g, 4);
+    expect(d.count).toBeGreaterThan(2);
+    expect(d.count).toBeLessThanOrEqual(DOOR_MAX);
+    expect(g.combat.powers).toMatchObject([{ kind: 'missiles', count: d.count }]);
+  });
+
+  it('a gate you ignore stays at two, and gives nothing if you fly past', () => {
+    const g = quiet(start());
+    const d = door(g, 1);
+    run(g, 4);
+    expect(d.count).toBe(2);
+    expect(g.combat.door).toBeNull();
+    expect(g.combat.powers).toHaveLength(0);
+  });
+
+  const cargo = (g: Game, x: number): void => {
+    g.combat.enemies.push({ id: 5000, kind: 'cargo', d: 36, x, y: 0, hp: 24, maxHp: 24, age: 0, flash: 0, charge: 99, shut: false, leaving: 0, homeX: x, homeY: 0, phase: 0, moveIn: 99 });
+  };
+
+  it('cargo gives an upgrade for the run if you break it in time', () => {
+    const g = quiet(start());
+    cargo(g, 0);
+    run(g, 6);
+    expect(g.combat.upgradesTaken).toBe(1);
+    expect(g.combat.kills).toBe(0);
+  });
+
+  it('cargo gets away if you fight something else, even with helpers', () => {
+    const g = quiet(start());
+    Object.assign(g.combat.levels, { drone: 3, seeker: 3, pulse: 3 });
+    cargo(g, LANE_X);
+    run(g, CARGO_SECONDS + 2);
+    expect(g.combat.upgradesTaken).toBe(0);
+    expect(g.combat.enemies).toHaveLength(0);
+  });
+});
+
+describe('what upgrades do', () => {
+  const foe = (g: Game, d = 40, hp = 1000, x = 0): { hp: number } => {
+    const e = { id: 900 + d, kind: 'armoured' as const, d, x, y: 0, hp, maxHp: hp, age: 0, flash: 0, charge: 99, shut: false, leaving: 0, homeX: x, homeY: 0, phase: 0, moveIn: 0 };
+    g.combat.enemies.push(e);
+    return e;
+  };
+  /** Damage done to one big target straight ahead in a few seconds. */
+  const damage = (set: (g: Game) => void, each?: (g: Game, i: number) => void): number => {
+    const g = quiet(start());
+    g.shields = 1e6;
+    set(g);
+    const e = foe(g);
+    let i = 0;
+    run(g, 5, () => each?.(g, i++));
+    return 1000 - e.hp;
+  };
+  const plain = damage(() => {});
+
+  it('every path adds damage in its own way', () => {
+    const own = (levels: object) => (g: Game) => { Object.assign(g.combat.levels, levels); };
+    expect(damage(own({ rapid: 1 }))).toBeGreaterThan(plain * 1.2);
+    expect(damage(own({ focus: 1 }))).toBeGreaterThan(plain * 1.2);
+    expect(damage(own({ pulse: 1 }))).toBeGreaterThan(plain * 1.2);
+    expect(damage(own({ drone: 1 }))).toBeGreaterThan(plain * 1.2);
+    expect(damage((g) => { g.combat.levels.hoard = 1; g.combat.gold = 80; })).toBeGreaterThan(plain * 1.2);
+    const flicking = (g: Game, i: number): void => { if (i % 60 === 0) g.flick(0, i % 120 === 0 ? 1 : -1); };
+    expect(damage(own({ flick: 1 }), flicking)).toBeGreaterThan(damage(() => {}, flicking) * 1.2);
+  });
+
+  it('Phase slips through a wall after a flick, then needs a rest', () => {
+    const g = quiet(start());
+    g.combat.levels.phase = 1;
+    g.flick(0, 1);
+    expect(g.combat.safe).toBe(true);
+    run(g, 0.4);
+    g.flick(0, -1);
+    expect(g.combat.safe).toBe(false);
+  });
+
+  it('Close call rewards a late dodge, not an early one', () => {
+    for (const late of [true, false]) {
+      const g = quiet(start());
+      g.combat.levels.graze = 1;
+      if (!late) g.flick(1, 0);
+      run(g, 1);
+      g.combat.bullets.push({ d: 10, x: 0, y: 0, vd: -38, vx: 0, vy: 0 });
+      if (late) g.flick(1, 0);
+      run(g, 0.35);
+      expect(g.hits).toBe(0);
+      if (late) expect(g.combat.closeCall).toBeGreaterThan(0);
+    }
+  });
+
+  it('Mend grows a shield back', () => {
+    const g = quiet(start());
+    g.combat.levels.mend = 3;
+    g.shields = 1;
+    run(g, 13);
+    expect(g.shields).toBe(2);
+  });
+
+  it('Insurance pays with gold before shields', () => {
+    const g = quiet(start());
+    Object.assign(g.combat.levels, { plating: 1, hoard: 1 });
+    g.combat.gold = 20;
+    g.shields = 4;
+    g.hurt('shot');
+    expect([g.shields, g.combat.gold]).toEqual([4, 5]);
+    run(g, 2);
+    g.hurt('shot');
+    expect(g.shields).toBe(3);
+  });
+
+  it('every fusion runs in a real fight without breaking anything', () => {
+    for (const id of Object.keys(FUSIONS) as FusionId[]) {
+      const g = start(5);
+      for (const p of FUSIONS[id].parts) g.combat.levels[p] = 2;
+      run(g, 45, () => {
+        g.shields = g.maxShields;
+        if (Math.floor(g.time * 120) % 70 === 0) g.flick(0, g.y > 0 ? -1 : 1);
+        if (g.phase === 'choosing') g.choose(0);
+      });
+      expect(g.phase).toBe('running');
+      expect(g.combat.kills).toBeGreaterThan(5);
+      expect(Number.isInteger(g.combat.gold) && Number.isInteger(g.combat.shards)).toBe(true);
+      expect(g.combat.shots.length).toBeLessThan(260);
     }
   });
 });
@@ -129,15 +372,11 @@ describe('fighting', () => {
     expect(g.combat.smash(g, true)).toBe(false);
   });
 
-  it('Battering ram breaks anything, but only while boosting', () => {
+  it('Battering ram breaks solid blocks too', () => {
     const g = start();
-    Object.assign(g.combat.levels, { ram: 1, boost: 1 });
-    g.combat.ramCooldown = 5;
-    g.boost = 0;
+    Object.assign(g.combat.levels, { ram: 1, pulse: 1 });
+    expect(g.combat.smash(g, false)).toBe(true);
     expect(g.combat.smash(g, false)).toBe(false);
-    g.boost = 1;
-    expect(g.combat.smash(g, false)).toBe(true);
-    expect(g.combat.smash(g, false)).toBe(true);
   });
 
   it('starts clean after a crash', () => {
@@ -162,8 +401,8 @@ describe('fighting', () => {
 
   it('plays out the same way every time for the same seed', () => {
     const once = (): unknown => {
-      const { game, seconds, hits, gates } = fight(11, defaultTuning(), { maxSeconds: 60 });
-      return [seconds, hits, gates, game.s, game.combat.kills, game.combat.levels];
+      const { game, seconds, hits, levels } = fight(11, defaultTuning(), { maxSeconds: 60 });
+      return [seconds, hits, levels, game.s, game.combat.kills, game.combat.levels];
     };
     expect(once()).toEqual(once());
   });
@@ -178,6 +417,7 @@ describe('the Warden', () => {
       let n = 0;
       run(g, 45, () => {
         g.shields = 1e6;
+        g.combat.owed = 0;
         if (n++ % 90 === 0) g.flick(n % 4 === 1 ? 1 : -1, 0);
         if (n % 130 === 0) g.flick(0, n % 260 === 0 ? 1 : -1);
         const fresh = g.combat.beams.filter((b) => !known.has(b));
@@ -214,6 +454,7 @@ describe('the Warden', () => {
     g.combat.shots.push({ d: core.d - 4, x: core.x, y: core.y, vx: 0, damage: 1, speed: 210, kind: 'gun', target: core, hit: [] });
     run(g, 0.2);
     expect(g.combat.bossesBeaten).toBe(1);
+    g.combat.owed = 0;
     run(g, 4);
     expect(g.combat.boss).toBeNull();
     expect(g.rowsAhead(g.s + 3000).length).toBeGreaterThan(0);
