@@ -71,3 +71,34 @@ export class BoxBatch {
     if (this.coloured) this.mesh.instanceColor!.needsUpdate = true;
   }
 }
+
+/**
+ * Stands a ready-made shape upright beside the track. `yaw` turns it away from
+ * facing the player, in radians.
+ */
+export function placeUpright(f: Frame, x: number, y: number, yaw: number, scale: Vec3): Box {
+  const n = Math.hypot(f.forward[0], f.forward[2]);
+  const [bx, bz] = [-f.forward[0] / n, -f.forward[2] / n];
+  const [rx, rz] = [bz, -bx];
+  const c = Math.cos(yaw), q = Math.sin(yaw);
+  return Float64Array.of(
+    (rx * c + bx * q) * scale[0], 0, (rz * c + bz * q) * scale[0],
+    0, scale[1], 0,
+    (bx * c - rx * q) * scale[2], 0, (bz * c - rz * q) * scale[2],
+    f.pos[0] + rx * x, f.pos[1] + y, f.pos[2] + rz * x,
+  );
+}
+
+/** Tips an evenly scaled box over, about the world's x and z axes. */
+export function tipBox(b: Box, aboutX: number, aboutZ: number): Box {
+  const cx = Math.cos(aboutX), sx = Math.sin(aboutX), cz = Math.cos(aboutZ), sz = Math.sin(aboutZ);
+  const out = Float64Array.from(b);
+  for (const o of [0, 3, 6]) {
+    const x = b[o]!;
+    const y = b[o + 1]! * cx - b[o + 2]! * sx;
+    out[o] = x * cz - y * sz;
+    out[o + 1] = x * sz + y * cz;
+    out[o + 2] = b[o + 1]! * sx + b[o + 2]! * cx;
+  }
+  return out;
+}
