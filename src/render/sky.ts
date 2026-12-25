@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import {
-  acos, asin, atan, attribute, cameraPosition, clamp, color, dot, float, max, mix, normalize, positionLocal,
+  asin, atan, attribute, cameraPosition, clamp, color, dot, float, max, mix, normalize, positionLocal,
   positionWorld, smoothstep, sqrt, texture, uniform, varying, vec2, vec3,
 } from 'three/tsl';
 import { Rng } from '../sim/rng';
@@ -14,6 +14,9 @@ import { PALETTE, skyColour, skySun, SUN_DIRECTION, type Shader } from './look';
 const FOLLOW = 0.55;
 
 const degrees = Math.PI / 180;
+
+/** The great moon: right of ahead, above the horizon, and radius, in degrees. */
+const MOON = [11.5, 16.5, 10] as const;
 
 /** A direction in the sky. Angles are in degrees: right of ahead, and above the horizon. */
 function towards(across: number, up: number): THREE.Vector3 {
@@ -72,7 +75,8 @@ export class Sky {
     const noise = seaTexture();
     const sun = SUN_DIRECTION;
     const nearSun = clamp(dot(d, vec3(sun)), 0, 1) as Shader;
-    const warm = nearSun.pow(12);
+    const fourth = nearSun.mul(nearSun).mul(nearSun).mul(nearSun);
+    const warm = fourth.mul(fourth).mul(fourth);
 
     // Long thin streaks of high cloud, pink from below.
     const streak = (texture(noise, vec2(across.mul(0.55).add(this.drift.mul(0.4)), up.mul(3.4).add(across.mul(0.35)))) as Shader).a;
@@ -81,16 +85,16 @@ export class Sky {
     let sky = mix(base, mix(color(0xb98abf), color(0xffc3a0), warm), streaks.mul(0.42)) as Shader;
 
     // The sun: a hard bright core inside two soft rings of light.
-    const fromSun = acos(clamp(nearSun, 0, 1)).div(degrees);
+    const fromSun = sqrt(nearSun.oneMinus().mul(2)).div(degrees);
     sky = sky.add(color(0xffb98a).mul(smoothstep(9, 1.2, fromSun).pow(2).mul(0.4)));
     sky = mix(sky, color(0xfff3dc), smoothstep(1.62, 1.5, fromSun));
 
     // The great moon. Its foot dissolves into the dusk.
-    const moon = disc(d, 11.5, 16.5, 10);
+    const moon = disc(d, ...MOON);
     const bulge = moon.spot.mul(moon.face.z.oneMinus().mul(0.5).add(0.75)) as Shader;
     const bands = (texture(noise, vec2(bulge.x.mul(0.1).add(bulge.y.mul(0.05)).add(0.13), bulge.y.mul(0.46).sub(bulge.x.mul(0.2)))) as Shader).a;
     const lightOnMoon = dot(moon.face, vec3(new THREE.Vector3(-0.78, 0.28, 0.42).normalize())).add(bands.sub(0.5).mul(0.22)) as Shader;
-    const day = smoothstep(-0.02, 0.1, lightOnMoon).mul(0.45).add(smoothstep(0.34, 0.5, lightOnMoon).mul(0.55)) as Shader;
+    const day = smoothstep(0, 0.05, lightOnMoon).mul(0.45).add(smoothstep(0.36, 0.42, lightOnMoon).mul(0.55)) as Shader;
     const marks = smoothstep(0.5, 0.55, bands).mul(0.5).add(smoothstep(0.62, 0.66, bands).mul(0.5));
     const surface = mix(
       mix(color(0x5d609c), color(0x545594), marks),
@@ -138,7 +142,6 @@ export class Sky {
     this.x += Math.sin(heading) * step;
     this.z -= Math.cos(heading) * step;
     this.sea.update(heading, this.x, this.z);
-    camera.updateMatrixWorld();
     this.puffs.update(camera, this.travelled);
   }
 }
@@ -150,8 +153,9 @@ const RING = {
   radius: 170,
   wide: 6,
   thick: 1.5,
-  gaps: [[36, 48], [120, 126], [204, 219], [300, 321]] as const,
+  gaps: [[60, 72], [120, 126], [204, 219], [300, 321]] as const,
 };
+const EDGE = 0xf7bdb8;
 
 /** A vast ruined ring round the sky, in pieces, and a few stars above it. One mesh, coloured by corner. */
 function ringAndStars(): THREE.BufferGeometry {
@@ -181,28 +185,32 @@ function ringAndStars(): THREE.BufferGeometry {
   // Far pieces first, because nothing here uses the depth buffer.
   const depth = (p: { from: number }): number => at(p.from * degrees, 0, 0).lengthSq();
   pieces.sort((p, q) => depth(q) - depth(p));
-  const normal = new THREE.Vector3(), side = new THREE.Vector3(), other = new THREE.Vector3();
-  const sun = SUN_DIRECTION.clone().add(new THREE.Vector3(-0.5, 0.5, 0.2)).normalize();
   for (const { from, to, loose, first, last } of pieces) {
     const c = [from, to].flatMap((deg) => ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([o, s]) =>
       at(deg * degrees, o * RING.thick + loose, s * RING.wide + loose * 0.4)));
-    const quads = [[0, 4, 5, 1], [1, 5, 6, 2], [2, 6, 7, 3], [3, 7, 4, 0], ...(first ? [[0, 1, 2, 3]] : []), ...(last ? [[7, 6, 5, 4]] : [])];
-    for (const q of quads) {
+    // Shaded faces, with a bright line down both edges.
+    const faces: [number[], number][] = [
+      [[0, 4, 5, 1], EDGE], [[2, 6, 7, 3], EDGE], [[1, 5, 6, 2], 0x7d74ab], [[3, 7, 4, 0], 0x9a86c0],
+    ];
+    if (first) faces.push([[0, 1, 2, 3], EDGE]);
+    if (last) faces.push([[7, 6, 5, 4], EDGE]);
+    for (const [q, hex] of faces) {
       const [a, b, e, f] = q.map((i) => c[i]!) as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
-      normal.crossVectors(side.subVectors(b, a), other.subVectors(e, a)).normalize();
-      const light = normal.dot(sun);
-      const hex = light > 0.3 ? 0xffc9b6 : light > -0.3 ? 0xa883b6 : 0x6d639f;
       // The low parts sink into the glow on the horizon.
-      for (const p of [a, b, e, a, e, f]) corner(p, hex, 0.8 * THREE.MathUtils.smoothstep(p.y / p.length(), 0.06, 0.3));
+      for (const p of [a, b, e, a, e, f]) corner(p, hex, 0.8 * THREE.MathUtils.smoothstep(p.y / p.length(), 0.08, 0.34));
     }
   }
 
+  const moon = towards(MOON[0], MOON[1]);
+  const side = new THREE.Vector3(), other = new THREE.Vector3();
   for (let i = 0; i < 44; i++) {
-    const p = towards(rng.range(-50, 50), 16 + 60 * rng.next() ** 1.2).multiplyScalar(400);
+    const p = towards(rng.range(-50, 50), 16 + 60 * rng.next() ** 1.2);
     const size = rng.range(0.28, 0.62) * (i % 9 === 0 ? 1.7 : 1);
+    const alpha = rng.range(0.45, 0.95);
+    if (p.angleTo(moon) < (MOON[2] + 1) * degrees) continue;
+    p.multiplyScalar(400);
     side.crossVectors(p, THREE.Object3D.DEFAULT_UP).setLength(size);
     other.crossVectors(side, p).setLength(size * 1.5);
-    const alpha = rng.range(0.45, 0.95);
     const [w, n, e, s] = [p.clone().sub(side), p.clone().add(other), p.clone().add(side), p.clone().sub(other)];
     for (const q of [w, s, e, w, e, n]) corner(q!, 0xf4ecff, alpha);
   }

@@ -55,6 +55,21 @@ class Heap {
   }
 }
 
+/** Averages each pixel with its neighbours, so flat steps get smooth borders. */
+function soften(from: Float32Array, w: number, h: number): Float32Array {
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * w, above = ((y + h - 1) % h) * w, below = ((y + 1) % h) * w;
+    for (let x = 0; x < w; x++) {
+      const l = (x + w - 1) % w, r = (x + 1) % w;
+      out[row + x] = from[row + x]! * 0.25
+        + (from[row + l]! + from[row + r]! + from[above + x]! + from[below + x]!) * 0.125
+        + (from[above + l]! + from[above + r]! + from[below + l]! + from[below + r]!) * 0.0625;
+    }
+  }
+  return out;
+}
+
 function toTexture(data: Uint8Array, w: number, h: number, wrapY: boolean, mipmaps: boolean): THREE.DataTexture {
   const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
   t.wrapS = THREE.RepeatWrapping;
@@ -148,12 +163,13 @@ export function bankTexture(sunAngle: number, sunHeight: number): THREE.DataText
   for (const [d, wide, tall] of [[-48, 20, 14], [-31, 16, 9], [-15, 17, 19], [-4, 11, 7], [5, 9, 3.5], [17, 14, 7], [28, 17, 13], [43, 18, 18], [56, 14, 9]] as const) {
     cumulus(near, rng, at(d), up(-4), wide * perDegree, (tall + 4) * (h / 32), sun);
   }
+  const farLight = soften(far.light, w, h), nearLight = soften(near.light, w, h);
   const data = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) {
     data[i * 4] = outline(far.inside[i]!);
-    data[i * 4 + 1] = byte(far.light[i]!);
+    data[i * 4 + 1] = byte(farLight[i]!);
     data[i * 4 + 2] = outline(near.inside[i]!);
-    data[i * 4 + 3] = byte(near.light[i]!);
+    data[i * 4 + 3] = byte(nearLight[i]!);
   }
   return (bank = toTexture(data, w, h, false, false));
 }
@@ -185,10 +201,11 @@ export function seaTexture(): THREE.DataTexture {
   }
   const slow = noise(rng, n, [[4, 1], [8, 0.5]]);
   const soft = noise(rng, n, [[4, 1], [8, 0.6], [16, 0.4], [32, 0.26], [64, 0.16]]);
+  const light = soften(soften(heap.light, n, n), n, n);
   const data = new Uint8Array(n * n * 4);
   for (let i = 0; i < n * n; i++) {
     data[i * 4] = byte(Math.max(0, heap.height[i]!) / 70);
-    data[i * 4 + 1] = byte(heap.height[i]! < 0 ? 0 : heap.light[i]!);
+    data[i * 4 + 1] = byte(light[i]!);
     data[i * 4 + 2] = byte(slow[i]!);
     data[i * 4 + 3] = byte(soft[i]!);
   }
@@ -254,7 +271,7 @@ export function celCloud(light: Shader, shade: Shader, middle: Shader, lit: Shad
 
 /** How far below the ship the cloud sea lies, in metres. The steepest dives stay above it. */
 const SEA_DEPTH = 96;
-const SEA_TILE = 380;
+const SEA_TILE = 300;
 
 /** The floor of the world: one solid sheet of cloud that everything sinks into. */
 export class CloudSea {
@@ -269,10 +286,11 @@ export class CloudSea {
     const swell = (texture(map, place.mul(0.5)) as Shader).level(float(0)).b;
     const m = new THREE.MeshBasicNodeMaterial({ fog: false });
     m.positionNode = positionLocal.add(vec3(0, swell.sub(0.6).mul(26), 0));
-    const near = texture(map, place) as Shader;
-    const wide = (texture(map, place.mul(0.31).add(vec2(0.37, 0.11))) as Shader).b;
-    const light = near.g.mul(0.72).add(wide.mul(0.5)).sub(0.1);
-    const paint = celCloud(light, color(0x7466a4), color(0xa888bd), color(0xe0a9ba), 0.04);
+    // Big heaps, with smaller ones on top, and slow swells to break up the repeats.
+    const heaps = (texture(map, place) as Shader).g;
+    const lumps = (texture(map, place.mul(vec2(2.7, 2.7)).add(vec2(0.37, 0.11))) as Shader).g;
+    const light = heaps.mul(0.72).add(lumps.mul(0.36)).add((varying(swell) as Shader).mul(0.4)).sub(0.37);
+    const paint = celCloud(light, color(0x7565a2), color(0xa283b8), color(0xdca6ba), 0.03);
     const away = positionView.z.negate();
     const haze = smoothstep(110, 430, away).pow(0.8);
     m.colorNode = mix(paint, skyColour(positionWorld.sub(cameraPosition)), clamp(haze, 0, 1));
@@ -290,7 +308,7 @@ export class CloudSea {
   }
 }
 
-const PUFFS = 10;
+const PUFFS = 9;
 const PUFF_RANGE = 250;
 /** Clear air kept around the centre of the track, in metres. */
 export const PUFF_GAP = 18;
@@ -300,6 +318,7 @@ export class Puffs {
   readonly mesh: THREE.InstancedMesh;
   private readonly spots: { at: number; angle: number; size: number }[] = [];
   private readonly forward = new THREE.Vector3();
+  private readonly back = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly turn = new THREE.Matrix4();
@@ -307,21 +326,18 @@ export class Puffs {
   constructor() {
     const rng = new Rng(77);
     for (let i = 0; i < PUFFS; i++) {
-      // Mostly below the ship. The few above stay small and far out.
-      const high = i % 5 === 4;
-      const side = i % 2 ? 1 : -1;
-      const angle = high ? rng.range(0.75, 1) : -rng.range(0.6, 1.1);
+      const angle = -rng.range(0.8, 1.25);
       this.spots.push({
         at: ((i + rng.range(0, 0.6)) / PUFFS) * PUFF_RANGE,
-        angle: side > 0 ? angle : Math.PI - angle,
-        size: high ? rng.range(9, 13) : rng.range(15, 26),
+        angle: i % 2 ? angle : Math.PI - angle,
+        size: rng.range(24, 42),
       });
     }
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
     const column = varying((instanceIndex as Shader).toFloat().mod(4)) as Shader;
     const at = uv() as Shader;
     const map = texture(puffTexture(), vec2(at.x.add(column.add(0.5).floor()).div(4), at.y)) as Shader;
-    const paint = celCloud(map.g, color(0x8674b0), color(0xc08fb6), color(0xf5b8ac));
+    const paint = celCloud(map.g, color(0x8674b0), color(0xbf90ba), color(0xf3bbb8));
     const away = positionView.z.negate();
     const haze = smoothstep(60, PUFF_RANGE, away);
     const shown = smoothstep(14, 46, away).mul(smoothstep(PUFF_RANGE, PUFF_RANGE * 0.72, away));
@@ -336,11 +352,10 @@ export class Puffs {
   /** `travelled` is how far the ship has flown, in metres. */
   update(camera: THREE.Camera, travelled: number): void {
     const { forward, right, up, turn } = this;
-    right.setFromMatrixColumn(camera.matrixWorld, 0);
     camera.getWorldDirection(forward);
     right.crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
     up.crossVectors(right, forward);
-    turn.makeBasis(right, up, forward.clone().negate());
+    turn.makeBasis(right, up, this.back.copy(forward).negate());
     this.spots.forEach(({ at, angle, size }, i) => {
       const away = ((((at - travelled) % PUFF_RANGE) + PUFF_RANGE) % PUFF_RANGE) + 6;
       // The track bends, so clouds further ahead need a wider berth.

@@ -97,6 +97,6 @@ export function paint({ color: base = 0xffffff, rim = 0.5, fill = 0.5, haze = tr
 export function hazeNode(near: number, far: number): Shader {
   const away = positionView.z.negate();
   const distance = smoothstep(near, far, away);
-  const depth = clamp(positionWorld.y.add(18).negate().div(70), 0, 1).mul(float(1).sub(exp(away.div(-90))));
+  const depth = clamp(positionWorld.y.add(26).negate().div(70), 0, 1).mul(float(1).sub(exp(away.div(-90))));
   return fog(skyColour(positionWorld.sub(cameraPosition)), clamp(max(distance.pow(0.8), depth), 0, 1));
 }
