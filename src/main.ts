@@ -3,6 +3,7 @@ import { enableOffline } from './platform/offline';
 import { CRASH_TAIL_MS, Sound } from './platform/sound';
 import { SaveStore } from './platform/storage';
 import { capture } from './render/capture';
+import { HitStop } from './render/hitstop';
 import { createGraphics, onGraphicsLost } from './render/renderer';
 import { View } from './render/view';
 import { Game, STEP_SECONDS } from './sim/game';
@@ -43,7 +44,10 @@ const showState = (): void => {
   dirty = true;
 };
 
+const hitStop = new HitStop();
+
 const startRun = (): void => {
+  hitStop.reset();
   newBest = false;
   sinceChoice = Infinity;
   game.start(newSeed());
@@ -265,6 +269,8 @@ async function main(): Promise<void> {
   let worst = 0;
   let since = last;
 
+  let frozen = false;
+
   const frame = (now: number): void => {
     const gap = Math.max(0, now - last);
     last = now;
@@ -273,7 +279,7 @@ async function main(): Promise<void> {
 
     if (game.phase === 'running') {
       sinceChoice += dt;
-      owed += dt * settle(sinceChoice);
+      if (!frozen) owed += dt * settle(sinceChoice);
       while (owed >= STEP_SECONDS && game.phase === 'running') {
         game.step();
         owed -= STEP_SECONDS;
@@ -308,6 +314,7 @@ async function main(): Promise<void> {
     }
 
     // Drawing empties the list of effects, so listen to them first.
+    frozen = hitStop.frame(game.combat.effects, dt);
     sound.update(game, dt);
     levelUp.show(game.phase === 'choosing' ? game.combat : null, now);
     hud.update(game, dt, !save.taught);
