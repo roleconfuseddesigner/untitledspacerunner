@@ -1,18 +1,17 @@
 import * as THREE from 'three/webgpu';
-import { BLOCK_HALF_X, BLOCK_HALF_Y, LANE_X, LANE_Y, ROW_DEPTH, type Block as Obstacle, type Row } from '../sim/course';
 import type { Game } from '../sim/game';
 import { approach, clamp, lerp } from '../sim/maths';
 import { Rng } from '../sim/rng';
 import { placeOnFrame, type Frame, type Route, type Vec3 } from '../sim/track';
 import { Battle } from './battle';
-import { BoxBatch, boxOnFrame, type Box } from './boxes';
-import { Scenery } from './scenery';
+import { BoxBatch, boxOnFrame } from './boxes';
+import { hazeNode } from './look';
 import { ENGINE, Ship } from './ship';
+import { Sky } from './sky';
 import { Trail, type TrailPoint } from './trails';
+import { Walls } from './walls';
+import { World } from './world';
 
-const HAZE = 0x767a98;
-const SOLID = 0xe9e7e4;
-const BREAKABLE = 0xffa27a;
 const VIEW_DISTANCE = 460;
 /** How closely the camera and its aim follow the ship off centre, 0 to 1. */
 const FOLLOW = { x: 0.78, y: 0.88 } as const;
@@ -20,20 +19,8 @@ const LOOK_FOLLOW = { x: 0.62, y: 0.8 } as const;
 const LOOK_AHEAD = 26;
 /** The furthest the camera may trail its ideal spot, in metres. */
 const LEASH = 0.95;
-/** Pillars and beams run past the playfield, so the edges look closed. */
-const OVERHANG_X = 4;
-const OVERHANG_Y = 12;
 const TRAIL_LENGTH = 34;
 const MAX_PIXEL_RATIO = 2;
-
-interface Block {
-  obstacle: Obstacle;
-  box: Box;
-  x: number;
-  y: number;
-  halfX: number;
-  halfY: number;
-}
 
 interface Shard {
   mesh: THREE.Mesh;
@@ -47,8 +34,9 @@ export class View {
   private readonly scene = new THREE.Scene();
   private readonly ship = new Ship();
   private readonly trails = [new Trail(), new Trail()];
-  private readonly obstacles = new BoxBatch(160, new THREE.MeshLambertMaterial({ color: 0xffffff }), true);
-  private readonly towers = new BoxBatch(260, new THREE.MeshLambertMaterial({ color: 0x565b78 }));
+  private readonly sky: Sky;
+  private readonly world: World;
+  private readonly walls: Walls;
   private readonly signs = new BoxBatch(24, new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
   private readonly dust = new BoxBatch(90, new THREE.MeshBasicMaterial({ color: 0xe8e9ef }));
   private readonly aim = new THREE.Group();
@@ -56,9 +44,7 @@ export class View {
   private readonly dustSpots: { s: number; x: number; y: number }[] = [];
 
   private readonly battle: Battle;
-  private scenery: Scenery | null = null;
   private course: Game['course'] | null = null;
-  private blocks = new WeakMap<Row, Block[]>();
   private path: { s: number; x: number; y: number; route: Route }[] = [];
   private cam = { x: 0, y: 0, roll: 0, lookX: 0, lookY: 0, boost: 0 };
   private lean = { roll: 0, pitch: 0 };
@@ -66,12 +52,14 @@ export class View {
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(private readonly renderer: THREE.WebGPURenderer) {
-    this.scene.background = new THREE.Color(HAZE);
-    this.scene.fog = new THREE.Fog(HAZE, 90, VIEW_DISTANCE);
+    this.scene.fogNode = hazeNode(70, VIEW_DISTANCE);
+    this.sky = new Sky(this.scene);
+    this.world = new World(this.scene);
+    this.walls = new Walls(this.scene);
     const sun = new THREE.DirectionalLight(0xffffff, 2.1);
     sun.position.set(-0.5, 1, 0.65);
     this.scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x4a4f63, 1.5));
-    this.scene.add(this.towers.mesh, this.obstacles.mesh, this.signs.mesh, this.dust.mesh);
+    this.scene.add(this.signs.mesh, this.dust.mesh);
     this.scene.add(this.ship.group, ...this.trails.map((t) => t.group), this.aim);
 
     this.battle = new Battle(this.scene);
@@ -130,29 +118,12 @@ export class View {
 
     const behind = s - game.tuning.cameraDistance - 12;
     course.extendTo(s + VIEW_DISTANCE);
-    this.obstacles.begin();
-    for (const row of course.rows) {
-      if (row.s > s + VIEW_DISTANCE) break;
-      if (row.s < behind || row.cleared) continue;
-      for (const b of this.blocksFor(row)) {
-        const { hp, flash } = b.obstacle;
-        if (hp <= 0) continue;
-        // Hide a block the camera is about to pass through.
-        const passed = row.s < s - 3;
-        const inWay = Math.abs(this.camOffset.x - b.x) < b.halfX + 0.8 && Math.abs(this.camOffset.y - b.y) < b.halfY + 0.8;
-        if (!(passed && inWay)) {
-          this.obstacles.add(b.box, origin, flash > 0 ? 0xffffff : Number.isFinite(hp) ? BREAKABLE : SOLID);
-        }
-      }
-    }
-    this.obstacles.end();
-
-    this.towers.begin();
-    for (const b of this.scenery!.between(behind - 20, s + VIEW_DISTANCE)) this.towers.add(b, origin);
-    this.towers.end();
+    this.walls.draw(course, s, behind, s + VIEW_DISTANCE, origin, this.camOffset);
+    this.world.draw(behind - 20, s + VIEW_DISTANCE, origin, game.time);
     this.drawSigns(game, origin);
     this.drawDust(game, s, origin);
     this.battle.draw(game, s, x, y, origin, dt);
+    this.sky.update(this.camera, track.yaw(s), game.time);
 
     this.renderer.render(this.scene, this.camera);
   }
@@ -161,9 +132,9 @@ export class View {
 
   private newRun(game: Game): void {
     this.course = game.course;
-    this.scenery = new Scenery(game.course.track, game.course.seed);
+    this.world.reset(game.course);
     this.battle.reset();
-    this.blocks = new WeakMap();
+    this.walls.reset();
     this.path = [];
     this.cam = { x: 0, y: 0, roll: 0, lookX: 0, lookY: 0, boost: 0 };
     this.lean = { roll: 0, pitch: 0 };
@@ -304,26 +275,6 @@ export class View {
       });
     }
     this.trails.forEach((t, j) => t.update(sides[j]!, origin));
-  }
-
-  private blocksFor(row: Row): Block[] {
-    let list = this.blocks.get(row);
-    if (!list) {
-      const f = this.course!.track.frame(row.s, row.route);
-      list = row.shapes.map((h) => this.toBlock(h, f));
-      this.blocks.set(row, list);
-    }
-    return list;
-  }
-
-  private toBlock(h: Obstacle, f: Frame): Block {
-    const tall = h.r0 === -1 && h.r1 === 1;
-    const wide = h.c0 === -1 && h.c1 === 1;
-    const halfX = ((h.c1 - h.c0) * LANE_X) / 2 + BLOCK_HALF_X + 0.12 + (wide ? OVERHANG_X : 0);
-    const halfY = ((h.r1 - h.r0) * LANE_Y) / 2 + BLOCK_HALF_Y + 0.12 + (tall ? OVERHANG_Y : 0);
-    const x = ((h.c0 + h.c1) / 2) * LANE_X;
-    const y = ((h.r0 + h.r1) / 2) * LANE_Y;
-    return { obstacle: h, box: boxOnFrame(f, x, y, halfX * 2, halfY * 2, ROW_DEPTH), x, y, halfX, halfY };
   }
 
   /** Big arrows over each branch, readable from the moment the signpost shows. */
