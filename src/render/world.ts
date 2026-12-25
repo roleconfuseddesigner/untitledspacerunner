@@ -81,15 +81,16 @@ function water(): THREE.Material {
 
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const { x, y } = uv();
-  const fast = texture(noise, vec2(x.mul(0.62), y.mul(0.1).sub(time.mul(0.11)))).r;
-  const slow = texture(noise, vec2(x.mul(0.28).add(0.4), y.mul(0.05).sub(time.mul(0.06)))).r;
+  const fast = texture(noise, vec2(x.mul(0.42), y.mul(0.1).sub(time.mul(0.11)))).r;
+  const slow = texture(noise, vec2(x.mul(0.17).add(0.4), y.mul(0.05).sub(time.mul(0.06)))).r;
   const streak = fast.mul(0.6).add(slow.mul(0.4));
   // Three flat tones rather than a gradient, like brush strokes.
-  const tone = step(0.42, streak).mul(0.5).add(step(0.6, streak).mul(0.5));
-  m.colorNode = mix(color(PALETTE.high).mul(1.25), color(PALETTE.water), tone);
+  const tone = step(0.36, streak).mul(0.55).add(step(0.52, streak).mul(0.45));
+  // A shade under white, because pure pale means a solid obstacle.
+  m.colorNode = mix(color(PALETTE.high).mul(1.4), color(0xcdc4ea), tone);
   const edge = x.sub(0.5).abs().mul(2);
-  const ragged = smoothstep(1, 0.86, edge.add(slow.sub(0.5).mul(0.3)));
+  const ragged = smoothstep(1, 0.9, edge.add(slow.sub(0.5).mul(0.16)));
   const melt = float(1).sub(smoothstep(0.45, 1, y));
-  m.opacityNode = ragged.mul(melt).mul(mix(float(0.72), float(0.96), tone));
+  m.opacityNode = ragged.mul(melt).mul(mix(float(0.8), float(0.97), tone));
   return m;
 }

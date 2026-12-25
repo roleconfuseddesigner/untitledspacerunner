@@ -45,12 +45,19 @@ interface Placing {
 const STONE = [0xffffff, 0xf2e6ff, 0xffe9e2, 0xe2dcff, 0xffdcd2] as const;
 const CLOTH = [0xffffff, 0xffd8d8, 0xffc4cc] as const;
 
+/** How far past the view the next stretch is started, and must be finished. */
+const START_EARLY = 340;
+const FINISH_EARLY = 150;
+/** Pieces placed per frame, so a new stretch never causes a stutter. */
+const PER_FRAME = 2;
+
 /**
  * The world beside the track. It is only for show and never affects play. Each
- * stretch has its own character, built in one go when it comes into view.
+ * stretch has its own character, built bit by bit before it comes into view.
  */
 export class Scenery {
   private stretches: Stretch[] = [];
+  private builder: Builder | null = null;
   private built = 0;
   private bag: Character[] = [];
   private last: Character | null = null;
@@ -64,9 +71,11 @@ export class Scenery {
     }
   }
 
-  /** Stretches overlap a little at the ends, so nearby ones count too. */
+  /** Pieces can reach past the ends of their stretch, so near ones count too. */
   stretchesBetween(from: number, to: number): readonly Stretch[] {
-    while (this.stretches.length === 0 || this.stretches[this.stretches.length - 1]!.end < to + 300) this.grow();
+    while (this.stretches.length === 0 || this.stretches[this.stretches.length - 1]!.end < to + START_EARLY) this.grow();
+    const next = this.stretches[this.stretches.length - 1]!;
+    this.builder!.work(next.start < to + FINISH_EARLY ? Infinity : PER_FRAME);
     while (this.stretches[0]!.end < from - 400) this.stretches.shift();
     return this.stretches;
   }
@@ -81,24 +90,30 @@ export class Scenery {
     this.bag.splice(this.bag.indexOf(character), 1);
     this.last = character;
     const stretch: Stretch = { start, end: start + rng.range(620, 960), character, pieces: [] };
-    new Builder(this.track, rng, stretch, this.plan).build();
+    this.builder?.work(Infinity);
+    this.builder = new Builder(this.track, rng, stretch, this.plan);
     this.stretches.push(stretch);
     for (const i of this.plan.keys()) if (i * CHECK_STEP < start - 700) this.plan.delete(i);
   }
 }
 
-/** Fills one stretch. */
+/** Fills one stretch, a few pieces at a time. */
 class Builder {
+  private readonly jobs: (() => void)[] = [];
+  private done = 0;
+
   constructor(
     private readonly track: Track, private readonly rng: Rng, private readonly stretch: Stretch,
     /** Route centres already worked out, shared between stretches. */
     private readonly plan: Map<number, readonly Spot[]>,
-  ) {}
-
-  build(): void {
+  ) {
     this.skyline();
-    this[this.stretch.character]();
+    this[stretch.character]();
     this.divide();
+  }
+
+  work(count: number): void {
+    for (; count > 0 && this.done < this.jobs.length; count--) this.jobs[this.done++]!();
   }
 
   // The four characters.
@@ -110,9 +125,9 @@ class Builder {
       this.along(34, 62, (s) => {
         const tall = rng.next() < 0.42;
         if (tall) this.beside('bluff', s, side, rng.range(18, 27), rng.range(18, 66), { scale: this.size(0.8, 1.15), yaw: rng.range(-0.9, 0.9) });
-        else this.cliff(s, side, rng.range(18, 28), rng.range(-26, 16), rng.range(0.62, 0.95), 0.5);
+        else this.cliff(s, side, rng.range(18, 26), rng.range(-26, 18), rng.range(0.6, 1), 0.5);
       }, side * 15);
-      this.along(60, 95, (s) => this.cliff(s, side, rng.range(48, 66), rng.range(10, 62), rng.range(1, 1.5), 0.65));
+      this.along(66, 104, (s) => this.cliff(s, side, rng.range(48, 66), rng.range(10, 62), rng.range(1, 1.5), 0.65));
     }
     this.along(190, 300, (s) => this.gate('arch', s));
     this.shards(26, 0.7);
@@ -187,7 +202,9 @@ class Builder {
       }, side * 25);
     }
     // One colossal ring now and then. The whole flight path fits inside it.
-    if (rng.next() < (c === 'islands' ? 0.9 : 0.4)) this.gate('ring', rng.range(this.stretch.start + 260, this.stretch.end - 80), rng.range(3.2, 4.2));
+    if (rng.next() < (c === 'islands' ? 0.9 : 0.4)) {
+      this.jobs.push(() => this.gate('ring', rng.range(this.stretch.start + 260, this.stretch.end - 80), rng.range(3.2, 4.2)));
+    }
   }
 
   /** Between the two routes of a fork stands something worth flying around. */
@@ -205,10 +222,10 @@ class Builder {
 
   // Ways of placing things.
 
-  /** Calls `make` along the stretch at uneven gaps. */
+  /** Lines up `make` along the stretch at uneven gaps. */
   private along(min: number, max: number, make: (s: number) => void, shift = 0, first = 0): void {
     const { start, end } = this.stretch;
-    for (let s = start + first + shift + this.rng.range(0, min); s < end; s += this.rng.range(min, max)) make(s);
+    for (let s = start + first + shift + this.rng.range(0, min); s < end; s += this.rng.range(min, max)) this.jobs.push(() => make(s));
   }
 
   private size(min: number, max: number): Vec3 {

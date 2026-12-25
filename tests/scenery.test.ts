@@ -149,6 +149,8 @@ describe('the world beside the track', () => {
       const seen: string[] = [];
       for (let s = 0; s < LENGTH; s += 200) {
         for (const x of scenery.stretchesBetween(s, s + 460)) {
+          // Ones further off are still being built.
+          if (x.start > s + 460) continue;
           const key = `${x.character} ${x.start.toFixed()} ${x.pieces.length}`;
           if (!seen.includes(key)) seen.push(key);
         }

@@ -29,8 +29,8 @@ function tone(hex: number, gain = 1): Tone {
 const ROCK: Tone = [1, 1, 1];
 const WARM = tone(PALETTE.rockWarm, 0.92);
 const RUIN = tone(PALETTE.ruin, 0.86);
-const MOSS = tone(PALETTE.moss, 1.45);
-const LEAF = tone(0x3f5a48, 1.05);
+const MOSS = tone(0x46604f, 1.2);
+const LEAF = tone(0x34503f, 0.95);
 /** Thin edges that catch the sun. They do the work of an ink line. */
 const LIP = tone(0xb77a80);
 const DARK: Tone = [0.5, 0.46, 0.62];
@@ -47,8 +47,12 @@ interface Stone {
   tone?: Tone;
   top?: Tone;
   lip?: number;
+  /** How much of the bright edge has crumbled away, 0 to 1. */
+  worn?: number;
   /** 0 is round, 1 is square. */
   square?: number;
+  /** Cuts every other corner in, for deep upright cracks. */
+  crack?: number;
 }
 
 /** Collects hard-edged triangles, each with its own flat colour. */
@@ -78,21 +82,21 @@ class Chisel {
     return [t[0] * k, t[1] * k, t[2] * k];
   }
 
-  outline(x: number, z: number, rx: number, rz: number, { sides = 7, rough = 0.16, turn = 0, square = 0.6 }: Stone): Outline {
+  outline(x: number, z: number, rx: number, rz: number, { sides = 7, rough = 0.16, turn = 0, square = 0.6, crack = 0 }: Stone): Outline {
     return Array.from({ length: sides }, (_, i) => {
       const a = ((i + 0.5 + this.rng.range(-rough, rough)) / sides) * Math.PI * 2 + turn;
       const c = Math.cos(a), s = Math.sin(a);
-      const r = this.rng.range(1 - rough, 1) / Math.max(Math.abs(c), Math.abs(s)) ** square;
+      const r = (this.rng.range(1 - rough, 1) * (i % 2 ? 1 - crack : 1)) / Math.max(Math.abs(c), Math.abs(s)) ** square;
       return [x + c * r * rx * 0.86, z + s * r * rz * 0.86] as const;
     });
   }
 
   /** The band of faces between two outlines, one above the other. */
-  skin(upper: Outline, top: number, lower: Outline, bottom: number, face: () => Tone): void {
+  skin(upper: Outline, top: number, lower: Outline, bottom: number, face: (side: number) => Tone): void {
     upper.forEach((p, i) => {
       const j = (i + 1) % upper.length;
       const q = upper[j]!, r = lower[j]!, o = lower[i]!;
-      this.quad([p[0], top, p[1]], [q[0], top, q[1]], [r[0], bottom, r[1]], [o[0], bottom, o[1]], face());
+      this.quad([p[0], top, p[1]], [q[0], top, q[1]], [r[0], bottom, r[1]], [o[0], bottom, o[1]], face(i));
     });
   }
 
@@ -106,7 +110,7 @@ class Chisel {
 
   /** Slabs of stone on top of each other. Wider ones make ledges and overhangs. */
   stack(x: number, z: number, rx: number, rz: number, layers: readonly Layer[], stone: Stone = {}): void {
-    const { tone: base = ROCK, top = MOSS, lip = 0.9 } = stone;
+    const { tone: base = ROCK, top = MOSS, lip = 0.9, worn = 0.3, crack = 0 } = stone;
     const shape = this.outline(x, z, rx, rz, stone);
     const grow = (k: number, wobble: number): Outline => shape.map(([px, pz]) => {
       const w = k * this.rng.range(1 - wobble, 1 + wobble);
@@ -119,14 +123,29 @@ class Chisel {
       const warmth = this.rng.range(0, 0.5);
       const strata: Tone = [0, 1, 2].map((n) => base[n]! + (WARM[n]! - 1) * base[n]! * warmth) as unknown as Tone;
       if (i === 0 || width > layers[i - 1]![2]) this.cap(edge, from, i === 0 ? this.vary(top, 0.08) : this.vary(strata));
-      this.skin(edge, from, wall, from - lip, () => this.vary(LIP, 0.22));
-      this.skin(wall, from - lip, wall, to, () => this.vary(strata));
+      this.skin(edge, from, wall, from - lip, () => (this.rng.next() < worn + (i ? 0.35 : 0) ? this.vary(strata) : this.vary(LIP, 0.25)));
+      // One side of each crack sits in shade, which gives the cliff its depth.
+      this.skin(wall, from - lip, wall, to, (side) => this.vary(strata.map((v) => v * (side % 2 ? 1 + crack : 1 - crack * 2.2)) as unknown as Tone, 0.15));
       if (i < layers.length - 1 && width > layers[i + 1]![2]) this.cap(wall, to, DARK, false);
     });
   }
 
+  /** Torn rock hanging under something: facets that close to a rough point. */
+  root(x: number, z: number, rx: number, rz: number, rings: readonly (readonly [y: number, width: number])[], stone: Stone = {}): void {
+    const shape = this.outline(x, z, rx, rz, stone);
+    const drift = [this.rng.range(-0.12, 0.12) * rx, this.rng.range(-0.12, 0.12) * rz] as const;
+    const cut = rings.map(([, width], n) => shape.map(([px, pz]) => {
+      const w = width * this.rng.range(0.84, 1.1);
+      return [x + (px - x) * w + drift[0] * n, z + (pz - z) * w + drift[1] * n] as const;
+    }));
+    for (let n = 0; n < rings.length - 1; n++) {
+      this.skin(cut[n]!, rings[n]![0], cut[n + 1]!, rings[n + 1]![0], () => this.vary(ROCK, 0.2));
+    }
+    this.cap(cut[cut.length - 1]!, rings[rings.length - 1]![0], DARK, false);
+  }
+
   /** A chipped lump that narrows to a point at each end. */
-  gem(x: number, y: number, z: number, r: number, h: number, t: Tone, sides = 5, squash = 1): void {
+  gem(x: number, y: number, z: number, r: number, h: number, t: Tone, sides = 5, squash = 1, whole = true): void {
     const { rng } = this;
     const mid = this.outline(x, z, r, r * squash, { sides, rough: 0.22, turn: rng.range(0, 6), square: 0 });
     const high = mid.map(([px, pz]) => [x + (px - x) * 0.72, z + (pz - z) * 0.72] as const);
@@ -134,6 +153,7 @@ class Chisel {
     this.cap(high, y + h * 0.42, this.vary(t));
     this.skin(high, y + h * 0.42, mid, y + h * 0.12, () => this.vary(t));
     this.skin(mid, y + h * 0.12, low, y - h * 0.34, () => this.vary(t));
+    if (!whole) return;
     const tip = [[x + rng.range(-0.2, 0.2) * r, z] as const];
     this.skin(low, y - h * 0.34, low.map(() => tip[0]!), y - h * 0.5, () => this.vary(t));
   }
@@ -142,7 +162,7 @@ class Chisel {
   scrub(x: number, y: number, z: number, spread: number, count: number): void {
     for (let i = 0; i < count; i++) {
       const r = this.rng.range(1.1, 2.6);
-      this.gem(x + this.rng.range(-spread, spread), y + r * 0.4, z + this.rng.range(-spread, spread), r, r * 1.5, LEAF, 5);
+      this.gem(x + this.rng.range(-spread, spread), y + r * 0.4, z + this.rng.range(-spread, spread), r, r * 1.5, LEAF, 5, 1, false);
     }
   }
 
@@ -195,53 +215,67 @@ class Chisel {
 }
 
 /** Where water leaves the mesa, so a waterfall can be hung there. */
-export const MESA_LIP = { x: 1, y: -0.3, z: 17.2 } as const;
+export const MESA_LIP = { x: 0, y: -0.3, z: 17.4 } as const;
 
-/** A layered table cliff with stepped ledges and an overhanging cap. */
+/** A table cliff: cracked walls under thin slabs that jut out unevenly. */
 function mesa(): Shape {
   const c = new Chisel(11);
-  c.stack(0, 2, 15, 15, [[0, -7, 1.1], [-7, -21, 0.95], [-21, -27, 1.02], [-27, -58, 0.93], [-58, -130, 1]], { sides: 8, rough: 0.1, square: 0.8 });
-  c.stack(-13, -4, 11, 12, [[9, 3, 1.12], [3, -13, 0.96], [-13, -36, 1.04], [-36, -130, 0.98]], { sides: 7 });
-  c.stack(15, -3, 10, 12, [[-9, -14, 1.12], [-14, -34, 0.94], [-34, -40, 1.05], [-40, -130, 0.95]], { sides: 7 });
-  c.stack(-15, 11, 8, 8, [[-17, -22, 1.14], [-22, -46, 0.95], [-46, -130, 1.03]], { sides: 6 });
-  c.stack(17, 11, 7, 7, [[-30, -35, 1.15], [-35, -62, 0.94], [-62, -130, 1.05]], { sides: 6 });
-  c.stack(3, -12, 9, 8, [[17, 12, 1.12], [12, -6, 0.92], [-6, -130, 1.02]], { sides: 6 });
-  c.scrub(-1, 0, 6, 9, 4);
-  c.scrub(-13, 9, -3, 7, 4);
-  c.scrub(15, -9, -1, 6, 3);
-  c.scrub(-15, -17, 12, 4, 2);
+  const wall = { sides: 12, crack: 0.13, rough: 0.12, square: 0.75, worn: 0.45 };
+  const slab = { sides: 9, rough: 0.32, square: 0.6, lip: 0.7 };
+  c.stack(0, 0, 25, 16, [[-3, -44, 0.97], [-44, -130, 1.07]], wall);
+  c.stack(-1, 0, 24, 17, [[0, -3.4, 1.08]], slab);
+  c.stack(-13, -5, 14, 11, [[5, 1.6, 1.06], [1.6, -4, 0.94]], slab);
+  c.stack(-17, -8, 8, 7, [[11, 7.4, 1.08], [7.4, 2, 0.9]], { ...slab, sides: 7 });
+  // Shoulders at other heights, so the outline steps down.
+  c.stack(23, 3, 11, 13, [[-15, -18.5, 1.12], [-18.5, -60, 0.95], [-60, -130, 1.08]], { ...wall, sides: 10 });
+  c.stack(-24, 9, 9, 9, [[-27, -30, 1.14], [-30, -76, 0.95], [-76, -130, 1.1]], { ...wall, sides: 10 });
+  c.stack(27, 13, 6, 6, [[-41, -44, 1.16], [-44, -130, 1]], { ...wall, sides: 8 });
+  // Ledges and fallen slabs stuck to the face.
+  c.stack(13, 12, 9, 6, [[-10, -12.4, 1], [-12.4, -17, 0.6]], slab);
+  c.stack(-13, 13, 7, 5, [[-19, -21.4, 1], [-21.4, -27, 0.55]], slab);
+  c.stack(15, 15, 6, 4, [[-33, -35.6, 1], [-35.6, -42, 0.5]], slab);
+  c.scrub(3, 0, 7, 11, 4);
+  c.scrub(-17, 11, -8, 5, 3);
+  c.scrub(24, -15, 4, 7, 3);
+  c.scrub(-25, -27, 10, 5, 2);
   return c.finish();
 }
 
-/** Tall fractured pillars with a broken roof hanging over one side. */
+/** A tall fractured stack with a broken roof hanging over one side. */
 function bluff(): Shape {
   const c = new Chisel(23);
-  c.stack(0, 0, 11, 11, [[0, -9, 1.18], [-9, -30, 0.94], [-30, -36, 1.05], [-36, -86, 0.96], [-86, -170, 1.08]], { sides: 7 });
-  c.stack(-11, 4, 7, 8, [[-16, -22, 1.12], [-22, -60, 0.92], [-60, -170, 1.05]], { sides: 6, rough: 0.2 });
-  c.stack(10, 6, 7, 6, [[-34, -39, 1.14], [-39, -78, 0.93], [-78, -170, 1.06]], { sides: 6, rough: 0.2 });
-  c.stack(5, -9, 8, 7, [[13, 6, 1.16], [6, -26, 0.9], [-26, -170, 1.02]], { sides: 6, rough: 0.2 });
+  const wall = { sides: 12, crack: 0.16, rough: 0.14, square: 0.6, worn: 0.45 };
+  const slab = { sides: 9, rough: 0.36, square: 0.5, lip: 0.7 };
+  c.stack(0, 0, 14, 12, [[-3, -58, 0.92], [-58, -170, 1.12]], wall);
+  c.stack(4, -1, 17, 12, [[0, -3.2, 1.05], [-3.2, -8, 0.9]], slab);
+  c.stack(6, -6, 9, 8, [[12, 8.5, 1.1], [8.5, -2, 0.88]], { ...slab, sides: 7 });
+  c.stack(-13, 5, 8, 8, [[-31, -34, 1.14], [-34, -90, 0.94], [-90, -170, 1.1]], { ...wall, sides: 9 });
+  c.stack(13, 7, 7, 7, [[-52, -55, 1.16], [-55, -170, 1]], { ...wall, sides: 9 });
   // The overhang: slabs that step outwards with nothing underneath.
-  c.stack(-12, -3, 9, 9, [[4, -2, 1.1], [-2, -8, 0.8], [-8, -15, 0.45]], { sides: 6, rough: 0.22 });
-  c.stack(13, -4, 6, 7, [[-3, -8, 1.1], [-8, -15, 0.6]], { sides: 5, rough: 0.22 });
-  c.scrub(0, 0, 2, 7, 3);
-  c.scrub(-12, 4, -3, 5, 3);
-  c.scrub(5, 13, -9, 4, 2);
+  c.stack(-14, -1, 16, 10, [[3, 0, 1.06], [0, -5, 0.8]], slab);
+  c.root(-12, -2, 11, 9, [[-5, 0.9], [-12, 0.6], [-22, 0.2]], { sides: 7 });
+  c.stack(11, 5, 7, 6, [[-22, -24.6, 1.05], [-24.6, -31, 0.6]], slab);
+  c.scrub(4, 0, 6, 6, 3);
+  c.scrub(-17, 3, -2, 6, 4);
+  c.scrub(6, 12, -6, 4, 2);
   return c.finish();
 }
 
 /** A floating island: flat and green above, torn rock below, a ruin on top. */
 function island(): Shape {
   const c = new Chisel(37);
-  const torn = { sides: 9, rough: 0.18, square: 0.25 };
-  c.stack(0, 0, 25, 18, [[0, -4, 1.06], [-4, -10, 1], [-10, -17, 0.84], [-17, -25, 0.6], [-25, -34, 0.36], [-34, -44, 0.15]], torn);
-  c.stack(-17, 3, 11, 10, [[4, 0, 1.08], [0, -8, 0.94], [-8, -18, 0.66], [-18, -28, 0.34]], { ...torn, sides: 7 });
-  c.stack(15, -4, 13, 10, [[-2, -7, 1.08], [-7, -15, 0.9], [-15, -24, 0.58], [-24, -31, 0.25]], { ...torn, sides: 7 });
-  c.stack(4, 6, 9, 8, [[-14, -26, 0.95], [-26, -38, 0.6], [-38, -52, 0.22]], { ...torn, sides: 6 });
-  c.tower(-3, -5, 4, 22, 0, 3);
-  c.tower(4, -7, 2.6, 13, 0, 2);
-  c.tower(-10, -6, 2.4, 11, 0, 2);
-  c.scrub(-17, 4, 4, 6, 4);
-  c.scrub(10, 0, 4, 8, 5);
+  const slab = { sides: 12, rough: 0.16, square: 0.25, lip: 0.8 };
+  const torn = { sides: 12, rough: 0.2, square: 0.2, crack: 0.14 };
+  c.stack(0, 0, 28, 19, [[0, -3.4, 1.05], [-3.4, -7, 0.96]], slab);
+  c.root(1, 0, 27, 18, [[-7, 0.98], [-13, 0.86], [-23, 0.56], [-36, 0.27], [-52, 0.05]], torn);
+  c.stack(-16, -2, 14, 12, [[4.4, 1, 1.06], [1, -2, 0.95]], { ...slab, sides: 9 });
+  c.root(-17, 3, 13, 11, [[-3, 1], [-14, 0.8], [-26, 0.42], [-37, 0.08]], { ...torn, sides: 9 });
+  c.root(16, -2, 12, 10, [[-6, 1], [-15, 0.74], [-27, 0.34], [-34, 0.06]], { ...torn, sides: 8 });
+  c.tower(-14, -5, 4, 27, 3, 3);
+  c.tower(-7, -8, 2.6, 15, 0, 2);
+  c.tower(-20, -6, 2.4, 13, 3, 2);
+  c.scrub(-17, 4.4, 4, 6, 4);
+  c.scrub(12, 0, 3, 9, 6);
   return c.finish();
 }
 
@@ -401,7 +435,7 @@ export const FALL_DROP = 74;
 /** A sheet of water that curls over the lip, then drops. */
 function fall(): Shape {
   const c = new Chisel(131);
-  c.sheet(10, FALL_DROP, 8, (v) => (v === 0 ? -1.6 : 0), () => [1, 1, 1]);
+  c.sheet(15, FALL_DROP, 8, (v) => (v === 0 ? -1.6 : 0), () => [1, 1, 1]);
   return c.finish();
 }
 
