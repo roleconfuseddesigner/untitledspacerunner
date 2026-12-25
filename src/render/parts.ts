@@ -301,7 +301,7 @@ export function puffMaterial(): THREE.Material {
 }
 
 /** What a flat quad shows. */
-export const QUAD = { eye: 0, orb: 1, ring: 2, glow: 3, iris: 4, alarm: 5, bubble: 6, badge: 7 } as const;
+export const QUAD = { eye: 0, orb: 1, ring: 2, glow: 3, iris: 4, alarm: 5, bubble: 6, badge: 7, pane: 8, solid: 9 } as const;
 
 /**
  * All the flat, glowing, see-through things in one draw call: eyes, enemy
@@ -352,10 +352,16 @@ export function quadMaterial(): THREE.Material {
   const badge = mix(mix(rgb, white, band(0.6, 0.67).mul(0.4)), plum, within(0.6));
   const badgeAlpha = max(max(within(0.6).mul(0.6), band(0.6, 0.67)), halo.pow(1.5).mul(1.5).mul(float(1).sub(within(0.6))));
 
+  // A gate's pane: light gathers at its edges and one band sweeps upwards.
+  const q = p.abs();
+  const sweep = step(0.9, fract(p.y.mul(0.5).add(q.x.mul(0.12)).sub(clock.mul(0.6))));
+  const paneAlpha = float(0.1).add(max(q.x.pow(5), q.y.pow(9)).mul(0.45)).add(sweep.mul(0.2));
+
   const kinds: [number, Shader, Shader][] = [
     [QUAD.eye, eye, eyeAlpha], [QUAD.orb, orb, orbAlpha], [QUAD.ring, rgb, ringAlpha], [QUAD.glow, rgb, glowAlpha],
     [QUAD.iris, iris, irisAlpha], [QUAD.alarm, rgb, alarmAlpha],
     [QUAD.bubble, rgb, bubbleAlpha], [QUAD.badge, badge, badgeAlpha],
+    [QUAD.pane, rgb, paneAlpha], [QUAD.solid, rgb, float(1)],
   ];
   let colour: Shader = vec3(0, 0, 0);
   let alpha: Shader = float(0);

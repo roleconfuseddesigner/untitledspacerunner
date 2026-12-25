@@ -7,6 +7,7 @@ import { clamp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
 import { PATHS } from '../sim/upgrades';
 import { Blasts } from './blasts';
+import { Doors } from './doors';
 import { Enemies } from './enemies';
 import { Carver, joint, newPose, type Parts, QUAD } from './parts';
 import { CRIMSON } from './ship';
@@ -29,6 +30,8 @@ const POWERS: Record<PowerId, number> = {
   magnet: 0x6dffc4,
   nova: 0xffb3dc,
   repair: 0xffffff,
+  missiles: 0xa8ecff,
+  bolts: 0xd6c8ff,
 };
 const POWER_SEEN = 250;
 
@@ -47,6 +50,7 @@ export class Battle {
   private readonly blasts: Blasts;
   private readonly enemies: Enemies;
   private readonly warden: Warden;
+  private readonly doors: Doors;
   private readonly drones: Parts;
   private readonly pose = newPose();
   private readonly part = newPose();
@@ -61,6 +65,7 @@ export class Battle {
     this.blasts = new Blasts(this.stage);
     this.enemies = new Enemies(this.stage, this.blasts);
     this.warden = new Warden(this.stage, this.blasts);
+    this.doors = new Doors(this.stage);
     this.drones = this.stage.part(3, drone().geometry());
   }
 
@@ -77,10 +82,12 @@ export class Battle {
     stage.begin(game.course.track, game.route, s, origin, game.time);
 
     for (const e of combat.enemies) this.enemies.draw(e, dt);
+    this.enemies.settle();
     this.shake = Math.max(this.shake, this.warden.draw(combat, dt));
     this.drawShots(combat.shots, combat.has('overdrive'), dt);
     this.drawPickups(game);
     if (combat.power) this.drawPower(combat.power.kind, combat.power.s - s, combat.power.x, combat.power.y, game.time);
+    this.doors.draw(combat.door, (combat.door?.s ?? 0) - s, game.time, dt);
     this.drawDrones(game, x, y);
     this.drawShipEffects(game, x, y, dt);
     if (combat.levels.ram > 0) this.drawRam(game, x, y);

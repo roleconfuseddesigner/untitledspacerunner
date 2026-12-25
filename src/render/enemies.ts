@@ -1,4 +1,4 @@
-import { WARN_SECONDS, type Enemy } from '../sim/combat';
+import { CARGO_SECONDS, WARN_SECONDS, type Enemy } from '../sim/combat';
 import { clamp } from '../sim/maths';
 import type { Blasts } from './blasts';
 import { Carver, joint, newPose, type Parts, PLATE, QUAD, SHELL } from './parts';
@@ -7,6 +7,10 @@ import type { Stage } from './stage';
 /** An enemy's eye, and anything else you should shoot. */
 export const CORAL = 0xff5a3c;
 const DANGER = 0xffc21a;
+
+/** Green always means "collect this". */
+const PRIZE = 0x6dffc4;
+const RING_BARS = 28;
 
 /** What the drawing remembers about each enemy, to give it weight. */
 interface Memory {
@@ -43,11 +47,20 @@ const hulk = (): Carver => {
   });
 };
 
+/** One of four pale petals that close around a capsule's green heart. */
+const petal = (): Carver => new Carver()
+  .crystal([[-2.3, 0, 0, 0, -0.75], [-1, 0.62, 0.2, 0, 0], [0, 0.86, 0.24, 0, 0.2], [1, 0.62, 0.2, 0, 0], [2.3, 0, 0, 0, -0.75]], {
+    colour: 0x9a8cc8, rim: 0.09, rimColour: 0xc9ffe9, place: ([x, y, z]) => [x, z, y],
+  })
+  .crystal([[-0.9, 0, 0], [0, 0.13, 0.1], [0.9, 0, 0]], { colour: PRIZE, glow: true, rim: 0, place: ([x, y, z]) => [x, z, y + 0.42] });
+
 /** Dark shells around a hot eye. Everything here is drawn from the rules' state. */
 export class Enemies {
   private readonly darts: Parts;
   private readonly sentinels: Parts;
   private readonly hulks: Parts;
+  private readonly petals: Parts;
+  private cargo: Enemy | null = null;
   private readonly memory = new WeakMap<Enemy, Memory>();
   private readonly body = newPose();
   private readonly limb = newPose();
@@ -56,6 +69,7 @@ export class Enemies {
     this.darts = stage.part(40, dart().geometry());
     this.sentinels = stage.part(8, sentinel().geometry());
     this.hulks = stage.part(4, hulk().geometry());
+    this.petals = stage.part(8, petal().geometry());
   }
 
   draw(e: Enemy, dt: number): void {
@@ -71,6 +85,46 @@ export class Enemies {
     if (e.kind === 'swarm') this.drawDart(e);
     else if (e.kind === 'shooter') this.drawSentinel(e, m, dt);
     else if (e.kind === 'armoured') this.drawHulk(e, m);
+    else if (e.kind === 'cargo') this.drawCargo(e, m);
+  }
+
+  /** Call once all are drawn. Cracked cargo bursts with treasure. */
+  settle(): void {
+    const c = this.cargo;
+    if (!c || (c.hp > 0 && c.leaving < 1)) return;
+    if (c.hp <= 0) this.blasts.treasure(c.d, c.x, c.y);
+    this.cargo = null;
+  }
+
+  /** Not an enemy: pale, slow and glowing green. The ring is its time left. */
+  private drawCargo(e: Enemy, m: Memory): void {
+    const { stage, body, limb } = this;
+    const { origin } = stage;
+    if (e.hp > 0) this.cargo = e;
+    const hurt = 1 - clamp(e.hp / e.maxHp, 0, 1);
+    const flash = e.flash > 0 ? 1 : 0;
+    joint(body, stage.at(body, e.d, e.x, e.y + 0.25 * Math.sin(e.age * 2)), 0, 0, 0, m.roll * 0.6);
+    stage.quads.add(body, origin, 4.4, 4.4, 1, PRIZE, 0.5 + 0.35 * hurt, QUAD.glow);
+    // Petals open wider with every hit, so you can see it giving way.
+    const wide = 0.55 + 0.95 * hurt + flash * 0.12;
+    for (let i = 0; i < 4; i++) {
+      const a = e.age * 0.9 + (i * Math.PI) / 2;
+      joint(limb, body, Math.sin(a) * wide, 0, Math.cos(a) * wide, 0, 0, a);
+      this.petals.add(limb, origin, 1, 0.95, 1, 0xffffff, flash);
+    }
+    joint(limb, body, 0, 0, 0, 0, 0, e.age * 3);
+    const heart = 1.25 + 0.4 * hurt + 0.08 * Math.sin(e.age * 9);
+    stage.gems.add(limb, origin, heart, heart * 1.1, heart, PRIZE);
+    const left = clamp(1 - e.age / CARGO_SECONDS, 0, 1);
+    // It blinks for the last two seconds.
+    if (e.leaving > 0 || (e.age > CARGO_SECONDS - 2 && Math.sin(e.age * 22) < -0.3)) return;
+    stage.facing(limb, e.d, e.x, e.y);
+    const r = 3;
+    for (let i = 0; i < Math.ceil(left * RING_BARS); i++) {
+      // Drains clockwise from the top.
+      const a = (i / RING_BARS) * Math.PI * 2, b = ((i + 0.86) / RING_BARS) * Math.PI * 2;
+      stage.line(limb, -Math.sin(a) * r, Math.cos(a) * r, -Math.sin(b) * r, Math.cos(b) * r, 0.2, 0xd8fff0);
+    }
   }
 
   private eye(x: number, y: number, z: number, size: number, colour: number): void {

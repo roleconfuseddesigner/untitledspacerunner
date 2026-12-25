@@ -121,6 +121,15 @@ export class Blasts {
     this.scatter('spark', Math.round((3 + size * 2) * k), d, x, y, 0.3, 0.32, [0xff8a5c, 0xffe0c0], 24 * Math.sqrt(size), drift);
   }
 
+  /** Cargo cracked open: green light and gems, never fire. */
+  treasure(d: number, x: number, y: number): void {
+    this.scatter('spark', 22, d, x, y, 0.42, 0.5, [0x6dffc4, 0xffffff, 0xc8ffe8], 22);
+    this.scatter('chunk', 9, d, x, y, 0.5, 0.75, [0xcabfec, 0x9d8fc6, 0x6dffc4], 15);
+    this.bit('ring', d, x, y, 7, 0.45, 0x6dffc4);
+    this.bit('ring', d, x, y, 4.4, 0.3, 0xffffff);
+    this.bit('flash', d - 1, x, y, 5, 0.2, 0xc8ffe8);
+  }
+
   /** A piece of armour that tumbles away, with a spit of fire behind it. */
   breakOff(d: number, x: number, y: number, kx: number, ky: number, size: number): void {
     this.bit('plate', d, x, y, size, 0.7, 0xffffff, -9, kx * 13, ky * 5 + 5);
