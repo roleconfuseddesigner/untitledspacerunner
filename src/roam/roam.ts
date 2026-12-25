@@ -1,52 +1,64 @@
 import { approach, clamp, lerp } from '../sim/maths';
 import { Rng } from '../sim/rng';
-import { between, HOLLOW, HOME, LAIR, nearestCopy, wrap, type Planet, type Spot } from './planet';
+import { along, CEILING, EXPOSED, LAP, placeAt, RING, SIDE, type Beam, type Place, type Planet, type Prize } from './planet';
 import { known, noParts, offer, type Build, type PartId } from './parts';
+
+// Always forward, flat out. `s` is metres flown and only ever grows. Things that
+// fly with you are measured by `d`, how far ahead of you they are.
 
 export const STEP = 1 / 60;
 export const HULL = 5;
-const CRUISE = 52;
-const ROLL = { speed: 150, time: 0.26, safe: 0.4, rest: 0.85 } as const;
-/** You keep this share of your loot if you die. */
+export const ROLL = { speed: 98, time: 0.27, safe: 0.42, rest: 0.7 } as const;
+export const DRIVE_SECONDS = 5.5;
+/** Closer to rock than this is skimming. */
+export const SKIM = 7.5;
+const SHIP = 1.25;
 export const SALVAGE = 1 / 3;
-export const HOMING_SECONDS = 7;
-const MAX_ENEMIES = 200;
-const MAX_BULLETS = 420;
-const GONE = 270;
+/** Kills alone feed you poorly. The multiplier is what makes them pay. */
+const KILL_PAYS = 0.34;
+/** A latched leech bites after this long. */
+export const BITE = 3;
+const MAX_ENEMIES = 90;
+const MAX_BULLETS = 320;
+const MAX_SHOTS = 260;
 
-export type EnemyKind = 'skitter' | 'dart' | 'spitter' | 'brood' | 'weaver' | 'crown' | 'warden';
-interface Kind { hp: number; r: number; speed: number; shards: number }
-export const KINDS: Record<EnemyKind, Kind> = {
-  skitter: { hp: 7, r: 1.7, speed: 37, shards: 1 },
-  dart: { hp: 13, r: 1.9, speed: 39, shards: 1 },
-  spitter: { hp: 20, r: 2.4, speed: 30, shards: 2 },
-  brood: { hp: 75, r: 4.6, speed: 24, shards: 4 },
-  weaver: { hp: 11, r: 1.8, speed: 13, shards: 1 },
-  crown: { hp: 70, r: 3.6, speed: 0, shards: 5 },
-  warden: { hp: 1700, r: 11, speed: 0, shards: 30 },
+export type EnemyKind = 'leech' | 'rammer' | 'spitter' | 'brood' | 'net' | 'turret' | 'warden';
+export const KINDS: Record<EnemyKind, { hp: number; r: number; shards: number }> = {
+  leech: { hp: 5, r: 2, shards: 1 },
+  rammer: { hp: 20, r: 2.8, shards: 2 },
+  spitter: { hp: 26, r: 3.4, shards: 2 },
+  brood: { hp: 95, r: 6, shards: 6 },
+  net: { hp: 12, r: 2.4, shards: 1 },
+  turret: { hp: 34, r: 3.6, shards: 3 },
+  warden: { hp: 1500, r: 12, shards: 30 },
 };
 
+export interface Spot { x: number; y: number; d: number }
 export interface Enemy extends Spot {
-  id: number; kind: EnemyKind; vx: number; vz: number; hp: number; max: number; age: number; timer: number;
-  burn: number; chill: number; frozen: number; thrown: number; friend: number; flash: number; elite: boolean;
-  /** Where a dart is about to charge, or which way a crown is turned. */
-  aim: number;
-  touch: number;
+  id: number; kind: EnemyKind; hp: number; max: number; age: number; timer: number;
+  vx: number; vy: number; vd: number;
+  burn: number; chill: number; frozen: number; thrown: number; friend: number; flash: number; touch: number;
+  /** Seconds spent clamped to your hull. Below 0 it is still flying. */
+  latched: number;
+  /** Where it holds station, beside your line. */
+  ox: number; oy: number; od: number;
+  aim: Spot; mode: 'hold' | 'aim' | 'charge'; missed: boolean; elite: boolean;
 }
-export interface Shot extends Spot { vx: number; vz: number; damage: number; life: number; leaps: number; hit: number[]; kind: 'gun' | 'heart' | 'splinter' | 'stolen' }
-export interface Bullet extends Spot { vx: number; vz: number; life: number }
-export interface Patch extends Spot { r: number; life: number; full: number }
+export interface Shot extends Spot { vx: number; vy: number; vd: number; damage: number; life: number; leaps: number; hit: number[]; kind: 'gun' | 'heart' | 'splinter' | 'stolen' | 'spark' }
+export interface Bullet extends Spot { vx: number; vy: number; vd: number; life: number; near: boolean }
 export interface Well extends Spot { r: number; life: number; eaten: number }
 export interface Meteor extends Spot { in: number }
-export interface Shard extends Spot { value: number; age: number; kind: 'shard' | 'ore' | 'repair' }
-/** `r` is how far out it swings. */
-export interface Moon extends Spot { hot: number; r: number }
-export interface Chest extends Spot { open: boolean; hollow: boolean }
-export interface Ghost extends Spot { heading: number }
+export interface Moon extends Spot { hot: number }
+export interface Ghost { x: number; y: number }
+export interface Drop extends Spot { value: number; age: number; kind: 'shard' | 'ore' | 'repair' }
+/** A worm leaping out of the ground and back, across your path. */
+export interface Worm { s: number; from: number; to: number; top: number; t: number; hit: boolean }
+/** A beam from the Warden. It turns from warning to deadly at `warn` 0. */
+export interface Ray { across: boolean; at: number; move: number; warn: number; life: number }
 export interface Effect extends Spot {
-  kind: 'boom' | 'spark' | 'hurt' | 'collect' | 'ore' | 'arc' | 'burst' | 'roll' | 'steal' | 'meteor' | 'gun' | 'level' | 'rise' | 'shatter' | 'spit' | 'home' | 'wake' | 'chest';
+  kind: 'boom' | 'spark' | 'hurt' | 'collect' | 'ore' | 'arc' | 'burst' | 'roll' | 'steal' | 'meteor' | 'gun' | 'level' | 'core' | 'rise' | 'shatter' | 'spit'
+    | 'skim' | 'smash' | 'drive' | 'latch' | 'shake' | 'charge' | 'ram' | 'worm' | 'topple' | 'close' | 'wake' | 'ray' | 'lap';
   size: number;
-  /** The far end of a bolt of lightning. */
   to?: Spot;
 }
 export type Phase = 'ready' | 'running' | 'choosing' | 'paused' | 'home' | 'dead';
@@ -63,150 +75,172 @@ export interface Career {
 }
 export const newCareer = (): Career => ({ bank: 0, echo: false, ship: noParts(), trips: 0 });
 
-/** One trip out from home, across a planet that wants you gone. */
+const len = Math.hypot;
+
 export class Roam {
   phase: Phase = 'ready';
   time = 0;
+  /** Metres flown. Laps never reset it. */
+  s = 0;
   x = 0;
-  z = 0;
+  y = 24;
   vx = 0;
-  vz = -20;
-  heading = 0;
+  vy = 0;
+  speed = 80;
   hull = HULL;
   safe = 0;
   rolling = 0;
   rollRest = 0;
-  /** Above 0 while the way home is opening. */
-  homing = 0;
+  roll = { x: 0, y: 0 };
+  /** 0 to 100. Risk fills it, safety drains it. Every 25 is one more on the multiplier. */
+  heat = 0;
+  /** Seconds of overdrive left. */
+  drive = 0;
+  /** How close the nearest rock is, 0 to 1, and which way. */
+  skim = 0;
+  skimAt: { x: number; y: number } = { x: 1, y: 0 };
   loot = 0;
-  /** Loot that made it home, once the run is over. */
   kept = 0;
   shards = 0;
   level = 1;
   kills = 0;
-  furthest = 0;
-  wardenDown = false;
+  laps = 0;
   build: Build = noParts();
   offers: PartId[] = [];
+  /** Copies each card gives now. A core gives two. */
+  worth = 1;
   enemies: Enemy[] = [];
   shots: Shot[] = [];
   bullets: Bullet[] = [];
-  fires: Patch[] = [];
   wells: Well[] = [];
   meteors: Meteor[] = [];
-  drops: Shard[] = [];
   moons: Moon[] = [];
   ghosts: Ghost[] = [];
-  chests: Chest[] = [];
+  drops: Drop[] = [];
+  worms: Worm[] = [];
+  rays: Ray[] = [];
+  /** How far each toppling tower has gone, 0 to 1. */
+  falling = new Map<number, number>();
+  smashed = new Set<number>();
+  taken = new Set<number>();
   effects: Effect[] = [];
   notes: { title: string; detail: string }[] = [];
-  /** Where the thumb points, or null when it is off the glass. */
-  private want: Spot | null = null;
-  private roll: Spot = { x: 0, z: 0 };
+  wardenHp = 1;
+  private want: { x: number; y: number } | null = null;
   private rng = new Rng(1);
   private nextId = 1;
   private gun = 0;
-  private wellIn = 1.5;
+  private wellIn = 1;
   private arcIn = 1;
-  private fireIn = 0;
-  private spawnIn = 0;
-  private eventIn = 26;
+  private sparkIn = 0;
+  private waveIn = 2;
+  private wormIn = 1;
+  private skyIn = 0.6;
   private risen = 0;
-  private owed = 0;
-  private left = false;
+  private owed: number[] = [];
   private path: Ghost[] = [];
-  private taken = new Set<number>();
-  private grid = new Map<number, Enemy[]>();
+  private place: Place | '' = '';
+  private seenHigh = false;
+  private prizeFrom = 0;
 
-  constructor(readonly planet: Planet, public career: Career) {}
+  constructor(readonly planet: Planet, public career: Career) {
+    planet.prizes.sort((a, b) => a.s - b.s);
+  }
 
   start(seed: number): void {
-    const fresh = new Roam(this.planet, this.career);
-    const { planet: _p, career: _c, ...state } = fresh as unknown as Record<string, unknown>;
+    const { planet: _p, career: _c, ...state } = new Roam(this.planet, this.career) as unknown as Record<string, unknown>;
     Object.assign(this, state);
     this.rng = new Rng(seed);
     this.phase = 'running';
-    this.safe = 1;
+    this.safe = 1.5;
     // A ship that made it home flies again as it was, and levels cost what they did.
     this.build = { ...this.career.ship };
     this.level = 1 + Object.values(this.build).reduce((a, b) => a + b, 0);
-    this.chests = [{ ...HOLLOW, open: false, hollow: true }];
-    // New places every run, each marked by a light you can see from far off.
-    for (let i = 0; i < 9; i++) {
-      const a = this.rng.range(0, 6.28), d = this.rng.range(420, 1900);
-      const p = { x: Math.cos(a) * d, z: Math.sin(a) * d };
-      if (between(p, LAIR) > 220 && between(p, HOLLOW) > 220 && !this.planet.rockAt(p.x, p.z, 8)) this.chests.push({ ...p, open: false, hollow: false });
-    }
   }
 
   // ---- What the player does ----
 
-  steer(want: Spot | null): void {
-    this.want = want;
-  }
+  /** Each from -1 to 1. Up is positive. */
+  steer(want: { x: number; y: number } | null): void { this.want = want; }
 
-  dodge(dx: number, dz: number): void {
-    const n = Math.hypot(dx, dz);
+  dodge(dx: number, dy: number): void {
+    const n = len(dx, dy);
     if (this.phase !== 'running' || this.rollRest > 0 || n === 0) return;
-    this.roll = { x: dx / n, z: dz / n };
+    this.roll = { x: dx / n, y: dy / n };
     this.rolling = ROLL.time;
     this.rollRest = ROLL.rest;
     this.safe = Math.max(this.safe, ROLL.safe);
-    this.effects.push({ kind: 'roll', x: this.x, z: this.z, size: 1 });
-    for (let i = 0; i < this.build.meteor; i++) this.meteors.push({ x: this.x + this.rng.range(-1, 1) * 9 * i, z: this.z + this.rng.range(-1, 1) * 9 * i, in: 0.75 + i * 0.22 });
-  }
-
-  callHome(): void {
-    if (this.phase !== 'running' || this.homing > 0) return;
-    this.homing = HOMING_SECONDS;
-    this.closingRing();
-    // The next surprise lands while you wait.
-    this.eventIn = 3;
-    this.effects.push({ kind: 'home', x: this.x, z: this.z, size: 1 });
-    this.notes.push({ title: 'Hold on', detail: 'They can hear the way home opening' });
+    this.fx('roll', this, 1);
+    // Leeches can't hold on to a spinning ship.
+    for (const e of this.enemies) {
+      if (e.latched < 0) continue;
+      const a = this.rng.range(0, 6.28);
+      Object.assign(e, { latched: -1, thrown: 0.8, vx: Math.cos(a) * 60, vy: Math.sin(a) * 60, vd: 60, hp: Math.min(e.hp, 0.5) });
+      this.fx('shake', e, 1);
+      this.warm(6);
+    }
+    for (let i = 0; i < this.build.meteor; i++) {
+      const t = this.nearest(this.x, this.y, 60, 90, this.meteors.map((m) => Math.round(m.in * 1000)));
+      const at = t ?? { x: this.x, y: this.y, d: 70 };
+      this.meteors.push({ x: at.x + this.rng.range(-1, 1) * 8 * i, y: at.y, d: at.d, in: 0.5 + i * 0.16 });
+    }
   }
 
   choose(i: number): void {
     const id = this.offers[i];
     if (this.phase !== 'choosing' || !id) return;
-    this.build[id]++;
-    this.owed--;
+    this.build[id] = Math.min(3, this.build[id] + this.worth);
+    this.owed.shift();
     this.offers = [];
-    this.safe = Math.max(this.safe, 1);
+    this.safe = Math.max(this.safe, 1.4);
     this.phase = 'running';
-    if (this.owed > 0) this.deal();
+    if (this.owed.length > 0) this.deal();
   }
 
   pause(): void { if (this.phase === 'running') this.phase = 'paused'; }
   resume(): void { if (this.phase === 'paused') this.phase = 'running'; }
 
-  // ---- How hard it is ----
+  // ---- How hard it is, and what risk pays ----
 
-  get fromHome(): number { return between(this, HOME); }
-  /** Rises with time, with every metre from home, and with each trip a ship survives. */
-  get threat(): number { return this.time / 60 + this.fromHome / 1100 + Math.min(3, this.career.trips * 0.3); }
-  get needed(): number { return 6 + this.level * 6; }
+  get threat(): number { return this.s / 6500 + Math.min(3, this.career.trips * 0.3) + this.laps * 0.6; }
+  get multiplier(): number { return this.drive > 0 ? 5 : 1 + Math.min(4, Math.floor(this.heat / 25)); }
+  get needed(): number { return 2 + this.level * 6; }
+  get lapDone(): number { return along(this.s) / LAP; }
+  get latched(): number { return this.enemies.reduce((n, e) => n + (e.latched >= 0 ? 1 : 0), 0); }
+
+  private warm(by: number): void {
+    if (this.drive > 0) return;
+    this.heat += by;
+    if (this.heat < 100) return;
+    this.heat = 100;
+    this.drive = DRIVE_SECONDS;
+    this.fx('drive', this, 1);
+  }
+
+  private fx(kind: Effect['kind'], at: { x: number; y: number; d?: number }, size: number, to?: Spot): void {
+    if (this.effects.length < 240) this.effects.push({ kind, x: at.x, y: at.y, d: at.d ?? 0, size, ...(to ? { to } : {}) });
+  }
 
   step(dt = STEP): void {
     if (this.phase !== 'running') return;
     this.time += dt;
     this.fly(dt);
-    this.sort();
+    if (this.phase !== 'running') return;
+    this.feelRock(dt);
+    this.travel();
     this.spawn(dt);
     this.moveEnemies(dt);
     this.useParts(dt);
     this.moveShots(dt);
     this.moveBullets(dt);
+    this.wonders(dt);
     this.bury();
     this.pickUp(dt);
-    this.places();
-    if (this.homing > 0 && (this.homing -= dt) <= 0) this.finish('home');
-    if (this.owed > 0 && this.phase === 'running') this.deal();
+    if (this.owed.length > 0 && this.phase === 'running') this.deal();
   }
 
   private finish(phase: 'home' | 'dead'): void {
     this.phase = phase;
-    this.homing = 0;
     const { career } = this;
     this.kept = phase === 'home' ? this.loot : Math.floor(this.loot * SALVAGE);
     career.bank += this.kept;
@@ -215,10 +249,11 @@ export class Roam {
   }
 
   private deal(): void {
+    this.worth = this.owed[0]!;
     this.offers = offer(this.rng, known(this.career.bank, this.career.echo), this.build);
     if (this.offers.length === 0) {
       // Nothing left to add, so the ship mends instead.
-      this.owed = 0;
+      this.owed = [];
       this.hull = Math.min(HULL, this.hull + 1);
       return;
     }
@@ -228,94 +263,193 @@ export class Roam {
   private fly(dt: number): void {
     this.safe = Math.max(0, this.safe - dt);
     this.rollRest = Math.max(0, this.rollRest - dt);
+    if (this.drive > 0 && (this.drive -= dt) <= 0) this.heat = 30;
+    const cruise = 78 + Math.min(34, this.threat * 7);
+    this.speed = lerp(this.speed, cruise * (this.drive > 0 ? 1.5 : 1), approach(dt, this.drive > 0 ? 0.15 : 0.6));
+    this.s += this.speed * dt;
+    // Every leech makes her heavier.
+    const grip = 1 / (1 + this.latched * 0.16);
     if (this.rolling > 0) {
       this.rolling -= dt;
       this.vx = this.roll.x * ROLL.speed;
-      this.vz = this.roll.z * ROLL.speed;
+      this.vy = this.roll.y * ROLL.speed * 0.8;
       if (this.rolling <= 0) {
-        this.vx = this.roll.x * CRUISE;
-        this.vz = this.roll.z * CRUISE;
+        this.vx *= 0.5;
+        this.vy *= 0.4;
       }
     } else {
-      const drift = { x: Math.sin(this.heading) * 0.4, z: -Math.cos(this.heading) * 0.4 };
-      const to = this.want ?? drift;
-      const k = approach(dt, 0.13);
-      this.vx += (to.x * CRUISE - this.vx) * k;
-      this.vz += (to.z * CRUISE - this.vz) * k;
+      const k = approach(dt, 0.1);
+      this.vx += ((this.want?.x ?? 0) * 62 * grip - this.vx) * k;
+      this.vy += ((this.want?.y ?? 0) * 46 * grip - this.vy) * k;
     }
     this.x += this.vx * dt;
-    this.z += this.vz * dt;
-    // Slide along rocks. They slow you down but never hurt.
-    const rock = this.planet.rockAt(this.x, this.z, 1.6);
-    if (rock) {
-      const dx = wrap(this.x - rock.x), dz = wrap(this.z - rock.z), n = Math.hypot(dx, dz) || 1;
-      this.x += (dx / n) * (rock.r + 1.6 - n);
-      this.z += (dz / n) * (rock.r + 1.6 - n);
-    }
-    if (Math.hypot(this.vx, this.vz) > 4) {
-      const turn = Math.atan2(this.vx, -this.vz) - this.heading;
-      this.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * approach(dt, 0.07);
-    }
-    this.furthest = Math.max(this.furthest, this.fromHome);
-    this.path.unshift({ x: this.x, z: this.z, heading: this.heading });
-    if (this.path.length > 260) this.path.pop();
-    this.ghosts = Array.from({ length: this.build.echo }, (_, i) => this.path[Math.min(this.path.length - 1, 75 * (i + 1))]!);
+    this.y += this.vy * dt;
+    // The world closes softly: mountains at the sides, thin air above.
+    if (Math.abs(this.x) > SIDE) this.x = lerp(this.x, Math.sign(this.x) * SIDE, approach(dt, 0.05));
+    if (this.y > CEILING) this.y = lerp(this.y, CEILING, approach(dt, 0.05));
+
+    this.path.unshift({ x: this.x, y: this.y });
+    if (this.path.length > 200) this.path.pop();
+    this.ghosts = Array.from({ length: this.build.echo }, (_, i) => this.path[Math.min(this.path.length - 1, 38 * (i + 1))]!);
   }
 
-  // ---- Finding things nearby, quickly ----
-
-  private sort(): void {
-    this.grid.clear();
-    for (const e of this.enemies) {
-      const k = this.key(e.x, e.z);
-      const list = this.grid.get(k);
-      if (list) list.push(e);
-      else this.grid.set(k, [e]);
+  /** How far a point is from a beam's skin, and where the closest part is. */
+  private gap(b: Beam, index: number, x: number, y: number, s: number): { gap: number; x: number; y: number } {
+    const { a } = b;
+    let end = b.b;
+    const fall = this.falling.get(index);
+    if (fall !== undefined) {
+      const tall = end.y - a.y, turn = Math.min(1, fall) ** 2 * 1.36 * b.falls;
+      end = { x: a.x + Math.sin(turn) * tall, y: a.y + Math.cos(turn) * tall, s: end.s };
     }
+    const vx = end.x - a.x, vy = end.y - a.y, vs = end.s - a.s;
+    // Laps join up, so measure the short way round.
+    const ds = along(s - a.s + LAP / 2) - LAP / 2;
+    const t = clamp(((x - a.x) * vx + (y - a.y) * vy + ds * vs) / (vx * vx + vy * vy + vs * vs), 0, 1);
+    const px = a.x + vx * t, py = a.y + vy * t;
+    return { gap: len(x - px, y - py, ds - vs * t) - lerp(b.ra, b.rb, t), x: px, y: py };
   }
 
-  private key(x: number, z: number): number { return Math.floor(x / 16) * 100003 + Math.floor(z / 16); }
-
-  private around(x: number, z: number, r: number, each: (e: Enemy, d: number) => void): void {
-    // The biggest thing is wider than its own square, so look a little further.
-    const reach = r + 12;
-    for (let i = Math.floor((x - reach) / 16); i <= Math.floor((x + reach) / 16); i++) {
-      for (let j = Math.floor((z - reach) / 16); j <= Math.floor((z + reach) / 16); j++) {
-        for (const e of this.grid.get(i * 100003 + j) ?? []) {
-          const d = Math.hypot(e.x - x, e.z - z) - KINDS[e.kind].r;
-          if (e.hp > 0 && d < r) each(e, d);
-        }
-      }
-    }
-  }
-
-  private nearest(x: number, z: number, r: number, skip: readonly number[] = [], friend = false): Enemy | null {
-    let best: Enemy | null = null, close = Infinity;
-    this.around(x, z, r, (e, d) => {
-      if (d < close && !skip.includes(e.id) && (friend || e.friend <= 0) && e.age > 0.3) [best, close] = [e, d];
-    });
+  /** Room between a point and the nearest standing rock. Used by the test pilot. */
+  clearance(x: number, y: number, s: number): number {
+    let best = Infinity;
+    this.planet.near(s, (b, i) => { if (!this.smashed.has(i)) best = Math.min(best, this.gap(b, i, x, y, s).gap); });
     return best;
   }
 
+  private feelRock(dt: number): void {
+    let best = Infinity, at = { x: 0, y: 0 };
+    this.planet.near(this.s, (b, i) => {
+      if (this.smashed.has(i)) return;
+      const g = this.gap(b, i, this.x, this.y, this.s);
+      if (g.gap < SHIP) {
+        if (this.drive > 0) {
+          // In overdrive you go straight through.
+          this.smashed.add(i);
+          this.fx('smash', { x: g.x, y: g.y, d: 4 }, Math.max(b.ra, b.rb));
+          for (let k = 0; k < 3; k++) this.drop('shard', { x: g.x, y: g.y, d: 20 }, 5);
+          return;
+        }
+        if (this.safe <= 0) {
+          this.smashed.add(i);
+          this.fx('smash', { x: g.x, y: g.y, d: 4 }, b.ra);
+          this.hurt();
+        }
+        return;
+      }
+      if (g.gap < best) [best, at] = [g.gap, { x: g.x, y: g.y }];
+    });
+    // The ground itself never kills. You slide over it, but a cliff in the face hurts.
+    const { planet, s } = this;
+    // Walls beside you scrape and throw you back. They never lift you out of the canyon.
+    const lean = (planet.height(this.x + 3, s) - planet.height(this.x - 3, s)) / 6, over = planet.height(this.x, s) + 2.2 - this.y;
+    if (over > 1 && Math.abs(lean) > 0.9) {
+      const away = -Math.sign(lean);
+      this.x += away * Math.min(5, over / Math.abs(lean));
+      this.vx = away * Math.max(26, Math.abs(this.vx) * 0.5);
+      if (this.rolling <= 0 && this.drive <= 0) this.heat = Math.max(0, this.heat - 12);
+      this.fx('skim', { x: this.x - away * 2, y: this.y, d: 2 }, 1);
+    }
+    const x = this.x, low = planet.height(x, s) + 2.2;
+    if (this.y < low) {
+      const climb = low - (planet.height(x, s - this.speed * 0.1) + 2.2);
+      if (climb > 14 && this.drive <= 0) this.hurt();
+      this.y = climb > 14 ? low + 3 : lerp(this.y, low, 0.6);
+      this.vy = Math.max(this.vy, climb > 6 ? 26 : 0);
+    }
+    // Canyon walls count as rock to skim. Flat ground doesn't: that would be free.
+    for (const side of [1, -1]) {
+      for (let r = 2; r <= SKIM; r += 1.8) {
+        if (planet.height(x + side * r, s) > this.y + 1.5) {
+          if (r - 1 < best) [best, at] = [Math.max(SHIP, r - 1), { x: x + side * r, y: this.y }];
+          break;
+        }
+      }
+    }
+    const was = this.skim;
+    this.skim = best < SKIM ? 1 - (best - SHIP) / (SKIM - SHIP) : 0;
+    if (this.skim > 0) {
+      this.skimAt = at;
+      this.warm((18 + 62 * this.skim) * dt);
+      if (was === 0 || this.rng.next() < dt * 26) this.fx('skim', { ...at, d: 2 }, this.skim);
+      if (this.build.flint > 0 && (this.sparkIn -= dt) <= 0) {
+        this.sparkIn = 0.09 / this.build.flint;
+        this.shoot({ x: at.x, y: at.y, d: 2 }, 5, 'spark', 90);
+      }
+    } else if (this.drive <= 0) this.heat = Math.max(0, this.heat - (this.y > EXPOSED ? 16 : 3.5) * dt);
+  }
+
+  /** New places, the end of a lap, and the ring that takes you home. */
+  private travel(): void {
+    const here = placeAt(this.s);
+    if (here.id !== this.place) {
+      this.place = here.id;
+      if (here.id === 'home') this.notes.push({ title: 'Home ahead', detail: 'Through the ring to keep it all. Past it to push on.' });
+      else if (here.id === 'lair') this.wakeWarden();
+      else this.notes.push({ title: here.name, detail: this.laps > 0 ? `Lap ${this.laps + 1}. Angrier.` : '' });
+    }
+    if (!this.seenHigh && this.y > EXPOSED + 4 && this.time > 12) {
+      this.seenHigh = true;
+      this.notes.push({ title: 'Too high', detail: 'The sky burns anything that stays up here' });
+    }
+    if (Math.floor(this.s / LAP) <= this.laps) return;
+    if (len(this.x, this.y - RING.y) < RING.r + 3) return this.finish('home');
+    this.laps++;
+    this.taken.clear();
+    this.falling.clear();
+    this.smashed.clear();
+    this.prizeFrom = 0;
+    this.wardenHp = 1;
+    this.fx('lap', this, 1);
+  }
+
   // ---- Harm ----
+
+  private hurt(): void {
+    if (this.safe > 0 || this.drive > 0 || this.phase !== 'running') return;
+    this.hull--;
+    this.safe = 1.5;
+    this.heat = Math.max(0, this.heat - 35);
+    this.fx('hurt', this, 1);
+    if (this.hull <= 0) this.finish('dead');
+  }
 
   private strike(e: Enemy, damage: number, spark = true): void {
     if (e.hp <= 0 || e.friend > 0) return;
     e.hp -= e.frozen > 0 ? damage * 1.6 : damage;
     e.flash = 0.08;
-    if (spark) this.effects.push({ kind: 'spark', x: e.x, z: e.z, size: Math.min(2, 0.5 + damage / 20) });
+    if (spark) this.fx('spark', e, Math.min(2, 0.5 + damage / 20));
   }
 
-  private blast(x: number, z: number, r: number, damage: number, burns: boolean): void {
-    this.effects.push({ kind: 'burst', x, z, size: r });
-    this.around(x, z, r, (e) => {
+  private around(p: Spot, r: number, each: (e: Enemy, gap: number) => void): void {
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const d = len(e.x - p.x, e.y - p.y, e.d - p.d) - KINDS[e.kind].r;
+      if (d < r) each(e, d);
+    }
+  }
+
+  /** The best target ahead: close to your line first, then close to you. */
+  private nearest(x: number, y: number, from: number, reach: number, skip: readonly number[] = []): Enemy | null {
+    let best: Enemy | null = null, cost = Infinity;
+    for (const e of this.enemies) {
+      if (e.hp <= 0 || e.friend > 0 || e.latched >= 0 || e.d < 3 || skip.includes(e.id)) continue;
+      const side = len(e.x - x, e.y - y), away = Math.abs(e.d - from);
+      const c = side * 1.6 + away * 0.6;
+      if (away < reach && side < 14 + e.d * 0.62 && c < cost) [best, cost] = [e, c];
+    }
+    return best;
+  }
+
+  private blast(at: Spot, r: number, damage: number, burns: boolean): void {
+    this.fx('burst', at, r);
+    this.around(at, r, (e) => {
       if (burns) e.burn = 3;
       this.strike(e, damage, false);
     });
   }
 
   private bury(): void {
-    // A death can cause more deaths, so keep going until it is quiet.
     for (let round = 0; round < 6; round++) {
       const dead = this.enemies.filter((e) => e.hp <= 0 && e.age >= 0);
       if (dead.length === 0) break;
@@ -324,72 +458,52 @@ export class Roam {
         this.died(e);
       }
     }
-    this.enemies = this.enemies.filter((e) => e.age >= 0 && (e.kind === 'warden' || Math.hypot(e.x - this.x, e.z - this.z) < GONE));
+    this.enemies = this.enemies.filter((e) => e.age >= 0 && e.d > -14 && e.d < 420);
   }
 
   private died(e: Enemy): void {
-    const { build } = this;
-    const k = KINDS[e.kind];
+    const { build } = this, k = KINDS[e.kind];
     this.kills++;
-    this.effects.push({ kind: e.frozen > 0 ? 'shatter' : 'boom', x: e.x, z: e.z, size: k.r });
-    for (let i = 0, n = Math.min(10, k.shards); i < n; i++) this.drop('shard', e, 3, k.shards / n);
-    if (this.rng.next() < 0.03) this.drop('ore', e, 2);
-    if (e.elite) {
-      for (let i = 0; i < 4; i++) this.drop('ore', e, 5);
-      this.drop('repair', e, 5);
-    } else if ((e.kind === 'brood' || e.kind === 'crown') && this.rng.next() < 0.3) this.drop('repair', e, 3);
-    if (e.kind === 'brood') for (let i = 0; i < 5; i++) this.add('skitter', e.x + this.rng.range(-4, 4), e.z + this.rng.range(-4, 4), 0.25);
+    this.fx(e.frozen > 0 ? 'shatter' : 'boom', e, k.r);
+    const many = Math.min(10, k.shards) * (e.elite ? 2 : 1);
+    for (let i = 0; i < many; i++) this.drop('shard', e, k.r, (KILL_PAYS * k.shards) / Math.min(10, k.shards));
+    if (e.elite || this.rng.next() < 0.05) this.drop('ore', e, 2);
+    if (e.elite || (e.kind === 'brood' && this.rng.next() < 0.5)) this.drop('repair', e, 2);
     if (e.kind === 'warden') {
-      this.wardenDown = true;
-      this.owed++;
+      this.wardenHp = 0;
+      this.owed.push(2);
       this.bullets = [];
-      for (let i = 0; i < 30; i++) this.drop('ore', e, 24);
-      this.notes.push({ title: 'The Warden is down', detail: 'Now get it all home' });
+      this.rays = [];
+      for (let i = 0; i < 22; i++) this.drop('ore', e, 16);
+      this.drop('repair', e, 6);
+      this.notes.push({ title: 'Warden down', detail: 'Now carry it home' });
     }
-    if (e.burn > 0 && build.keg > 0) this.blast(e.x, e.z, 11 + 3 * build.keg, 9 + 5 * build.keg, true);
-    if (e.frozen > 0 && build.frost > 0) this.splinter(e);
-    if (build.turncoat > 0 && ++this.risen >= 8 - build.turncoat && e.kind !== 'warden' && e.kind !== 'crown') {
+    if (e.burn > 0 && build.keg > 0) this.blast(e, 11 + 4 * build.keg, 10 + 7 * build.keg, true);
+    if (e.frozen > 0 && build.frost > 0) {
+      const n = 4 + build.frost * 2;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283 + e.id;
+        this.addShot({ x: e.x, y: e.y, d: e.d, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, vd: 30, damage: 7, life: 0.5, leaps: build.ricochet, hit: [e.id], kind: 'splinter' });
+      }
+    }
+    if (build.turncoat > 0 && e.kind !== 'warden' && e.kind !== 'turret' && ++this.risen >= 8 - build.turncoat) {
       this.risen = 0;
-      const f = this.add(e.kind === 'brood' ? 'brood' : 'dart', e.x, e.z, 1);
-      if (f) f.friend = 9;
-      this.effects.push({ kind: 'rise', x: e.x, z: e.z, size: 1 });
+      const f = this.add(e.kind === 'brood' ? 'brood' : 'rammer', e.x, e.y, Math.max(12, e.d));
+      if (f) f.friend = 8;
+      this.fx('rise', e, 1);
     }
-  }
-
-  private splinter(e: Enemy): void {
-    const n = 4 + this.build.frost * 2;
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * 6.283 + e.id;
-      this.shots.push({ x: e.x, z: e.z, vx: Math.cos(a) * 95, vz: Math.sin(a) * 95, damage: 6, life: 0.5, leaps: this.build.ricochet, hit: [e.id], kind: 'splinter' });
-    }
-  }
-
-  private hurt(): void {
-    if (this.safe > 0 || this.phase !== 'running') return;
-    this.hull--;
-    this.safe = 1.1;
-    this.effects.push({ kind: 'hurt', x: this.x, z: this.z, size: 1 });
-    // A shove, so one mistake is never two.
-    this.around(this.x, this.z, 16, (e) => {
-      if (e.kind === 'warden' || e.kind === 'crown') return;
-      const n = Math.hypot(e.x - this.x, e.z - this.z) || 1;
-      e.thrown = 0.3;
-      e.vx = ((e.x - this.x) / n) * 70;
-      e.vz = ((e.z - this.z) / n) * 70;
-    });
-    if (this.hull <= 0) this.finish('dead');
   }
 
   // ---- Enemies ----
 
-  private add(kind: EnemyKind, x: number, z: number, age = 0, elite = false): Enemy | null {
+  private add(kind: EnemyKind, x: number, y: number, d: number, elite = false): Enemy | null {
     if (this.enemies.length >= MAX_ENEMIES) return null;
-    // Past the first few minutes they toughen faster than any ship can grow.
-    const hard = 1 + 0.2 * this.threat ** 1.25 + 0.16 * Math.max(0, this.threat - 4) ** 2;
-    const hp = KINDS[kind].hp * (kind === 'warden' ? 1 : hard) * (elite ? 7 : 1);
+    const { threat, rng } = this;
+    const hard = kind === 'warden' ? 1 + threat * 0.28 : 1 + 0.24 * threat ** 1.2 + 0.1 * Math.max(0, threat - 4) ** 2;
+    const hp = KINDS[kind].hp * hard * (elite ? 6 : 1);
     const e: Enemy = {
-      id: this.nextId++, kind, x, z, vx: 0, vz: 0, hp, max: hp, age, timer: this.rng.range(0.4, 2), burn: 0, chill: 0, frozen: 0,
-      thrown: 0, friend: 0, flash: 0, elite, aim: this.rng.range(0, 6.28), touch: 0,
+      id: this.nextId++, kind, x, y, d, hp, max: hp, age: 0, timer: rng.range(0.8, 2), vx: 0, vy: 0, vd: 0, burn: 0, chill: 0, frozen: 0, thrown: 0, friend: 0, flash: 0,
+      touch: 0, latched: -1, ox: rng.range(-20, 20), oy: rng.range(-9, 13), od: rng.range(44, 74), aim: { x, y, d: 0 }, mode: 'hold', missed: false, elite,
     };
     this.enemies.push(e);
     return e;
@@ -397,50 +511,51 @@ export class Roam {
 
   private spawn(dt: number): void {
     const { threat, rng } = this;
-    // A quiet start: time to look around before anything notices you.
-    if (this.time < 9) return;
-    const rush = this.homing > 0 ? 2.4 : 1;
-    const wanted = Math.min(MAX_ENEMIES - 30, (4 + 9 * threat ** 1.35) * rush + (this.homing > 0 ? 14 : 0));
-    if ((this.spawnIn -= dt) <= 0 && this.enemies.length < wanted) {
-      this.spawnIn = Math.max(0.05, 0.75 - threat * 0.1) / rush;
-      // Mostly ahead, so where you are going matters.
-      const ahead = Math.atan2(this.vz, this.vx) + (rng.next() < 0.6 ? rng.range(-1.1, 1.1) : rng.range(-3.14, 3.14));
-      const d = rng.range(105, 165);
-      const x = this.x + Math.cos(ahead) * d, z = this.z + Math.sin(ahead) * d;
-      const roll = rng.next() * Math.min(5, 1 + threat);
-      const kind: EnemyKind = roll < 1.5 ? 'skitter' : roll < 2.5 ? 'dart' : roll < 3.5 ? 'spitter' : roll < 4.2 ? 'brood' : roll < 4.5 ? 'crown' : 'skitter';
-      const pack = kind === 'skitter' ? 2 + Math.floor(threat * 1.3) : 1;
-      for (let i = 0; i < pack; i++) this.add(kind, x + rng.range(-9, 9), z + rng.range(-9, 9), 0, i === 0 && threat > 1.2 && kind !== 'crown' && rng.next() < 0.035);
+    if (this.time < 4 || this.place === 'home') return;
+    // Up high they come faster. Down in the rock you have cover.
+    const seen = this.y > EXPOSED ? 1.9 : 1;
+    if ((this.waveIn -= dt * seen) > 0) return;
+    const fighting = this.enemies.filter((e) => e.friend <= 0).length;
+    if (fighting > 8 + threat * 9) return;
+    this.waveIn = Math.max(1.1, 3.4 - threat * 0.34) * (this.place === 'lair' ? 2.2 : 1);
+    const pick = rng.next() * Math.min(5, 1.6 + threat * 1.2);
+    const x = clamp(this.x + rng.range(-26, 26), -SIDE, SIDE), y = clamp(this.y + rng.range(-8, 18), 14, CEILING);
+    const elite = threat > 0.9 && rng.next() < 0.09;
+    if (pick < 1.2) {
+      const n = 3 + Math.floor(threat * 2.2);
+      for (let i = 0; i < n; i++) this.add('leech', x + rng.range(-13, 13), y + rng.range(-9, 9), 210 + i * 9);
+    } else if (pick < 2.3) {
+      for (let i = 0; i < 1 + Math.min(4, Math.floor(threat)); i++) this.add('rammer', x + rng.range(-20, 20), y + rng.range(-6, 14), 240 + i * 18, elite && i === 0);
+    } else if (pick < 3.3) {
+      for (let i = 0; i < 2 + Math.min(3, Math.floor(threat * 0.7)); i++) this.add('spitter', x + rng.range(-24, 24), y + rng.range(-4, 14), 250 + i * 8, elite && i === 0);
+    } else if (pick < 4) this.add('brood', x, y + 8, 260, elite);
+    else {
+      // A net: a turning ring you must thread or go round.
+      const cx = clamp(this.x + rng.range(-10, 10), -SIDE, SIDE), cy = clamp(this.y, 22, 80), n = 12;
+      for (let i = 0; i < n; i++) {
+        const e = this.add('net', cx, cy, 250);
+        if (e) Object.assign(e, { ox: cx, oy: cy, od: (i / n) * 6.283 });
+      }
     }
-    // Now and then the swarm tries something cleverer.
-    if ((this.eventIn -= dt) <= 0) {
-      this.eventIn = Math.max(11, 25 - threat * 2.2);
-      if (rng.next() < 0.5 || threat < 1.4) this.closingRing();
-      else this.stampede();
+    // Guns on the ground, where the land is high enough to matter.
+    if (rng.next() < 0.3 + threat * 0.08) {
+      const tx = clamp(this.x + rng.range(-34, 34), -SIDE, SIDE), h = this.planet.height(tx, this.s + 260);
+      this.add('turret', tx, h + 4, 260);
     }
   }
 
-  /** A ring closes in, with one gap to find. */
-  private closingRing(): void {
-    const n = Math.min(34, 15 + Math.floor(this.threat * 3));
-    const gap = this.rng.range(0, 6.28);
-    for (let i = 0; i < n; i++) {
-      const a = gap + 0.42 + (i / n) * (6.283 - 0.84);
-      const e = this.add('weaver', this.x + Math.cos(a) * 82, this.z + Math.sin(a) * 82);
-      if (e) e.aim = a + Math.PI;
-    }
-  }
-
-  /** A wall of them crosses your path. */
-  private stampede(): void {
-    const a = Math.atan2(this.vz, this.vx) + this.rng.range(-0.5, 0.5);
-    const cx = this.x + Math.cos(a) * 125, cz = this.z + Math.sin(a) * 125;
-    for (let i = -8; i <= 8; i++) this.add('dart', cx - Math.sin(a) * i * 8, cz + Math.cos(a) * i * 8);
+  private wakeWarden(): void {
+    const e = this.add('warden', 0, 60, 330);
+    if (!e) return;
+    Object.assign(e, { od: 118, ox: 0, oy: 12, timer: 2.4 });
+    this.fx('wake', { x: 0, y: 50, d: 160 }, 1);
+    this.notes.push({ title: 'The Warden', detail: 'It eats ships' });
   }
 
   private moveEnemies(dt: number): void {
-    const { rng, threat } = this;
-    const fast = Math.min(1.35, 1 + threat * 0.035);
+    const { threat } = this;
+    const heave = Math.min(1.5, 1 + threat * 0.06);
+    let slot = 0;
     for (const e of this.enemies) {
       const k = KINDS[e.kind];
       e.age += dt;
@@ -448,172 +563,231 @@ export class Roam {
       e.touch = Math.max(0, e.touch - dt);
       if (e.burn > 0) {
         e.burn -= dt;
-        e.hp -= 5.5 * dt;
+        e.hp -= (4 + 4 * this.build.ember) * dt;
       }
       if (e.friend > 0) {
         if ((e.friend -= dt) <= 0) e.age = -1;
         else this.befriend(e, dt);
         continue;
       }
+      if (e.latched >= 0) {
+        // Clamped on. It bites unless you roll.
+        const a = (slot++ / 5) * 6.283 + 0.6;
+        e.x = this.x + Math.cos(a) * 2.6;
+        e.y = this.y + Math.sin(a) * 1.6;
+        e.d = 0.6;
+        if (this.drive > 0) e.hp = 0;
+        else if ((e.latched += dt) > BITE) {
+          e.latched = 0.4;
+          e.hp = 0;
+          this.safe = 0;
+          this.hurt();
+        }
+        continue;
+      }
       if (e.thrown > 0) {
         e.thrown -= dt;
-        e.x += e.vx * dt;
-        e.z += e.vz * dt;
+        this.shift(e, dt);
         if (this.build.bowling > 0) this.topple(e);
         continue;
       }
       if (e.frozen > 0) {
         e.frozen -= dt;
+        e.d -= 14 * dt;
         continue;
       }
-      // Still climbing out of the ground.
-      if (e.age < 0.6) continue;
-      const dx = this.x - e.x, dz = this.z - e.z, d = Math.hypot(dx, dz) || 1;
-      let vx = (dx / d) * k.speed * fast, vz = (dz / d) * k.speed * fast;
-      if (e.kind === 'dart') {
-        e.timer -= dt;
-        if (e.timer > 0 || d > 75) {
-          if (e.timer <= 0) e.timer = 0.05;
-          e.aim = Math.atan2(dz, dx);
-        } else if (e.timer > -0.65) {
-          // Holds still and shows its line before it charges.
-          vx = vz = 0;
-        } else if (e.timer > -1.35) {
-          vx = Math.cos(e.aim) * 125;
-          vz = Math.sin(e.aim) * 125;
-        } else e.timer = rng.range(1.2, 2.4);
-      } else if (e.kind === 'spitter') {
-        const side = e.id % 2 ? 1 : -1;
-        const push = clamp((d - 58) / 12, -1, 1);
-        vx = ((dx / d) * push - (dz / d) * side * 0.6) * k.speed;
-        vz = ((dz / d) * push + (dx / d) * side * 0.6) * k.speed;
-        if ((e.timer -= dt) <= 0 && d < 95) {
-          e.timer = Math.max(1.5, 2.8 - threat * 0.14);
-          const many = threat > 5 ? 2 : threat > 2.5 ? 1 : 0;
-          for (let i = -many; i <= many; i++) this.spit(e, Math.atan2(dz, dx) + i * 0.24, 33 + Math.min(12, threat * 1.3));
+      if (e.kind === 'leech') {
+        // Straight at you, steering a little. A swerve beats one, not ten.
+        const t = Math.max(0.25, e.d / 60);
+        const k2 = approach(dt, 0.35);
+        e.vx += (clamp((this.x - e.x) / t, -34, 34) * heave - e.vx) * k2;
+        e.vy += (clamp((this.y - e.y) / t, -28, 28) * heave - e.vy) * k2;
+        e.vd = -62 * heave;
+      } else if (e.kind === 'net') {
+        e.d -= 58 * heave * dt;
+        const a = e.od + e.age * 0.9;
+        e.x = e.ox + Math.cos(a) * 15;
+        e.y = e.oy + Math.sin(a) * 15;
+      } else if (e.kind === 'turret') {
+        e.d -= this.speed * dt;
+        if ((e.timer -= dt) <= 0 && e.d < 190 && e.d > 28) {
+          e.timer = Math.max(0.6, 1.4 - threat * 0.1);
+          this.spit(e, 58, 0, 0);
         }
-      } else if (e.kind === 'weaver') {
-        // Keeps its place in the ring instead of chasing.
-        vx = Math.cos(e.aim) * k.speed;
-        vz = Math.sin(e.aim) * k.speed;
-        if (e.age > 8) e.age = -1;
-      } else if (e.kind === 'crown') {
-        vx = vz = 0;
-        e.aim += dt * 1.1;
-        if ((e.timer -= dt) <= 0 && d < 110) {
-          e.timer = 0.3;
-          for (let i = 0; i < 3; i++) this.spit(e, e.aim + (i * 6.283) / 3, 25);
+      } else if (e.kind === 'rammer') this.ram(e, dt, heave);
+      else if (e.kind === 'warden') this.warden(e, dt);
+      else {
+        this.hold(e, dt, e.kind === 'brood' ? 1.1 : 0.6);
+        if ((e.timer -= dt) <= 0 && e.d < 130) {
+          if (e.kind === 'brood') {
+            e.timer = 3.6;
+            for (let i = 0; i < 3 + Math.min(3, Math.floor(threat / 2)); i++) this.add('leech', e.x + this.rng.range(-6, 6), e.y + this.rng.range(-5, 5), e.d - 4);
+          } else {
+            e.timer = Math.max(1.3, 2.6 - threat * 0.2);
+            const wide = threat > 2.4 ? 1 : 0;
+            for (let i = -wide; i <= wide; i++) this.spit(e, 52 + Math.min(22, threat * 4), i * 7, 0);
+          }
         }
-      } else if (e.kind === 'warden') {
-        vx = vz = 0;
-        this.warden(e, d, Math.atan2(dz, dx), dt);
+        // It loses patience in the end.
+        if (e.age > 15) e.od = 600;
       }
-      if (e.chill > 0) {
-        vx *= 0.6;
-        vz *= 0.6;
+      if (e.kind !== 'net' && e.kind !== 'turret') {
+        if (e.chill > 0) e.vd *= 0.8;
+        this.shift(e, dt);
+        if (e.kind !== 'warden' && e.mode !== 'charge') e.y = Math.max(e.y, this.planet.height(e.x, this.s + e.d) + k.r + 1.5);
       }
-      if (k.speed > 0) this.spread(e, dt);
-      const ease = e.kind === 'dart' && e.timer < -0.65 ? 1 : approach(dt, 0.2);
-      e.vx += (vx - e.vx) * ease;
-      e.vz += (vz - e.vz) * ease;
-      e.x += e.vx * dt;
-      e.z += e.vz * dt;
-      const rock = e.kind === 'warden' ? null : this.planet.rockAt(e.x, e.z, k.r * 0.7);
-      if (rock) {
-        const ox = wrap(e.x - rock.x), oz = wrap(e.z - rock.z), n = Math.hypot(ox, oz) || 1;
-        e.x += (ox / n) * (rock.r + k.r * 0.7 - n);
-        e.z += (oz / n) * (rock.r + k.r * 0.7 - n);
+      const near = len(e.x - this.x, e.y - this.y, e.d) - k.r;
+      if (near < SHIP + 0.5) {
+        if (this.drive > 0 && e.kind !== 'warden') {
+          e.hp = 0;
+          this.fx('ram', e, k.r);
+        } else if (this.rolling > 0) continue;
+        else if (e.kind === 'leech') {
+          if (this.latched < 6) {
+            e.latched = 0;
+            this.fx('latch', e, 1);
+          }
+        } else if (this.safe <= 0) {
+          this.hurt();
+          if (e.kind !== 'warden') e.hp -= 30;
+        }
+      } else if (!e.missed && e.d < 2 && e.kind !== 'leech' && near < 6) {
+        // That close, and it missed. Nerve pays.
+        e.missed = true;
+        this.warm(14);
+        this.fx('close', e, 1);
       }
-      if (d < k.r * 0.8 + 1.2 && this.rolling <= 0) this.hurt();
     }
   }
 
-  /** Keeps a crowd from becoming one dot. */
-  private spread(e: Enemy, dt: number): void {
-    const list = this.grid.get(this.key(e.x, e.z));
-    if (!list || list.length < 2) return;
-    const o = list[(e.id + Math.floor(this.time * 30)) % list.length]!;
-    if (o === e) return;
-    const dx = e.x - o.x, dz = e.z - o.z, n = Math.hypot(dx, dz) || 1;
-    const room = KINDS[e.kind].r + KINDS[o.kind].r + 1;
-    if (n < room) {
-      e.x += (dx / n) * 26 * dt;
-      e.z += (dz / n) * 26 * dt;
+  private shift(e: Enemy, dt: number): void {
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.d += e.vd * dt;
+  }
+
+  /** Keeps station ahead of you, drifting. */
+  private hold(e: Enemy, dt: number, lag: number): void {
+    const tx = clamp(this.x + e.ox + Math.sin(e.age * 0.9 + e.id) * 10, -SIDE - 20, SIDE + 20), ty = clamp(this.y + e.oy + Math.sin(e.age * 1.3 + e.id * 2) * 5, 10, 105);
+    const k = approach(dt, 0.3);
+    e.vx += (clamp((tx - e.x) / lag, -58, 58) - e.vx) * k;
+    e.vy += (clamp((ty - e.y) / lag, -40, 40) - e.vy) * k;
+    e.vd += (clamp((e.od - e.d) * 1.2, -110, 90) - e.vd) * k;
+  }
+
+  /** Falls in ahead of you, shows its line, then comes straight down it. */
+  private ram(e: Enemy, dt: number, heave: number): void {
+    if (e.mode === 'hold') {
+      this.hold(e, dt, 0.45);
+      if (e.d < 110 && (e.timer -= dt) <= 0) {
+        e.mode = 'aim';
+        e.timer = 0.62;
+        e.aim = { x: this.x + this.vx * 0.25, y: this.y + this.vy * 0.25, d: 0 };
+        this.fx('charge', e, 1);
+      }
+    } else if (e.mode === 'aim') {
+      e.vx = e.vy = e.vd = 0;
+      if ((e.timer -= dt) <= 0) {
+        e.mode = 'charge';
+        const n = len(e.aim.x - e.x, e.aim.y - e.y, e.d) || 1, v = 165 * heave;
+        e.vx = ((e.aim.x - e.x) / n) * v;
+        e.vy = ((e.aim.y - e.y) / n) * v;
+        e.vd = (-e.d / n) * v;
+      }
     }
   }
 
-  private spit(e: Spot, a: number, speed: number): void {
-    if (this.bullets.length >= MAX_BULLETS) return;
-    this.bullets.push({ x: e.x, z: e.z, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed, life: 5 });
-    if (this.effects.length < 60) this.effects.push({ kind: 'spit', x: e.x, z: e.z, size: 1 });
+  private spit(e: Spot, speed: number, ox: number, oy: number): void {
+    if (this.bullets.length >= MAX_BULLETS || e.d < 14) return;
+    const t = e.d / speed;
+    // Leads you a little, so standing still and drifting both get hit.
+    const dx = this.x + this.vx * t * 0.35 + ox - e.x, dy = this.y + this.vy * t * 0.35 + oy - e.y, n = len(dx, dy, e.d);
+    this.bullets.push({ x: e.x, y: e.y, d: e.d, vx: (dx / n) * speed, vy: (dy / n) * speed, vd: (-e.d / n) * speed, life: 5, near: false });
+    this.fx('spit', e, 1);
   }
 
-  private warden(e: Enemy, d: number, at: number, dt: number): void {
-    if (d > 210) {
-      e.hp = Math.min(e.max, e.hp + e.max * 0.06 * dt);
+  private warden(e: Enemy, dt: number): void {
+    this.hold(e, dt, 1.4);
+    this.wardenHp = Math.max(0, e.hp / e.max);
+    if (along(this.s) > 11150 && e.age > 6) {
+      // It lets you go, and takes its treasure with it.
+      e.od = 700;
+      e.age = Math.max(e.age, 0);
       return;
     }
-    if (d > 150) return;
-    const angry = 1 - e.hp / e.max;
-    e.aim += dt * (0.7 + angry);
-    if ((e.timer -= dt) > 0) return;
-    const turn = Math.floor(e.age / 6) % 3;
+    if (e.d > 170 || (e.timer -= dt) > 0) return;
+    const angry = 1 - this.wardenHp, turn = Math.floor(e.age / 5.5) % 4;
+    const throwOut = (a: number, wide: number, speed: number): void => {
+      if (this.bullets.length < MAX_BULLETS) this.bullets.push({ x: e.x + Math.cos(a) * 9, y: e.y + Math.sin(a) * 9, d: e.d - 6, vx: Math.cos(a) * wide + (this.x - e.x) / 2.4, vy: Math.sin(a) * wide + (this.y - e.y) / 2.4, vd: -speed, life: 5, near: false });
+    };
     if (turn === 0) {
-      e.timer = 0.17;
-      const arms = angry > 0.5 ? 5 : 3;
-      for (let i = 0; i < arms; i++) this.spit(e, e.aim + (i * 6.283) / arms, 30);
+      // A spiral that opens like a flower.
+      e.timer = 0.13;
+      const arms = angry > 0.5 ? 4 : 3;
+      for (let i = 0; i < arms; i++) throwOut(e.age * 2.1 + (i * 6.283) / arms, 4 + (e.age % 1.4) * 9, 50);
+      this.fx('spit', e, 1);
     } else if (turn === 1) {
-      e.timer = 1.25 - angry * 0.4;
-      const gap = at + this.rng.range(-0.9, 0.9);
-      for (let i = 0; i < 40; i++) {
-        const a = (i / 40) * 6.283;
-        if (Math.abs(Math.atan2(Math.sin(a - gap), Math.cos(a - gap))) > 0.3) this.spit(e, a, 34);
+      // Beams across the sky. They glow first, then burn.
+      e.timer = 1.7 - angry * 0.6;
+      const across = this.rng.next() < 0.5;
+      this.rays.push({ across, at: across ? this.y : this.x, move: this.rng.range(-5, 5), warn: 0.95, life: 0.85 });
+      if (angry > 0.45) this.rays.push({ across: !across, at: across ? this.x : this.y, move: 0, warn: 1.25, life: 0.85 });
+    } else if (turn === 2) {
+      // Rings with one way through.
+      e.timer = 1.15 - angry * 0.3;
+      const gap = this.rng.range(0, 6.283), n = 26;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * 6.283;
+        if (Math.abs(Math.atan2(Math.sin(a - gap), Math.cos(a - gap))) > 0.42) for (const wide of [3.2, 7]) throwOut(a, wide, 52);
       }
     } else {
-      e.timer = 0.5;
-      for (let i = -2; i <= 2; i++) this.spit(e, at + i * 0.16, 44);
+      e.timer = 1.3 - angry * 0.4;
+      this.add(this.rng.next() < 0.5 ? 'rammer' : 'leech', e.x + this.rng.range(-18, 18), e.y + this.rng.range(-8, 8), e.d - 8);
+      this.spit(e, 66, 0, 0);
     }
   }
 
   // ---- Your parts ----
 
+  private addShot(s: Shot): void { if (this.shots.length < MAX_SHOTS) this.shots.push(s); }
+
+  private shoot(from: Spot, damage: number, kind: Shot['kind'], reach = 150): boolean {
+    const t = this.nearest(from.x, from.y, from.d, reach);
+    if (!t) return false;
+    const v = 300, time = (t.d - from.d) / v;
+    const dx = t.x + t.vx * time - from.x, dy = t.y + t.vy * time - from.y, dd = t.d + t.vd * time - from.d, n = len(dx, dy, dd) || 1;
+    this.addShot({ ...{ x: from.x, y: from.y, d: from.d }, vx: (dx / n) * v, vy: (dy / n) * v, vd: (dd / n) * v, damage, life: 0.7, leaps: this.build.ricochet, hit: [], kind });
+    return true;
+  }
+
   private useParts(dt: number): void {
     const { build } = this;
-    const from: Spot[] = [this, ...this.ghosts];
+    const from: Spot[] = [{ x: this.x, y: this.y, d: 2 }, ...this.ghosts.map((g) => ({ ...g, d: 4 }))];
     if ((this.gun -= dt) <= 0) {
-      this.gun = 0.27;
-      from.forEach((p, i) => {
-        const t = this.nearest(p.x, p.z, 88);
-        if (!t) return;
-        const n = Math.hypot(t.x - p.x, t.z - p.z) || 1;
-        // Lead the target a little.
-        const ax = t.x + t.vx * (n / 150) - p.x, az = t.z + t.vz * (n / 150) - p.z, m = Math.hypot(ax, az) || 1;
-        this.shots.push({ x: p.x, z: p.z, vx: (ax / m) * 150, vz: (az / m) * 150, damage: i ? 3 : 5, life: 0.75, leaps: build.ricochet, hit: [], kind: 'gun' });
-        if (i === 0) this.effects.push({ kind: 'gun', x: p.x, z: p.z, size: 1 });
-      });
-    }
-    if (build.ember > 0 && (this.fireIn -= dt) <= 0) {
-      this.fireIn = 0.11;
-      const life = 2 + build.ember;
-      for (const p of from) this.fires.push({ x: p.x, z: p.z, r: 3 + build.ember, life, full: life });
+      this.gun = this.drive > 0 ? 0.065 : 0.15;
+      from.forEach((p, i) => { if (this.shoot(p, i ? 3 : 4, 'gun') && i === 0) this.fx('gun', this, 1); });
     }
     if (build.undertow > 0 && (this.wellIn -= dt) <= 0) {
-      this.wellIn = 5 - build.undertow;
-      for (const p of from) this.wells.push({ x: p.x, z: p.z, r: 26 + 7 * build.undertow, life: 3, eaten: 0 });
+      this.wellIn = 4.6 - build.undertow * 0.9;
+      for (const p of from) {
+        const t = this.nearest(p.x, p.y, 60, 90);
+        if (t) this.wells.push({ x: t.x, y: t.y, d: Math.max(38, t.d), r: 24 + 7 * build.undertow, life: 2.4, eaten: 0 });
+      }
     }
     if (build.arc > 0 && (this.arcIn -= dt) <= 0) {
-      this.arcIn = 1;
+      this.arcIn = 0.8;
       for (const p of from) this.lightning(p);
     }
     this.circle(dt);
-    this.burnAndPull(dt);
+    this.pull(dt);
     for (const m of this.meteors) {
       if ((m.in -= dt) > 0) continue;
-      this.effects.push({ kind: 'meteor', x: m.x, z: m.z, size: 1 });
-      this.blast(m.x, m.z, 15, 24, true);
-      this.fires.push({ x: m.x, z: m.z, r: 7, life: 2.5, full: 2.5 });
+      this.fx('meteor', m, 1);
+      this.blast(m, 17, 34, true);
     }
     this.meteors = this.meteors.filter((m) => m.in > 0);
+    // Fire leaps between things that fly close together.
+    if (build.ember > 1) for (const e of this.enemies) if (e.burn > 0 && this.rng.next() < dt * 2.5) this.around(e, 5 * build.ember, (o) => { if (o.friend <= 0) o.burn = Math.max(o.burn, 1.5); });
     if (this.rolling > 0) {
       if (build.bowling > 0) this.bowl();
       if (build.thief > 0) this.steal();
@@ -624,123 +798,108 @@ export class Roam {
   private lightning(p: Spot): void {
     let at = p, left = 2 + this.build.arc * 2;
     const done: number[] = [];
-    for (let n = 0; n < 26 && left > 0; n++, left--) {
-      const e = this.nearest(at.x, at.z, n === 0 ? 62 : 17, done);
+    for (let n = 0; n < 24 && left > 0; n++, left--) {
+      let e: Enemy | null = n === 0 ? this.nearest(p.x, p.y, p.d, 110) : null;
+      if (n > 0) {
+        let close = 24;
+        this.around(at, 24, (o, d) => { if (d < close && o.friend <= 0 && !done.includes(o.id)) [e, close] = [o, d]; });
+      }
       if (!e) return;
       done.push(e.id);
-      this.effects.push({ kind: 'arc', x: at.x, z: at.z, size: 1, to: { x: e.x, z: e.z } });
+      this.fx('arc', at, 1, { x: e.x, y: e.y, d: e.d });
       if (e.burn > 0 || e.frozen > 0) left++;
-      this.strike(e, 7, false);
+      this.strike(e, 9, false);
       at = e;
     }
   }
 
   private circle(dt: number): void {
     const n = this.build.moons * 2;
-    const inWell = this.wells.some((w) => Math.hypot(w.x - this.x, w.z - this.z) < w.r);
-    const reach = inWell ? 25 : 14;
     this.moons = Array.from({ length: n }, (_, i) => {
-      const a = this.time * 3.4 + (i / n) * 6.283;
-      const was = this.moons[i];
-      const r = was ? lerp(was.r, reach, approach(dt, 0.25)) : reach;
-      const m: Moon = { r, x: this.x + Math.cos(a) * r, z: this.z + Math.sin(a) * r, hot: Math.max(0, (was?.hot ?? 0) - dt) };
-      // A moon that passes through fire carries it for a while.
-      if (this.fires.some((f) => Math.hypot(f.x - m.x, f.z - m.z) < f.r + 1.5)) m.hot = 1.6;
-      this.around(m.x, m.z, 2.2, (e) => {
+      const a = this.time * 4.2 + (i / n) * 6.283, was = this.moons[i];
+      const m: Moon = { x: this.x + Math.cos(a) * 7.5, y: this.y + Math.sin(a) * 6.5, d: 5 + Math.sin(a * 2) * 3, hot: Math.max(0, (was?.hot ?? 0) - dt) };
+      this.around(m, 3, (e) => {
         if (e.touch > 0 || e.friend > 0) return;
         e.touch = 0.25;
+        // A moon that smashes something burning carries the fire on.
+        if (e.burn > 0) m.hot = 2.5;
         if (m.hot > 0) e.burn = 3;
-        this.strike(e, 10);
+        this.strike(e, 16);
       });
       return m;
     });
   }
 
-  private burnAndPull(dt: number): void {
-    for (const f of this.fires) {
-      f.life -= dt;
-      this.around(f.x, f.z, f.r, (e) => { if (e.friend <= 0) e.burn = Math.max(e.burn, 2); });
-    }
-    this.fires = this.fires.filter((f) => f.life > 0).slice(-260);
+  private pull(dt: number): void {
     const { star } = this.build;
     for (const w of this.wells) {
       w.life -= dt;
-      this.around(w.x, w.z, w.r, (e) => {
-        if (e.kind === 'warden' || e.kind === 'crown' || e.friend > 0) return;
-        const dx = w.x - e.x, dz = w.z - e.z, n = Math.hypot(dx, dz) || 1;
-        const pull = Math.min(n, 48 * dt * (1.3 - (n / (w.r + 6)) * 0.7) * (e.elite ? 0.4 : 1));
-        e.x += (dx / n) * pull;
-        e.z += (dz / n) * pull;
-        if (star > 0 && n < 5 && e.hp < 10 + star * 14) {
+      w.d = Math.max(22, w.d - 9 * dt);
+      this.around(w, w.r, (e) => {
+        if (e.kind === 'warden' || e.kind === 'turret' || e.friend > 0 || e.latched >= 0) return;
+        const dx = w.x - e.x, dy = w.y - e.y, dd = w.d - e.d, n = len(dx, dy, dd) || 1;
+        const by = Math.min(n, (e.elite ? 40 : 95) * dt);
+        e.x += (dx / n) * by;
+        e.y += (dy / n) * by;
+        e.d += (dd / n) * by;
+        if (e.mode === 'charge') e.mode = 'hold';
+        if (star > 0 && n < 7 && e.hp < 14 + star * 20) {
           e.hp = 0;
           w.eaten++;
         }
       });
-      // Loot falls in too, which gathers it into one place for you.
-      for (const s of this.drops) {
-        const dx = w.x - s.x, dz = w.z - s.z, n = Math.hypot(dx, dz);
-        if (n < w.r && n > 2) {
-          s.x += (dx / n) * 24 * dt;
-          s.z += (dz / n) * 24 * dt;
-        }
-      }
-      if (w.life <= 0 && star > 0) this.blast(w.x, w.z, 15 + Math.min(22, w.eaten * 1.6), 14 + w.eaten * 7, false);
+      if (w.life <= 0 && star > 0) this.blast(w, 16 + Math.min(22, w.eaten * 2), 18 + w.eaten * 9, false);
     }
     this.wells = this.wells.filter((w) => w.life > 0);
   }
 
   private bowl(): void {
-    this.around(this.x, this.z, 4.5, (e) => {
-      if (e.thrown > 0 || e.friend > 0 || e.kind === 'warden' || e.kind === 'crown') return;
-      this.throwIt(e, this.roll.x * 1.1 + (e.x - this.x) * 0.08, this.roll.z * 1.1 + (e.z - this.z) * 0.08);
+    this.around({ x: this.x, y: this.y, d: 2 }, 6, (e) => {
+      if (e.thrown > 0 || e.friend > 0 || e.kind === 'warden' || e.kind === 'turret') return;
+      this.throwIt(e, this.roll.x * 0.7 + this.rng.range(-0.3, 0.3), this.roll.y * 0.7 + this.rng.range(-0.3, 0.3));
+      this.warm(5);
     });
   }
 
-  private throwIt(e: Enemy, dx: number, dz: number): void {
-    const n = Math.hypot(dx, dz) || 1, speed = 100 + this.build.bowling * 25;
-    e.vx = (dx / n) * speed;
-    e.vz = (dz / n) * speed;
-    e.thrown = 0.45 + this.build.bowling * 0.12;
-    this.strike(e, 5 + this.build.bowling * 5);
+  private throwIt(e: Enemy, x: number, y: number): void {
+    const speed = 70 + this.build.bowling * 25;
+    Object.assign(e, { vx: x * speed, vy: y * speed, vd: speed * 1.3, thrown: 0.6 + this.build.bowling * 0.2, latched: -1 });
+    this.strike(e, 8 + this.build.bowling * 8);
   }
 
-  /** Something you sent flying knocks others flying too. */
   private topple(e: Enemy): void {
-    this.around(e.x, e.z, KINDS[e.kind].r + 1.2, (o) => {
+    this.around(e, KINDS[e.kind].r + 3, (o) => {
       if (o === e || o.thrown > 0 || o.friend > 0) return;
       if (e.burn > 0) o.burn = 3;
-      if (o.kind === 'warden' || o.kind === 'crown') {
+      if (o.kind === 'warden' || o.kind === 'turret') {
         e.thrown = 0;
-        this.strike(o, 30);
-      } else this.throwIt(o, o.x - e.x + e.vx * 0.05, o.z - e.z + e.vz * 0.05);
+        this.strike(o, 40);
+      } else this.throwIt(o, (o.x - e.x) * 0.1, (o.y - e.y) * 0.1);
     });
   }
 
   private steal(): void {
-    const reach = 7 + this.build.thief * 5;
+    const reach = 8 + this.build.thief * 5;
     this.bullets = this.bullets.filter((b) => {
-      if (Math.hypot(b.x - this.x, b.z - this.z) > reach) return true;
-      const t = this.nearest(b.x, b.z, 110);
-      const a = t ? Math.atan2(t.z - b.z, t.x - b.x) : Math.atan2(-b.vz, -b.vx);
-      this.shots.push({ x: b.x, z: b.z, vx: Math.cos(a) * 120, vz: Math.sin(a) * 120, damage: 14, life: 1.1, leaps: this.build.ricochet, hit: [], kind: 'stolen' });
-      this.effects.push({ kind: 'steal', x: b.x, z: b.z, size: 1 });
+      if (len(b.x - this.x, b.y - this.y, b.d) > reach) return true;
+      if (!this.shoot(b, 18, 'stolen')) this.addShot({ x: b.x, y: b.y, d: b.d, vx: 0, vy: 0, vd: 260, damage: 18, life: 0.7, leaps: this.build.ricochet, hit: [], kind: 'stolen' });
+      this.fx('steal', b, 1);
       return false;
     });
   }
 
   private befriend(e: Enemy, dt: number): void {
-    const t = this.nearest(e.x, e.z, 70, [e.id]);
-    const to = t ?? this;
-    const dx = to.x - e.x, dz = to.z - e.z, n = Math.hypot(dx, dz) || 1;
-    const speed = t || n > 14 ? 62 : 0;
-    e.vx = lerp(e.vx, (dx / n) * speed, approach(dt, 0.12));
-    e.vz = lerp(e.vz, (dz / n) * speed, approach(dt, 0.12));
-    e.x += e.vx * dt;
-    e.z += e.vz * dt;
-    if (t && e.touch <= 0 && n < KINDS[e.kind].r + KINDS[t.kind].r + 1) {
-      e.touch = 0.3;
+    const t = this.nearest(e.x, e.y, e.d, 120, [e.id]);
+    const to = t ?? { x: this.x + 9, y: this.y + 5, d: 18 };
+    const dx = to.x - e.x, dy = to.y - e.y, dd = to.d - e.d, n = len(dx, dy, dd) || 1, k = approach(dt, 0.12), v = Math.min(120, n * 6);
+    e.vx += ((dx / n) * v - e.vx) * k;
+    e.vy += ((dy / n) * v - e.vy) * k;
+    e.vd += ((dd / n) * v - e.vd) * k;
+    this.shift(e, dt);
+    if (t && e.touch <= 0 && n < KINDS[e.kind].r + KINDS[t.kind].r + 2) {
+      e.touch = 0.25;
       if (e.burn > 0) t.burn = 3;
-      this.strike(t, 16);
+      this.strike(t, 26);
     }
   }
 
@@ -749,127 +908,207 @@ export class Roam {
     for (const s of this.shots) {
       s.life -= dt;
       if (s.kind === 'heart' || s.kind === 'stolen') {
-        const t = this.nearest(s.x, s.z, 70, s.hit);
+        const t = this.nearest(s.x, s.y, s.d, 130, s.hit);
         if (t) {
-          const n = Math.hypot(t.x - s.x, t.z - s.z) || 1, v = Math.hypot(s.vx, s.vz), k = approach(dt, 0.09);
-          s.vx += (((t.x - s.x) / n) * v - s.vx) * k;
-          s.vz += (((t.z - s.z) / n) * v - s.vz) * k;
+          const dx = t.x - s.x, dy = t.y - s.y, dd = t.d - s.d, n = len(dx, dy, dd) || 1, v = len(s.vx, s.vy, s.vd), k = approach(dt, 0.08);
+          s.vx += ((dx / n) * v - s.vx) * k;
+          s.vy += ((dy / n) * v - s.vy) * k;
+          s.vd += ((dd / n) * v - s.vd) * k;
         }
       }
+      // Fast shots cover five metres a step, so check the whole stretch.
+      const old = { x: s.x, y: s.y, d: s.d };
       s.x += s.vx * dt;
-      s.z += s.vz * dt;
-      let struck: Enemy | null = null;
-      this.around(s.x, s.z, 1.7, (e) => { if (!struck && e.friend <= 0 && !s.hit.includes(e.id)) struck = e; });
-      const e = struck as Enemy | null;
-      if (e) {
-        this.strike(e, s.damage);
-        // A shot that flies through fire sets things alight.
-        if (this.fires.length > 0 && this.fires.some((f) => Math.hypot(f.x - e.x, f.z - e.z) < f.r + 3)) e.burn = 3;
-        if (build.frost > 0 && e.kind !== 'warden' && (e.chill += 1) >= 5 - build.frost) {
-          e.frozen = 2.6;
-          e.chill = 0;
+      s.y += s.vy * dt;
+      s.d += s.vd * dt;
+      let e: Enemy | null = null;
+      const vx = s.x - old.x, vy = s.y - old.y, vd = s.d - old.d, vv = vx * vx + vy * vy + vd * vd || 1;
+      for (const o of this.enemies) {
+        if (o.hp <= 0 || o.friend > 0 || o.latched >= 0 || s.hit.includes(o.id)) continue;
+        const t = clamp(((o.x - old.x) * vx + (o.y - old.y) * vy + (o.d - old.d) * vd) / vv, 0, 1);
+        if (len(old.x + vx * t - o.x, old.y + vy * t - o.y, old.d + vd * t - o.d) < KINDS[o.kind].r + 1.6) {
+          e = o;
+          break;
         }
-        s.hit.push(e.id);
-        const next = s.leaps > 0 ? this.nearest(e.x, e.z, 48, s.hit) : null;
-        if (next) {
-          const n = Math.hypot(next.x - s.x, next.z - s.z) || 1, v = Math.max(130, Math.hypot(s.vx, s.vz));
-          s.leaps--;
-          s.vx = ((next.x - s.x) / n) * v;
-          s.vz = ((next.z - s.z) / n) * v;
-          s.life = 0.5;
-        } else s.life = 0;
-      } else if (this.planet.rockAt(s.x, s.z, 0)) s.life = 0;
+      }
+      if (!e) continue;
+      this.strike(e, s.damage);
+      if (build.ember > 0) e.burn = Math.max(e.burn, 1.6 + build.ember * 0.7);
+      if (build.frost > 0 && e.kind !== 'warden' && (e.chill += 1) >= 7 - build.frost * 1.5) {
+        e.frozen = 2.4;
+        e.chill = 0;
+      }
+      s.hit.push(e.id);
+      const next = s.leaps > 0 ? this.nearest(e.x, e.y, e.d, 60, s.hit) : null;
+      if (next) {
+        const dx = next.x - s.x, dy = next.y - s.y, dd = next.d - s.d, n = len(dx, dy, dd) || 1;
+        s.leaps--;
+        [s.vx, s.vy, s.vd, s.life] = [(dx / n) * 240, (dy / n) * 240, (dd / n) * 240, 0.4];
+      } else s.life = 0;
     }
-    this.shots = this.shots.filter((s) => s.life > 0).slice(-420);
+    this.shots = this.shots.filter((s) => s.life > 0);
   }
 
   private moveBullets(dt: number): void {
     for (const b of this.bullets) {
       b.life -= dt;
       b.x += b.vx * dt;
-      b.z += b.vz * dt;
-      if (Math.hypot(b.x - this.x, b.z - this.z) < 1.9 && this.safe <= 0) {
+      b.y += b.vy * dt;
+      b.d += b.vd * dt;
+      const near = len(b.x - this.x, b.y - this.y, b.d);
+      if (near < 1.7 && this.safe <= 0) {
         b.life = 0;
         this.hurt();
+      } else if (!b.near && near < 5 && b.d < 0) {
+        b.near = true;
+        this.warm(5);
+        this.fx('close', b, 1);
       }
     }
-    this.bullets = this.bullets.filter((b) => b.life > 0 && !this.planet.rockAt(b.x, b.z, 0));
+    // Rock is cover: shots break on it.
+    this.bullets = this.bullets.filter((b) => b.life > 0 && b.d > -10 && b.y > this.planet.height(b.x, this.s + b.d) - 0.5);
+  }
+
+  // ---- The world fights too ----
+
+  private wonders(dt: number): void {
+    const { rng, planet } = this;
+    // Towers come down as you reach them.
+    for (let c = Math.floor(this.s / 100); c <= Math.floor(this.s / 100) + 2; c++) {
+      for (const i of planet.chunk(c)) {
+        const b = planet.beams[i]!;
+        if (b.falls === 0 || this.falling.has(i)) continue;
+        const d = along(b.a.s - this.s);
+        if (d < 215 && Math.abs(b.a.x - this.x) < b.b.y + 26) {
+          this.falling.set(i, 0);
+          this.fx('topple', { x: b.a.x, y: 8, d }, b.ra);
+        }
+      }
+    }
+    for (const [i, t] of this.falling) if (t < 1) this.falling.set(i, Math.min(1, t + dt / 1.9));
+
+    // Worms leap across your line, out of water or sand.
+    if ((this.place === 'sea' || this.place === 'bones') && (this.wormIn -= dt) <= 0) {
+      this.wormIn = (this.place === 'sea' ? 2.6 : 6) / (1 + this.threat * 0.12) * rng.range(0.8, 1.3);
+      const side = rng.next() < 0.5 ? 1 : -1, s = this.s + this.speed * 2.5;
+      this.worms.push({ s, from: this.x + side * rng.range(26, 42), to: this.x - side * rng.range(22, 42), top: clamp(this.y + rng.range(2, 20), 26, 66), t: 0, hit: false });
+      this.fx('worm', { x: this.worms.at(-1)!.from, y: 1, d: s - this.s }, 1);
+    }
+    for (const w of this.worms) {
+      w.t += dt / 3.6;
+      if (this.drive > 0 || w.hit) continue;
+      const gap = this.wormGap(w);
+      if (gap < SHIP) {
+        w.hit = true;
+        this.hurt();
+      } else if (gap < SKIM + 2) this.warm(50 * dt);
+    }
+    this.worms = this.worms.filter((w) => w.t < 1.5 && w.s > this.s - 20);
+
+    // Open sky is not safe: beams sweep it for as long as you stay.
+    if (this.y > EXPOSED && this.time > 6 && (this.skyIn -= dt) <= 0) {
+      this.skyIn = 1.15;
+      const across = rng.next() < 0.6;
+      this.rays.push({ across, at: across ? this.y : this.x, move: 0, warn: 0.75, life: 0.5 });
+    }
+    for (const r of this.rays) {
+      r.at += r.move * dt;
+      if (r.warn > 0) {
+        if ((r.warn -= dt) <= 0) this.fx('ray', this, 1);
+        continue;
+      }
+      r.life -= dt;
+      const off = Math.abs((r.across ? this.y : this.x) - r.at);
+      if (off < RAY_WIDTH + 0.6) this.hurt();
+      else if (off < 8) this.warm(30 * dt);
+    }
+    this.rays = this.rays.filter((r) => r.life > 0);
+  }
+
+  private wormGap(w: Worm): number {
+    let best = Infinity;
+    for (let i = 0; i < WORM_LINKS; i++) {
+      const p = wormLink(w, i);
+      if (p) best = Math.min(best, len(p.x - this.x, p.y - this.y, w.s - this.s) - p.r);
+    }
+    return best;
   }
 
   // ---- Loot ----
 
-  private drop(kind: Shard['kind'], at: Spot, scatter: number, value = 1): void {
-    this.drops.push({ x: at.x + this.rng.range(-1, 1) * scatter, z: at.z + this.rng.range(-1, 1) * scatter, value, age: 0, kind });
+  private drop(kind: Drop['kind'], at: Spot, scatter: number, value = 1): void {
+    const { rng } = this;
+    this.drops.push({ x: at.x + rng.range(-1, 1) * scatter, y: at.y + rng.range(-1, 1) * scatter, d: at.d + rng.range(-1, 1) * scatter, value, age: 0, kind });
+  }
+
+  private gain(kind: Drop['kind'], value: number, at: Spot): void {
+    if (kind === 'ore') {
+      this.loot += this.multiplier >= 3 ? 2 : 1;
+      this.fx('ore', at, 1);
+    } else if (kind === 'repair') {
+      this.hull = Math.min(HULL, this.hull + 1);
+      this.fx('ore', at, 1);
+    } else {
+      this.shards += value * this.multiplier;
+      this.fx('collect', at, this.multiplier);
+      for (let i = 0; i < this.build.hearts; i++) {
+        const a = this.rng.range(0, 6.28);
+        this.addShot({ x: this.x, y: this.y, d: 2, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, vd: 120, damage: 9, life: 1.3, leaps: this.build.ricochet, hit: [], kind: 'heart' });
+      }
+      while (this.shards >= this.needed) {
+        this.shards -= this.needed;
+        this.level++;
+        this.owed.push(1);
+        this.fx('level', this, 1);
+      }
+    }
   }
 
   private pickUp(dt: number): void {
+    // Shards on the route must be flown to. Only the last few metres are free.
+    const { prizes } = this.planet, here = along(this.s);
+    while (this.prizeFrom < prizes.length && prizes[this.prizeFrom]!.s < here - 6) this.prizeFrom++;
+    for (let i = this.prizeFrom; i < prizes.length && prizes[i]!.s < here + 5; i++) {
+      const p = prizes[i]!;
+      if (this.taken.has(i) || len(p.x - this.x, p.y - this.y) > (p.kind === 'core' || p.kind === 'echo' ? 9 : 6.5)) continue;
+      this.taken.add(i);
+      this.prize(p, here);
+    }
     for (const s of this.drops) {
       s.age += dt;
-      const dx = this.x - s.x, dz = this.z - s.z, d = Math.hypot(dx, dz);
-      if (d < 21 && s.age > 0.25) {
-        const k = Math.min(1, dt * (5 + (21 - d) * 0.8));
-        s.x += dx * k;
-        s.z += dz * k;
-      }
-      if (d > 3) {
-        if (d > 330 && s.kind === 'shard') s.age = Infinity;
-        continue;
-      }
-      s.age = Infinity;
-      this.effects.push({ kind: s.kind === 'ore' ? 'ore' : 'collect', x: s.x, z: s.z, size: 1 });
-      if (s.kind === 'ore') this.loot++;
-      else if (s.kind === 'repair') this.hull = Math.min(HULL, this.hull + 1);
-      else {
-        this.shards += s.value;
-        for (let i = 0; i < this.build.hearts; i++) {
-          const a = this.rng.range(0, 6.28);
-          this.shots.push({ x: this.x, z: this.z, vx: Math.cos(a) * 85, vz: Math.sin(a) * 85, damage: 8, life: 1.6, leaps: this.build.ricochet, hit: [], kind: 'heart' });
-        }
-        if (this.shards >= this.needed) {
-          this.shards -= this.needed;
-          this.level++;
-          this.owed++;
-          this.effects.push({ kind: 'level', x: this.x, z: this.z, size: 1 });
-        }
-      }
+      const dx = this.x - s.x, dy = this.y - s.y, d = len(dx, dy, s.d) || 1;
+      // Spoils of a fight always fly to you, faster and faster.
+      const by = Math.min(d, (30 + s.age * 260) * dt);
+      s.x += (dx / d) * by;
+      s.y += (dy / d) * by;
+      s.d -= (s.d / d) * by;
+      if (d > 2.5) continue;
+      s.age = -1;
+      this.gain(s.kind, s.value, s);
     }
-    this.drops = this.drops.filter((s) => s.age !== Infinity).slice(-420);
-    this.planet.ore.forEach((o, i) => {
-      if (this.taken.has(i) || Math.abs(wrap(o.x - this.x)) > 9 || Math.abs(wrap(o.z - this.z)) > 9) return;
-      this.taken.add(i);
-      this.drops.push({ ...nearestCopy(o, this), value: 1, age: 1, kind: 'ore' });
-    });
+    this.drops = this.drops.filter((s) => s.age >= 0).slice(-240);
   }
 
-  hasOre(i: number): boolean { return !this.taken.has(i); }
-
-  /** Fixed and random places that react when you come near. */
-  private places(): void {
-    if (!this.wardenDown && !this.enemies.some((e) => e.kind === 'warden') && between(this, LAIR) < 230) {
-      const at = nearestCopy(LAIR, this);
-      if (this.add('warden', at.x, at.z)) {
-        this.effects.push({ kind: 'wake', ...at, size: 1 });
-        this.notes.push({ title: 'The Warden', detail: 'It never leaves this place' });
-      }
+  private prize(p: Prize, here: number): void {
+    const at = { x: p.x, y: p.y, d: p.s - here };
+    if (p.kind === 'shard' || p.kind === 'ore') return this.gain(p.kind, 1, at);
+    this.fx('core', at, 1);
+    this.warm(30);
+    if (p.kind === 'echo' && !this.career.echo) {
+      this.career.echo = true;
+      this.build.echo = Math.max(1, this.build.echo);
+      this.notes.push({ title: 'Echo found', detail: 'It can turn up in any run now' });
+      return;
     }
-    for (const c of this.chests) {
-      if (c.open || between(this, c) > 7) continue;
-      c.open = true;
-      this.owed++;
-      const at = nearestCopy(c, this);
-      this.effects.push({ kind: 'chest', ...at, size: 1 });
-      for (let i = 0; i < (c.hollow ? 12 : 7); i++) this.drop('ore', at, 9);
-      if (c.hollow && !this.career.echo) {
-        this.career.echo = true;
-        this.build.echo++;
-        this.notes.push({ title: 'Echo found', detail: 'It can turn up in any run now' });
-      } else {
-        this.notes.push({ title: 'Treasure', detail: 'It was not unguarded' });
-        for (let i = 0; i < 7; i++) this.add('dart', at.x + Math.cos(i * 0.9) * 48, at.z + Math.sin(i * 0.9) * 48);
-      }
-    }
-    const away = this.fromHome;
-    if (away > 320) this.left = true;
-    if (this.left && away < 32) this.finish('home');
+    this.owed.push(2);
   }
+}
+
+export const RAY_WIDTH = 2.6;
+export const WORM_LINKS = 15;
+/** Where one link of a worm is, or null while it is under the surface. */
+export function wormLink(w: Worm, i: number): { x: number; y: number; r: number } | null {
+  const t = w.t * 1.35 - 0.12 - i * 0.034;
+  if (t < 0 || t > 1) return null;
+  return { x: lerp(w.from, w.to, t), y: Math.sin(t * Math.PI) * w.top - 4, r: 5.4 * Math.sin(Math.min(1, (i + 2) / 5) * 1.57) * (1 - i / (WORM_LINKS * 1.35)) };
 }

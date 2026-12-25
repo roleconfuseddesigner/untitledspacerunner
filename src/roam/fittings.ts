@@ -29,7 +29,7 @@ export class Fittings {
       }
       if (!mesh) continue;
       mesh.visible = n > 0;
-      const size = 0.85 + n * 0.17;
+      const size = 0.56 + n * 0.1;
       mesh.scale.setScalar(size);
       if (id === 'undertow') mesh.rotation.y = time * 2;
     }
@@ -72,6 +72,11 @@ const SHAPES: Partial<Record<PartId, () => THREE.BufferGeometry>> = {
     .crystal([[-2.35, 1.12, 0.56], [-2.2, 1.18, 0.6]], hot('bowling', 6)).geometry(),
   // An aerial that calls the sky down.
   meteor: () => new Carver().blade([0, 0.4, 0.8], [0, 2.4, 1.7], [0, 0, 1], 0.24, 0.12, metal()).crystal([[2.1, 0, 0, 0, 1.6], [2.5, 0.28, 0.28, 0, 1.65], [2.95, 0, 0, 0, 1.7]], { ...hot('meteor'), place: up }).geometry(),
+  // Striking plates under each wing.
+  flint: () => new Carver().pair((c, s) => {
+    c.blade([s * 1.2, -0.25, -0.4], [s * 2.5, -0.35, 0.8], [0, 0, 1], 0.34, 0.12, metal(0x8a6a5a));
+    c.blade([s * 1.5, -0.42, -0.1], [s * 2.6, -0.5, 1], [0, 0, 1], 0.12, 0.08, hot('flint', 4));
+  }).geometry(),
   arc: () => new Carver().pair((c, s) => {
     c.blade([s * 1.1, 0.2, 0.9], [s * 1.9, 1.7, 1.3], [0, 0, 1], 0.14, 0.1, metal());
     c.crystal([[1.45, 0, 0, s * 1.9, 1.3], [1.75, 0.24, 0.24, s * 1.95, 1.32], [2.05, 0, 0, s * 2, 1.35]], { ...hot('arc'), place: up });

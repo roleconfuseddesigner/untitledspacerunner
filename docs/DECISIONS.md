@@ -166,29 +166,33 @@ Newest last. Each entry says what was chosen and why.
   view, agreed). A design with limited slots where order matters is proposed.
   Not agreed yet.
 
-## Free flight prototype (`/roam/`)
-It answers three questions: is roaming fun, do wild combinations feel great, and
-is "one more minute or go home?" tense?
+## Free flight prototype, second version (`/roam/`)
+The first version looked down from high up, with the ship stuck to the ground.
+The owner: "The immersion is completely lost... now it's just walking on the
+ground." It was replaced.
 
-- **Its own page,** so the first game stays as it was. Both work offline.
-- **Height is automatic** (agreed with the owner). The thumb only steers, and a
-  flick, or a sharp jerk while steering, is a dodge roll.
-- **The camera follows turns, except when you fly back at it.** Then it stays
-  put, so you can see what you are running from. Red marks at the edge of the
-  screen point at danger you can't see.
-- **One small planet that never changes,** about 4 km round. The boss, the secret
-  and the landmarks are always in the same place. Treasure moves each run.
-- **Rocks block but never hurt.** They open up when they hide the ship.
-- **14 parts, each one odd thing.** Cards never mention other parts. Combinations
-  come from shared rules: fire, ice, wells and shots affect everything alike.
-- **Five different parts per ship, three copies each.** Without the limit, long
-  runs ended with everything, so every build was the same.
-- **A ship that gets home keeps its parts** (owner's idea). Each trip it survives
-  also makes the planet angrier, or a good ship could never lose.
-- **Two ways home:** fly there, or open the way and survive seven seconds of a
-  rush. At five seconds the test pilot escaped 38 times out of 39, which was no
-  gamble.
-- **Dying keeps a third of the loot.** Loot brought home reveals new parts.
-- **Danger grows with time and distance,** then steeply after about four minutes,
-  so even a full ship has to know when to leave.
+- **Always forward, flat out, low camera close behind** (owner). No turning round.
+  Threats only ever come from ahead: they charge, shoot, or clamp on.
+- **One lap of the planet is 12 km,** a little over two minutes. Up, down, left
+  and right are open. Mountains and the sky are soft limits.
+- **Everything you dodge belongs to the place:** canyon bridges, ribs, falling
+  towers, leaping worms. All solid things are round beams, so what you see is
+  exactly what you hit.
+- **The ground and canyon walls never cost hull** unless you hit a cliff head on.
+  Walls scrape you back in. Beams of rock and bone do cost hull.
+- **Risk is power** (owner: "Play safe, stay weak"). Skimming rock and near misses
+  raise a multiplier, up to x5, on every shard. Shards buy upgrades. The best
+  prizes, cores, give two copies and sit in the tightest places.
+- **A full meter is Overdrive:** 5.5 seconds faster, untouchable, breaking rock.
+- **Staying high is not safe.** At first a timid test pilot got home 8 times out
+  of 8 and grew nearly as strong as a bold one. Now the sky fires on anyone who
+  stays up, and kills alone pay little. Over one lap the bold pilot reaches about
+  level 8 with 29 loot, the timid one about level 4 with 5.
+- **The way home is a ring at the end of each lap.** Through it keeps everything.
+  Past it starts a harder lap with the treasure back.
+- **A ship that gets home keeps its parts** (owner's idea). Five different parts,
+  three copies each. Each trip it survives makes the planet a little angrier.
+  Dying loses the ship and two thirds of the loot.
+- **15 parts.** Cards never mention other parts. Flint is new: skimming rock
+  sprays sparks at enemies.
 - **Balanced with a test pilot,** which is not a person. The owner's runs decide.

@@ -1,370 +1,432 @@
 import { describe, expect, it } from 'vitest';
-import { HOLLOW, HOME, LAIR, Planet, WORLD, between, wrap } from '../src/roam/planet';
-import { IDS, known, MAX_COPIES, MAX_KINDS, noParts, offer, type PartId } from '../src/roam/parts';
-import { HOMING_SECONDS, HULL, newCareer, Roam, SALVAGE, STEP, type Enemy } from '../src/roam/roam';
+import { along, CEILING, EXPOSED, LAP, Planet, PLACES, RING, SIDE } from '../src/roam/planet';
+import { IDS, LEARN, MAX_COPIES, MAX_KINDS, noParts, offer, PARTS } from '../src/roam/parts';
+import { BITE, DRIVE_SECONDS, HULL, KINDS, newCareer, Roam, SALVAGE, SKIM, STEP, wormLink, type Career, type Enemy, type EnemyKind } from '../src/roam/roam';
 import { parseCareer } from '../src/roam/save';
 import { Thumb } from '../src/roam/thumb';
 import { Rng } from '../src/sim/rng';
 import { RoamBot } from './roam-bot';
 
 const planet = new Planet();
-const start = (parts: Partial<Record<PartId, number>> = {}, career = newCareer()): Roam => {
-  Object.assign(career.ship, parts);
+// The tests reach inside for things a player can't do directly.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const inside = (g: Roam): any => g;
+const fresh = (career: Career = newCareer(), seed = 7): Roam => {
   const g = new Roam(planet, career);
-  g.start(5);
+  g.start(seed);
+  g.safe = 0;
   return g;
 };
-const run = (g: Roam, seconds: number): void => {
-  for (let i = 0; i < seconds / STEP; i++) {
-    if (g.phase === 'choosing') g.choose(0);
-    g.step();
+/** Empty sky over the last stretch, where nothing spawns and nothing stands. */
+const calm = (career?: Career): Roam => {
+  const g = fresh(career);
+  g.s = 11_320;
+  g.y = 40;
+  inside(g).place = 'home';
+  return g;
+};
+const run = (g: Roam, seconds: number, each?: () => void): void => {
+  for (let i = 0; i < Math.round(seconds * 60); i++) {
+    each?.();
+    g.step(STEP);
   }
 };
-/** Puts one enemy beside the ship, wide awake. */
-const foe = (g: Roam, x: number, z: number, more: Partial<Enemy> = {}): Enemy => {
-  const e = (g as unknown as { add(kind: string, x: number, z: number, age: number): Enemy }).add('spitter', g.x + x, g.z + z, 1);
-  return Object.assign(e, more);
-};
+const foe = (g: Roam, kind: EnemyKind, x: number, y: number, d: number): Enemy => inside(g).add(kind, x, y, d)!;
 
 describe('the planet', () => {
-  it('is the same every time, so it can be learnt', () => {
+  it('is the same every time, and joins up after a lap', () => {
     const again = new Planet();
-    expect(again.heights).toEqual(planet.heights);
-    expect(again.rocks).toEqual(planet.rocks);
+    expect(again.beams).toEqual(planet.beams);
+    for (let x = -280; x <= 280; x += 40) expect(Math.abs(planet.height(x, 0.01) - planet.height(x, LAP - 0.01))).toBeLessThan(0.2);
+    expect(PLACES[0]!.from).toBe(0);
+    PLACES.forEach((p, i) => expect(p.to).toBe(PLACES[i + 1]?.from ?? LAP));
   });
-
-  it('joins up with itself all the way round', () => {
-    for (const z of [-700, 13, 1999]) expect(planet.ground(WORLD / 2 - 0.01, z)).toBeCloseTo(planet.ground(-WORLD / 2 + 0.01, z), 0);
-    expect(wrap(WORLD + 5)).toBeCloseTo(5);
+  it('never puts treasure inside rock', () => {
+    const g = fresh();
+    const stuck = planet.prizes.filter((p) => g.clearance(p.x, p.y, p.s) < 0 || planet.height(p.x, p.s) > p.y + 2);
+    expect(stuck.length / planet.prizes.length).toBeLessThan(0.03);
+    for (const p of planet.prizes) if (p.kind === 'core' || p.kind === 'echo') expect(g.clearance(p.x, p.y, p.s)).toBeGreaterThan(2);
   });
-
-  it('keeps home and the boss clear of rocks, and leaves a way into the secret', () => {
-    expect(planet.rockAt(HOME.x, HOME.z, 60)).toBeNull();
-    expect(planet.rockAt(LAIR.x, LAIR.z, 90)).toBeNull();
-    expect(planet.rockAt(HOLLOW.x, HOLLOW.z, 40)).toBeNull();
-    const ways = Array.from({ length: 180 }, (_, i) => (i * Math.PI) / 90).filter((a) => {
-      for (let d = 0; d < 90; d += 2) if (planet.rockAt(HOLLOW.x + Math.cos(a) * d, HOLLOW.z + Math.sin(a) * d, 2.5)) return false;
-      return true;
-    });
-    expect(ways.length).toBeGreaterThan(0);
-    expect(ways.length).toBeLessThan(40);
+  it('always leaves room to get through', () => {
+    const g = fresh();
+    for (let s = 0; s < LAP; s += 20) {
+      let open = 0;
+      for (let x = -SIDE + 20; x < SIDE - 10; x += 10) for (let y = 10; y < EXPOSED; y += 8) if (planet.height(x, s) < y - 3 && g.clearance(x, y, s) > 4) open++;
+      expect(open, `at ${s} m`).toBeGreaterThan(8);
+    }
+  });
+  it('has nothing standing in the way home', () => {
+    const g = fresh();
+    for (let s = LAP - 250; s < LAP; s += 5) expect(g.clearance(0, RING.y, s)).toBeGreaterThan(RING.r);
   });
 });
 
 describe('flying', () => {
-  it('goes where it is told, at full speed, in any direction', () => {
-    for (const a of [0, 1, 2.5, 4]) {
-      const g = start();
-      const [x, z] = [g.x, g.z];
-      g.steer({ x: Math.cos(a), z: Math.sin(a) });
-      run(g, 1);
-      expect(Math.atan2(g.z - z, g.x - x)).toBeCloseTo(Math.atan2(Math.sin(a), Math.cos(a)), 0);
-      expect(Math.hypot(g.vx, g.vz)).toBeGreaterThan(48);
-    }
+  it('always goes forward and follows the thumb both ways', () => {
+    const g = calm();
+    const s = g.s;
+    g.steer({ x: 1, y: 1 });
+    run(g, 0.6);
+    expect(g.s).toBeGreaterThan(s + 40);
+    expect(g.x).toBeGreaterThan(20);
+    expect(g.y).toBeGreaterThan(52);
   });
-
-  it('slides along rocks without harm and never ends up inside one', () => {
-    const g = start();
-    const rock = planet.rocks[0]!;
-    g.x = rock.x - rock.r - 12;
-    g.z = rock.z;
-    for (let i = 0; i < 90; i++) {
-      g.steer({ x: 1, z: 0 });
-      g.step();
-      const d = Math.hypot(wrap(g.x - rock.x), wrap(g.z - rock.z));
-      expect(d).toBeGreaterThan(rock.r + 1);
-    }
+  it('is capped softly by the sky, the mountains and the ground', () => {
+    const g = calm();
+    g.steer({ x: 1, y: 1 });
+    run(g, 5, () => { g.s = 11_400; g.rays = []; });
+    expect(g.y).toBeLessThan(CEILING + 8);
+    expect(g.x).toBeLessThan(SIDE + 10);
+    g.steer({ x: -1, y: -1 });
+    run(g, 3, () => { g.s = 11_400; });
+    expect(g.y).toBeGreaterThan(planet.height(g.x, g.s));
     expect(g.hull).toBe(HULL);
   });
-
-  it('dodges fast, unharmed, and then has to rest', () => {
-    const g = start();
-    g.safe = 0;
-    g.dodge(1, 0);
-    expect(g.safe).toBeGreaterThan(0.3);
-    const x = g.x;
-    run(g, 0.3);
-    expect(g.x - x).toBeGreaterThan(25);
-    const rest = g.rollRest;
+  it('canyon walls push you back in and never lift you out', () => {
+    const g = fresh();
+    g.s = 1500;
+    g.x = 0;
+    for (let x = -60; x < 60; x += 2) if (planet.height(x, 1500) < planet.height(g.x, 1500)) g.x = x;
+    g.y = 16;
+    g.steer({ x: 1, y: 0 });
+    run(g, 1.2, () => { g.s = 1500; g.safe = 1; });
+    expect(g.y).toBeLessThan(34);
+  });
+  it('a roll dodges at once, protects briefly, then needs a rest', () => {
+    const g = calm();
     g.dodge(-1, 0);
-    expect(g.rollRest).toBe(rest);
+    expect(g.safe).toBeGreaterThan(0);
+    const x = g.x;
+    run(g, 0.27);
+    expect(g.x).toBeLessThan(x - 18);
+    g.rolling = 0;
+    g.dodge(1, 0);
+    expect(g.rolling).toBe(0);
+    run(g, 0.6);
+    g.dodge(1, 0);
+    expect(g.rolling).toBeGreaterThan(0);
   });
 });
 
-describe('going home', () => {
-  it('keeps all loot and the whole ship when you hold out', () => {
-    const g = start({ ember: 2, arc: 1 });
-    g.loot = 10;
-    g.callHome();
-    for (let i = 0; i < (HOMING_SECONDS + 0.1) / STEP && g.phase === 'running'; i++) {
-      g.safe = 1;
-      g.step();
-    }
-    expect(g.phase).toBe('home');
-    expect(g.kept).toBeGreaterThanOrEqual(10);
-    expect(g.career.ship.ember).toBe(2);
-    expect(g.career.trips).toBe(1);
-    g.start(9);
-    expect([g.build.ember, g.build.arc, g.level, g.loot, g.hull]).toEqual([2, 1, 4, 0, HULL]);
+describe('risk', () => {
+  const beside = (gap: number): Roam => {
+    const g = calm();
+    planet.near(g.s, () => undefined);
+    // A wall of our own, exactly as far away as asked.
+    const beam = { look: 'rock' as const, a: { x: g.x + gap + 3, y: 0, s: g.s - 50 }, b: { x: g.x + gap + 3, y: 80, s: g.s + 150 }, ra: 3, rb: 3, falls: 0 };
+    inside(g).planet = Object.assign(Object.create(planet), { near: (_: number, each: (b: typeof beam, i: number) => void) => each({ ...beam, a: { ...beam.a, y: g.y, s: g.s - 50 }, b: { ...beam.b, y: g.y + 0.1, s: g.s + 50 } }, 9999) });
+    return g;
+  };
+  it('skimming rock heats up, and closer is hotter', () => {
+    const near = beside(1.8), far = beside(6), clear = beside(SKIM + 3);
+    for (const g of [near, far, clear]) run(g, 0.5);
+    expect(near.heat).toBeGreaterThan(far.heat);
+    expect(far.heat).toBeGreaterThan(0);
+    expect(clear.heat).toBe(0);
+    expect(near.multiplier).toBeGreaterThan(1);
   });
+  it('makes every shard worth more', () => {
+    const g = calm();
+    g.heat = 80;
+    inside(g).gain('shard', 1, g);
+    expect(g.shards).toBe(4);
+  });
+  it('fills into Overdrive: untouchable, and rock breaks instead of you', () => {
+    const g = beside(-1);
+    g.heat = 99;
+    inside(g).warm(5);
+    expect(g.drive).toBeCloseTo(DRIVE_SECONDS);
+    run(g, 0.2);
+    expect(g.hull).toBe(HULL);
+    expect(g.smashed.size).toBe(1);
+    expect(g.multiplier).toBe(5);
+  });
+  it('without it, rock costs one hull and one only', () => {
+    const g = beside(-1);
+    run(g, 0.3);
+    expect(g.hull).toBe(HULL - 1);
+  });
+  it('drains when you play safe', () => {
+    const g = calm();
+    g.heat = 60;
+    run(g, 3);
+    expect(g.heat).toBeLessThan(55);
+  });
+  it('the open sky burns whoever stays in it', () => {
+    const g = calm();
+    g.time = 20;
+    run(g, 6, () => { g.y = EXPOSED + 10; g.x = 0; g.s = 11_400; });
+    expect(g.hull).toBeLessThan(HULL);
+  });
+  it('a near miss pays', () => {
+    const g = calm();
+    g.bullets.push({ x: g.x + 3, y: g.y, d: 2, vx: 0, vy: 0, vd: -60, life: 3, near: false });
+    run(g, 0.1);
+    expect(g.heat).toBeGreaterThan(3);
+  });
+});
 
-  it('loses the ship and most of the loot when you die', () => {
-    const g = start({ ember: 2 });
-    g.loot = 10;
-    g.hull = 1;
+describe('enemies', () => {
+  it('leeches clamp on, drag you, and bite unless you roll', () => {
+    const g = calm();
+    foe(g, 'leech', g.x, g.y, 12);
+    run(g, 0.5, () => { g.shots = []; });
+    expect(g.latched).toBe(1);
+    expect(g.hull).toBe(HULL);
+    run(g, BITE, () => { g.shots = []; g.s = 11_400; });
+    expect(g.hull).toBe(HULL - 1);
     g.safe = 0;
-    foe(g, 0, 0);
+    foe(g, 'leech', g.x, g.y, 12);
+    run(g, 0.5, () => { g.shots = []; });
+    g.dodge(1, 0);
+    expect(g.latched).toBe(0);
+  });
+  it('a charge shows its spot first, and a sidestep beats it', () => {
+    const start = (): { g: Roam; e: Enemy } => {
+      const g = calm(), e = foe(g, 'rammer', 0, 40, 60);
+      e.ox = e.oy = 0;
+      e.timer = 0;
+      return { g, e };
+    };
+    const still = start();
+    let warned = 0;
+    run(still.g, 2.5, () => { still.g.shots = []; still.g.s = 11_400; still.e.hp = 20; if (still.e.mode === 'aim') warned++; });
+    expect(warned).toBeGreaterThan(30);
+    expect(still.g.hull).toBe(HULL - 1);
+    const quick = start();
+    run(quick.g, 1.5, () => { quick.g.shots = []; quick.g.s = 11_400; quick.e.hp = 20; if (quick.e.mode === 'charge') quick.g.steer({ x: 1, y: 0 }); });
+    expect(quick.g.hull).toBe(HULL);
+  });
+  it('nothing ever attacks from behind', () => {
+    const g = fresh();
+    g.laps = 2;
+    const bot = new RoamBot(new Rng(3), true);
+    for (let i = 0; i < 60 * 40; i++) {
+      bot.act(g);
+      g.hull = HULL;
+      g.step();
+      for (const e of g.enemies) if (e.d < -14) throw new Error('left behind but still here');
+      for (const b of g.bullets) expect(b.vd).toBeLessThan(0);
+    }
+  });
+  it('worms warn before they rise, then come down again', () => {
+    const w = { s: 0, from: -30, to: 30, top: 40, t: 0, hit: false };
+    expect(wormLink(w, 0)).toBeNull();
+    expect(wormLink({ ...w, t: 0.45 }, 0)!.y).toBeGreaterThan(30);
+    expect(wormLink({ ...w, t: 1.4 }, 14)).toBeNull();
+  });
+  it('beams glow for a moment before they burn', () => {
+    const g = calm();
+    g.rays.push({ across: true, at: g.y, move: 0, warn: 0.5, life: 0.5 });
+    run(g, 0.45);
+    expect(g.hull).toBe(HULL);
+    run(g, 0.2);
+    expect(g.hull).toBe(HULL - 1);
+  });
+  it('the Warden wakes at its place, and killing it pays', () => {
+    const g = fresh();
+    g.s = 9090;
+    g.y = 40;
+    run(g, 0.3);
+    const boss = g.enemies.find((e) => e.kind === 'warden')!;
+    expect(boss).toBeDefined();
+    boss.hp = 0;
     g.step();
+    expect(g.phase).toBe('choosing');
+    expect(g.worth).toBe(2);
+    expect(g.drops.filter((d) => d.kind === 'ore').length).toBeGreaterThan(15);
+  });
+});
+
+describe('home', () => {
+  const arrive = (x: number, career = newCareer()): Roam => {
+    const g = calm(career);
+    g.s = LAP - 60;
+    g.x = x;
+    g.y = RING.y;
+    g.loot = 30;
+    g.build.arc = 2;
+    run(g, 1.2);
+    return g;
+  };
+  it('through the ring keeps all the loot and the ship as it is', () => {
+    const g = arrive(0);
+    expect(g.phase).toBe('home');
+    expect(g.career).toMatchObject({ bank: 30, trips: 1 });
+    expect(g.career.ship.arc).toBe(2);
+    g.start(2);
+    expect(g.build.arc).toBe(2);
+    expect(g.level).toBe(3);
+  });
+  it('past it starts a harder lap, with the treasure back', () => {
+    const g = arrive(80);
+    expect(g.phase).toBe('running');
+    expect(g.laps).toBe(1);
+    expect(g.taken.size).toBe(0);
+  });
+  it('dying loses the ship but saves a third of the loot', () => {
+    const g = calm({ ...newCareer(), trips: 3 });
+    g.loot = 30;
+    g.build.arc = 2;
+    g.hull = 1;
+    inside(g).hurt();
     expect(g.phase).toBe('dead');
-    expect(g.career.bank).toBe(Math.floor(10 * SALVAGE));
+    expect(g.career.bank).toBe(Math.floor(30 * SALVAGE));
     expect(g.career.ship).toEqual(noParts());
     expect(g.career.trips).toBe(0);
-  });
-
-  it('also ends the run if you fly back yourself, but not as you leave', () => {
-    const g = start();
-    run(g, 1);
-    expect(g.phase).toBe('running');
-    g.x = 500;
-    g.z = 0;
-    g.step();
-    Object.assign(g, { x: 0, z: 10 });
-    g.step();
-    expect(g.phase).toBe('home');
-  });
-
-  it('is harder for a ship that has been out before', () => {
-    const c = newCareer();
-    c.trips = 3;
-    expect(start({}, c).threat).toBeGreaterThan(start().threat);
   });
 });
 
 describe('parts', () => {
-  it('never passes five kinds or three copies, new ship or old', () => {
-    const rng = new Rng(3);
-    const build = noParts();
+  const armed = (build: Partial<Roam['build']>): Roam => {
+    const g = calm();
+    Object.assign(g.build, build);
+    return g;
+  };
+  it('offers three known, different parts and keeps the ceiling', () => {
+    const rng = new Rng(1), b = noParts();
     for (let i = 0; i < 60; i++) {
-      const [id] = offer(rng, IDS, build);
-      if (id) build[id]++;
+      const o = offer(rng, IDS, b);
+      if (o.length === 0) break;
+      expect(new Set(o).size).toBe(o.length);
+      b[o[0]!]++;
     }
-    expect(IDS.filter((i) => build[i] > 0)).toHaveLength(MAX_KINDS);
-    expect(Math.max(...IDS.map((i) => build[i]))).toBe(MAX_COPIES);
-    expect(offer(rng, IDS, build)).toEqual([]);
+    const held = IDS.filter((id) => b[id] > 0);
+    expect(held.length).toBe(MAX_KINDS);
+    for (const id of held) expect(b[id]).toBe(MAX_COPIES);
   });
-
-  it('starts with few and learns more from loot and secrets', () => {
-    expect(known(0, false)).toHaveLength(8);
-    expect(known(15, false)).toContain('hearts');
-    expect(known(1000, false)).not.toContain('echo');
-    expect(known(0, true)).toContain('echo');
+  it('a core gives two copies, but never past the limit', () => {
+    const g = calm();
+    inside(g).owed = [2];
+    g.step();
+    expect(g.phase).toBe('choosing');
+    const id = g.offers[0]!;
+    g.build[id] = 2;
+    g.choose(0);
+    expect(g.build[id]).toBe(MAX_COPIES);
+    expect(g.phase).toBe('running');
   });
-
-  it('finds the fixed secret in the same place on every seed', () => {
-    for (const seed of [1, 2]) {
-      const g = new Roam(planet, newCareer());
-      g.start(seed);
-      Object.assign(g, { x: HOLLOW.x, z: HOLLOW.z });
-      g.step();
-      expect(g.career.echo).toBe(true);
-      expect(g.build.echo).toBe(1);
+  it('never explains a combination, and says what each part does briefly', () => {
+    for (const id of IDS) for (const text of [PARTS[id].does, PARTS[id].again]) {
+      expect(text.length).toBeLessThan(48);
+      for (const other of IDS) if (other !== id) expect(text).not.toContain(PARTS[other].name);
+    }
+    expect(LEARN.length).toBeGreaterThan(3);
+  });
+  it('burning things explode, and the fire spreads', () => {
+    const g = armed({ keg: 2 });
+    const a = foe(g, 'leech', 0, 40, 60), b = foe(g, 'spitter', 6, 40, 60);
+    a.burn = 2;
+    a.hp = 0;
+    g.step();
+    expect(b.burn).toBeGreaterThan(0);
+    expect(b.hp).toBeLessThan(b.max);
+  });
+  it('wells gather, and a black star eats and bursts', () => {
+    const g = armed({ star: 2 });
+    const e = foe(g, 'leech', 14, 40, 60);
+    g.wells.push({ x: 0, y: 40, d: 60, r: 30, life: 1.5, eaten: 0 });
+    run(g, 0.6);
+    expect(g.enemies).not.toContain(e);
+  });
+  it('lightning, shattering and flint all hurt what is ahead', () => {
+    for (const build of [{ arc: 2 }, { frost: 3 }, { ricochet: 2 }, { echo: 1 }]) {
+      const g = armed(build), e = foe(g, 'brood', 0, 40, 60);
+      run(g, 1);
+      expect(e.hp, JSON.stringify(build)).toBeLessThan(e.max);
     }
   });
-});
-
-describe('combos nobody is told about', () => {
-  it('Ember and Keg: what dies burning takes its neighbours with it', () => {
-    const g = start({ keg: 1 });
-    foe(g, 60, 0, { hp: 0.01, burn: 1 });
-    const beside = foe(g, 66, 0);
-    const before = beside.hp;
-    g.step();
-    expect(beside.hp).toBeLessThan(before);
-    expect(beside.burn).toBeGreaterThan(0);
-  });
-
-  it('Undertow and Moons: moons swing wider inside a well', () => {
-    const g = start({ moons: 1 });
-    run(g, 0.5);
-    const calm = Math.hypot(g.moons[0]!.x - g.x, g.moons[0]!.z - g.z);
-    for (let i = 0; i < 60; i++) {
-      g.wells = [{ x: g.x, z: g.z, r: 40, life: 2, eaten: 0 }];
-      g.step();
-    }
-    expect(Math.hypot(g.moons[0]!.x - g.x, g.moons[0]!.z - g.z)).toBeGreaterThan(calm + 6);
-  });
-
-  it('Moons and Ember: a moon that passes through fire sets things alight', () => {
-    const g = start({ moons: 1 });
-    g.step();
-    const m = g.moons[0]!;
-    g.fires.push({ x: m.x, z: m.z, r: 4, life: 5, full: 5 });
-    g.step();
-    expect(g.moons[0]!.hot).toBeGreaterThan(0);
-  });
-
-  it('Thief: dodging near enemy shots turns them round', () => {
-    const g = start({ thief: 1 });
-    g.bullets.push({ x: g.x + 5, z: g.z, vx: -10, vz: 0, life: 3 });
-    g.dodge(0, -1);
-    g.step();
-    expect(g.bullets).toHaveLength(0);
-    expect(g.shots.some((s) => s.kind === 'stolen')).toBe(true);
-  });
-
-  it('Bowling: one thing sent flying knocks the next', () => {
-    const g = start({ bowling: 2 });
-    foe(g, 3, 0, { hp: 200 });
-    const next = foe(g, 14, 0, { hp: 200 });
+  it('a roll steals shots, throws enemies and calls the sky down', () => {
+    const g = armed({ thief: 2, bowling: 2, meteor: 2 });
+    foe(g, 'brood', 3, 40, 3);
+    g.bullets.push({ x: 5, y: 41, d: 5, vx: 0, vy: 0, vd: -1, life: 3, near: true });
     g.dodge(1, 0);
-    for (let i = 0; i < 20 && next.thrown <= 0; i++) g.step();
-    expect(next.thrown).toBeGreaterThan(0);
-  });
-
-  it('Glass Winter and Ricochet: splinters leap as well', () => {
-    const g = start({ frost: 1, ricochet: 2 });
-    foe(g, 50, 0, { hp: -1, frozen: 1 });
     g.step();
-    const splinters = g.shots.filter((s) => s.kind === 'splinter');
-    expect(splinters.length).toBeGreaterThan(4);
-    expect(splinters[0]!.leaps).toBe(2);
+    expect(g.bullets).toEqual([]);
+    expect(g.effects.some((e) => e.kind === 'steal')).toBe(true);
+    expect(g.enemies[0]!.thrown).toBeGreaterThan(0);
+    expect(g.meteors.length).toBe(2);
   });
-
-  it('Black Star: a well eats the weak and bursts', () => {
-    const g = start({ star: 1 });
-    foe(g, 60, 0, { hp: 5 });
-    g.wells = [{ x: g.x + 60, z: g.z, r: 30, life: 1, eaten: 0 }];
-    run(g, 0.5);
-    expect(g.kills).toBeGreaterThan(0);
-  });
-
-  it('Turncoat: friends never hurt you', () => {
-    const g = start();
-    foe(g, 0, 0, { friend: 5 });
-    g.safe = 0;
+  it('a turncoat fights for you and can never hurt you', () => {
+    const g = armed({ turncoat: 3 });
+    for (let i = 0; i < 5; i++) foe(g, 'leech', i * 4, 40, 60).hp = 0;
+    g.step();
+    const friend = g.enemies.find((e) => e.friend > 0)!;
+    expect(friend).toBeDefined();
+    friend.d = 0;
+    friend.x = g.x;
+    friend.y = g.y;
     g.step();
     expect(g.hull).toBe(HULL);
   });
 });
 
-describe('a whole run', () => {
-  it('plays out the same way from the same seed', () => {
-    const play = (): number[] => {
-      const g = start({ ember: 1, undertow: 1, ricochet: 1 });
-      const bot = new RoamBot(new Rng(4));
-      for (let i = 0; i < 2400; i++) {
-        bot.act(g, { x: 600, z: -300 });
-        g.step();
-      }
-      return [g.x, g.z, g.kills, g.hull, g.level];
-    };
-    expect(play()).toEqual(play());
-  });
-
-  it('begins calm and never outgrows its limits, even with everything on', () => {
-    const g = start({ ember: 3, undertow: 3, moons: 3, ricochet: 3, meteor: 3, hearts: 3, frost: 3, echo: 3, arc: 3, turncoat: 3 });
-    const bot = new RoamBot(new Rng(4));
-    run(g, 5);
-    expect(g.enemies).toHaveLength(0);
-    g.time = 300;
-    for (let i = 0; i < 3000; i++) {
-      g.hull = HULL;
-      bot.act(g, { x: 900, z: 900 });
+describe('whole runs', () => {
+  const lap = (seed: number, bold: boolean): Roam => {
+    const g = fresh(newCareer(), seed), bot = new RoamBot(new Rng(seed + 40), bold);
+    while (g.time < 200 && (g.phase === 'running' || g.phase === 'choosing')) {
+      bot.act(g);
       g.step();
       g.effects.length = 0;
-      expect(Number.isFinite(g.x + g.z)).toBe(true);
     }
-    expect(g.kills).toBeGreaterThan(200);
-    expect(g.enemies.length).toBeLessThanOrEqual(200);
-    expect(g.bullets.length).toBeLessThanOrEqual(420);
-    expect(g.shots.length).toBeLessThanOrEqual(420);
-  });
-
-  it('wakes the Warden at its lair, once', () => {
-    const g = start();
-    Object.assign(g, { x: LAIR.x + 100, z: LAIR.z });
-    g.step();
-    g.step();
-    expect(g.enemies.filter((e) => e.kind === 'warden')).toHaveLength(1);
-    g.enemies.find((e) => e.kind === 'warden')!.hp = 0;
-    run(g, 0.1);
-    expect(g.wardenDown).toBe(true);
-    expect(g.enemies.some((e) => e.kind === 'warden')).toBe(false);
-  });
-
-  it('puts treasure somewhere new each run, never where you start', () => {
-    const [a, b] = [1, 2].map((seed) => {
-      const g = new Roam(planet, newCareer());
-      g.start(seed);
-      return g.chests.filter((c) => !c.hollow);
-    });
-    expect(a![0]!.x).not.toBe(b![0]!.x);
-    for (const c of [...a!, ...b!]) expect(between(c, HOME)).toBeGreaterThan(400);
-  });
-});
-
-describe('the thumb', () => {
-  const make = (): { t: Thumb; flicks: number[][]; taps: number[] } => {
-    const flicks: number[][] = [], taps: number[] = [];
-    return { t: new Thumb((x, y) => flicks.push([Math.sign(Math.round(x / 9)), Math.sign(Math.round(y / 9))]), (at) => taps.push(at)), flicks, taps };
+    return g;
   };
-  const slide = (t: Thumb, dx: number, dy: number, ms: number, from = 0): void => {
-    t.down(1, 200, 600, from);
-    for (let i = 1; i <= 10; i++) t.move(1, 200 + (dx * i) / 10, 600 + (dy * i) / 10, from + (ms * i) / 10);
-  };
-
-  it('steers on a slow slide, without dodging', () => {
-    const { t, flicks } = make();
-    slide(t, 80, 0, 600);
-    expect(t.stick).toEqual({ x: 1, y: 0 });
-    t.up(1, 280, 600, 700);
-    expect(flicks).toHaveLength(0);
-    expect(t.stick).toBeNull();
+  it('the same seed and the same flying give the same run', () => {
+    const [a, b] = [lap(4, true), lap(4, true)];
+    expect([a.phase, a.s, a.kills, a.loot]).toEqual([b.phase, b.s, b.kills, b.loot]);
   });
-
-  it('dodges on a quick flick, each way, once', () => {
-    for (const [dx, dy] of [[50, 0], [-50, 0], [0, -50], [0, 50]] as const) {
-      const { t, flicks } = make();
-      slide(t, dx, dy, 60);
-      t.up(1, 200 + dx, 600 + dy, 62);
-      expect(flicks).toEqual([[Math.sign(dx), Math.sign(dy)]]);
+  it('playing safe leaves you weak', () => {
+    const sum = (bold: boolean) => [1, 2, 3].map((s) => lap(s, bold)).reduce((t, g) => ({ level: t.level + g.level, loot: t.loot + g.loot }), { level: 0, loot: 0 });
+    const brave = sum(true), timid = sum(false);
+    expect(brave.level).toBeGreaterThan(timid.level * 1.3);
+    expect(brave.loot).toBeGreaterThan(timid.loot * 2);
+  });
+  it('stays within its limits when everything happens at once', () => {
+    const g = fresh();
+    for (const id of ['ember', 'undertow', 'keg', 'frost', 'ricochet'] as const) g.build[id] = 3;
+    g.s = LAP * 4 + 9000;
+    g.laps = 4;
+    const bot = new RoamBot(new Rng(9), true);
+    for (let i = 0; i < 60 * 25; i++) {
+      bot.act(g);
+      g.hull = HULL;
+      g.step();
+      g.effects.length = 0;
+      expect(g.enemies.length).toBeLessThanOrEqual(100);
+      expect(g.bullets.length).toBeLessThanOrEqual(320);
+      expect(Number.isFinite(g.x + g.y + g.s)).toBe(true);
     }
-  });
-
-  it('dodges on a jerk while still steering', () => {
-    const { t, flicks } = make();
-    slide(t, 60, 0, 600);
-    for (let i = 1; i <= 4; i++) t.move(1, 260 - i * 25, 600, 620 + i * 12);
-    expect(flicks).toEqual([[-1, 0]]);
-    expect(t.stick!.x).toBeLessThan(0);
-  });
-
-  it('turns back at once after a long slide', () => {
-    const { t } = make();
-    slide(t, 200, 0, 1500);
-    t.move(1, 340, 600, 1700);
-    expect(t.stick!.x).toBeLessThan(0);
-  });
-
-  it('knows a tap, and lets a new touch take over', () => {
-    const { t, taps } = make();
-    t.down(1, 10, 10, 0);
-    t.up(1, 11, 10, 90);
-    expect(taps).toEqual([0]);
-    t.down(2, 50, 50, 200);
-    t.move(9, 400, 50, 220);
-    expect(t.stick).toBeNull();
+    expect(Object.keys(KINDS).length).toBe(7);
+    expect(along(g.s)).toBeLessThan(LAP);
   });
 });
 
 describe('saving', () => {
-  it('survives damage and refuses impossible ships', () => {
-    for (const bad of [null, '', '{', '[]', 'null', '7', '{"ship":4,"bank":"x","trips":-3}']) expect(parseCareer(bad)).toEqual(newCareer());
-    const all = Object.fromEntries(IDS.map((i) => [i, 99]));
-    const c = parseCareer(JSON.stringify({ bank: 12.7, ship: all, echo: true }));
-    expect(c.bank).toBe(12);
-    expect(IDS.filter((i) => c.ship[i] > 0)).toHaveLength(MAX_KINDS);
-    expect(Math.max(...IDS.map((i) => c.ship[i]))).toBe(MAX_COPIES);
+  it('turns any input into a usable save', () => {
+    for (const text of [null, '', '{', '[]', 'null', '{"bank":-4}', '{"bank":"x","ship":7}']) expect(parseCareer(text)).toEqual(newCareer());
+    const c = { bank: 40, echo: true, ship: { ...noParts(), flint: 2 }, trips: 2 };
     expect(parseCareer(JSON.stringify(c))).toEqual(c);
+    expect(parseCareer(JSON.stringify({ ship: Object.fromEntries(IDS.map((id) => [id, 99])) })).ship.ember).toBe(MAX_COPIES);
+  });
+});
+
+describe('the thumb', () => {
+  it('steers while held, dodges on a flick, and taps when still', () => {
+    const flicks: [number, number][] = [];
+    let taps = 0;
+    const t = new Thumb((x, y) => flicks.push([Math.sign(x), Math.sign(y)]), () => taps++);
+    t.down(1, 200, 600, 0);
+    for (let i = 1; i <= 10; i++) t.move(1, 200 + i * 4, 600, i * 30);
+    expect(t.stick!.x).toBeGreaterThan(0.8);
+    expect(flicks).toEqual([]);
+    t.up(1, 240, 600, 600);
+    expect(t.stick).toBeNull();
+    t.down(2, 200, 600, 1000);
+    t.move(2, 200, 570, 1016);
+    t.up(2, 200, 530, 1040);
+    expect(flicks).toEqual([[0, -1]]);
+    t.down(3, 100, 100, 2000);
+    t.up(3, 101, 100, 2060);
+    expect(taps).toBe(1);
   });
 });

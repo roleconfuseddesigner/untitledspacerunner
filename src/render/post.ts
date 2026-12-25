@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { clamp, color, dot, float, fract, length, max, mix, screenCoordinate, sin, smoothstep, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { atan, clamp, color, dot, float, fract, length, max, mix, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import type { Shader } from './look';
+import { noiseTexture } from './noise';
 
 /** The glow is built from smaller and smaller copies of the picture. */
 const LEVELS = 5;
@@ -18,6 +19,10 @@ export interface Mood {
   rush: number;
   /** Red creeping in while something is about to hit you. */
   danger: number;
+  /** A black and white comic frame, for the biggest hits. */
+  ink: number;
+  /** Drawn speed lines at the edges. */
+  lines: number;
 }
 
 /**
@@ -28,7 +33,7 @@ export interface Mood {
  * extra cost is the glow, which works on small pictures.
  */
 export class Post {
-  readonly mood: Mood = { flash: 0, hurt: 0, rush: 0, danger: 0 };
+  readonly mood: Mood = { flash: 0, hurt: 0, rush: 0, danger: 0, ink: 0, lines: 0 };
   private readonly scene: THREE.RenderTarget;
   private readonly down: THREE.RenderTarget[] = [];
   private readonly up: THREE.RenderTarget[] = [];
@@ -41,6 +46,8 @@ export class Post {
   private readonly hurt = uniform(0);
   private readonly rush = uniform(0);
   private readonly danger = uniform(0);
+  private readonly ink = uniform(0);
+  private readonly lines = uniform(0);
   private readonly size = new THREE.Vector2();
   private readonly seen = new THREE.Vector2();
 
@@ -125,10 +132,16 @@ export class Post {
     // Shadows lean indigo and colours a little richer than life.
     const rich = clamp(mix(vec3(grey), curve, 1.16), 0, 1);
     const toned = rich.add(color(0x2a1f5c).mul(float(1).sub(smoothstep(0, 0.22, grey))).mul(0.12));
-    const srgb = mix(toned.mul(12.92), toned.pow(1 / 2.4).mul(1.055).sub(0.055), smoothstep(0.003, 0.0032, toned));
+    // Pen strokes towards the middle, redrawn twelve times a second.
+    const turn: Shader = (atan as Shader)(out.y, out.x);
+    const ray = texture(noiseTexture(), vec2(turn.mul(16 / 6.28319), (time as Shader).mul(12).floor().mul(0.137))) as Shader;
+    const stroke: Shader = smoothstep(0.6, 0.72, ray.a.add(far.sub(0.6).mul(0.7))).mul(smoothstep(0.34, 0.7, far)).mul(this.lines);
+    const inked = mix(toned, vec3(1, 0.93, 0.8), stroke.mul(0.42)) as Shader;
+    const comic: Shader = mix(inked, mix(vec3(0.004, 0, 0.012), vec3(1, 0.97, 0.94), smoothstep(0.1, 0.14, dot(inked, vec3(0.3, 0.5, 0.2)))), step(0.45, this.ink)) as Shader;
+    const srgb = mix(comic.mul(12.92), comic.pow(1 / 2.4).mul(1.055).sub(0.055), smoothstep(0.003, 0.0032, comic));
     // Tiny speckle hides bands in smooth sky.
-    const speck = (fract((sin(dot(screenCoordinate.xy, vec2(12.9898, 78.233))) as Shader).mul(43758.5453)) as Shader).sub(0.5).div(160);
-    return vec4(clamp(mix(toned, srgb, this.encode).add(speck), 0, 1), 1);
+    const speck: Shader = (fract((sin(dot(screenCoordinate.xy, vec2(12.9898, 78.233))) as Shader).mul(43758.5453)) as Shader).sub(0.5).div(160);
+    return vec4((mix(comic, srgb, this.encode) as Shader).add(speck).clamp(0, 1), 1);
   }
 
   private fit(): void {
@@ -149,7 +162,7 @@ export class Post {
   render(scene: THREE.Scene, camera: THREE.Camera): void {
     const { renderer, mood } = this;
     this.fit();
-    for (const k of ['flash', 'hurt', 'rush', 'danger'] as const) this[k].value = mood[k];
+    for (const k of ['flash', 'hurt', 'rush', 'danger', 'ink', 'lines'] as const) this[k].value = mood[k];
     const target = renderer.getRenderTarget();
     const space = renderer.outputColorSpace;
     // This class does the final colour step, so Three.js mustn't do it too.

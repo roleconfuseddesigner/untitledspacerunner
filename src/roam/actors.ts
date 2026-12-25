@@ -1,14 +1,12 @@
 import * as THREE from 'three/webgpu';
 import { attribute, clamp, dot, float, mix, normalize, normalWorld, smoothstep, step, uniform, vec3 } from 'three/tsl';
 import type { Shader } from '../render/look';
-import { Carver, gemGeometry, newPose, Parts, type Pose } from '../render/parts';
+import { Carver, gemGeometry, newPose, Parts } from '../render/parts';
 import type { Vec3 } from '../sim/track';
 import { type EnemyKind, type Roam } from './roam';
-import type { Planet } from './planet';
-import { bend, KEY } from './world';
+import { along } from './planet';
+import { bend, KEY, turned } from './world';
 
-/** Everything that fights or can be picked up flies this far off the ground. */
-export const HOVER = 4;
 const ZERO: Vec3 = [0, 0, 0];
 
 /** Hard light, a hot outline, glowing parts and a white flash when hit. */
@@ -72,19 +70,11 @@ function shapes(): Record<EnemyKind, THREE.BufferGeometry> {
     warden.blade(at(7, -1), at(long, i % 2 ? 9 : 2), [-Math.sin(a), 0, Math.cos(a)], 3, 0.8, { ...lit(PLATE), rim: 0.28 });
     warden.blade(at(7, 1.2), at(long * 0.8, i % 2 ? 8 : 3.2), [-Math.sin(a), 0, Math.cos(a)], 0.6, 0.5, hot(0xff7a3c));
   }
-  return Object.fromEntries(Object.entries({ skitter, dart, spitter, brood, weaver, crown, warden }).map(([k, c]) => [k, c.geometry()])) as Record<EnemyKind, THREE.BufferGeometry>;
+  return Object.fromEntries(Object.entries({ leech: skitter, rammer: dart, spitter, brood, net: weaver, turret: crown, warden }).map(([k, c]) => [k, c.geometry()])) as Record<EnemyKind, THREE.BufferGeometry>;
 }
 
-/** Turned by `yaw`, then tipped and rolled. */
-export function turned(out: Pose, x: number, y: number, z: number, yaw: number, pitch = 0, roll = 0): Pose {
-  const e = scratch.makeRotationFromEuler(angles.set(pitch, -yaw, roll, 'YXZ')).elements;
-  out.set([e[0]!, e[1]!, e[2]!, e[4]!, e[5]!, e[6]!, e[8]!, e[9]!, e[10]!, x, y, z]);
-  return out;
-}
-const scratch = new THREE.Matrix4();
-const angles = new THREE.Euler();
-
-const ROOM: Record<EnemyKind, number> = { skitter: 130, dart: 80, spitter: 60, brood: 30, weaver: 80, crown: 16, warden: 1 };
+const ROOM: Record<EnemyKind, number> = { leech: 90, rammer: 40, spitter: 40, brood: 14, net: 60, turret: 20, warden: 1 };
+const SIZE: Record<EnemyKind, number> = { leech: 1.85, rammer: 2, spitter: 1.95, brood: 1.75, net: 1.5, turret: 1.3, warden: 1.45 };
 
 /** Draws every enemy, moon, gem and ghost. */
 export class Actors {
@@ -94,7 +84,7 @@ export class Actors {
   private readonly ghosts: Parts;
   private readonly pose = newPose();
 
-  constructor(scene: THREE.Scene, private readonly planet: Planet) {
+  constructor(scene: THREE.Scene) {
     const m = creature();
     const g = shapes();
     this.enemies = Object.fromEntries((Object.keys(g) as EnemyKind[]).map((k) => [k, new Parts(scene, ROOM[k], g[k], m)])) as Record<EnemyKind, Parts>;
@@ -105,64 +95,69 @@ export class Actors {
       .pair((c, s) => c.blade([s * 0.4, 0, 0.2], [s * 2.6, 0, 1.6], [0, 0, 1], 0.8, 0.1, { colour: 0xff9fe8, glow: true, rim: 0 })).geometry(), m);
   }
 
-  /** Height of the ground here, dropped by the planet's curve. */
-  lift(x: number, z: number, gx: number, gz: number): number {
-    return this.planet.height(x, z) + HOVER - bend(x - gx, z - gz);
-  }
-
   update(g: Roam, time: number): void {
     const { pose } = this;
     for (const p of Object.values(this.enemies)) p.begin();
     for (const e of g.enemies) {
-      const x = e.x - g.x, z = e.z - g.z;
-      if (x * x + z * z > 250 * 250) continue;
-      // They climb out of the ground.
-      const up = Math.min(1, e.age / 0.6);
-      let y = this.lift(e.x, e.z, g.x, g.z) - (1 - up) * 9;
-      let yaw = Math.atan2(e.vx, -e.vz), pitch = 0, roll = 0;
-      if (e.kind === 'weaver') yaw = time * 7 + e.id;
-      else if (e.kind === 'crown' || e.kind === 'warden') yaw = e.aim;
-      else if (e.kind === 'dart' && e.timer < 0 && e.timer > -0.65 && e.friend <= 0) {
-        yaw = e.aim + Math.PI / 2;
-        roll = Math.sin(time * 60) * 0.16;
-      } else if (e.kind === 'brood') pitch = Math.sin(time * 3 + e.id) * 0.08;
-      else roll = Math.sin(time * 5 + e.id) * 0.16;
+      const x = e.x - g.x, z = -e.d;
+      let yaw = Math.PI - x * 0.006, pitch = 0, roll = clampTo(e.vx * 0.014, 0.8);
+      if (e.kind === 'net' || e.kind === 'warden') {
+        // These are built facing up, so tip them towards you.
+        yaw = 0;
+        pitch = Math.PI / 2;
+        roll = e.kind === 'net' ? 0 : Math.sin(time * 0.6) * 0.12;
+      } else if (e.kind === 'turret') yaw = time + e.id;
+      else if (e.kind === 'rammer' && e.mode !== 'hold') roll = e.mode === 'aim' ? Math.sin(time * 60) * 0.2 : time * 16;
+      else if (e.latched >= 0) {
+        yaw = Math.atan2(-x, 1);
+        roll = Math.sin(time * 40 + e.id) * 0.3;
+      }
       if (e.thrown > 0) {
         pitch = time * 14;
         roll = time * 9;
-        y += 2;
       }
-      const size = (e.elite ? 1.8 : 1) * (0.6 + up * 0.4) * (e.kind === 'warden' ? 1 : 1.22) * (1 + e.flash * 1.6);
+      // They grow a little as they arrive, so none pop into view.
+      const size = SIZE[e.kind] * (e.elite ? 1.8 : 1) * Math.min(1, 0.3 + e.age * 1.4) * (1 + e.flash * (e.kind === 'warden' ? 0.2 : 1.6)) * (e.latched >= 0 ? 0.42 : 1);
       const colour = e.friend > 0 ? 0x9dff70 : e.frozen > 0 ? 0xbff4ff : e.burn > 0 ? 0xffb070 : e.elite ? 0xffe08a : 0xffffff;
-      this.enemies[e.kind].add(turned(pose, x, y, z, yaw, pitch, roll), ZERO, size, size, size, colour, e.flash > 0 ? 1 : e.frozen > 0 ? 0.45 : 0);
+      this.enemies[e.kind].add(turned(pose, x, e.y - bend(x, z), z, yaw, pitch, roll), ZERO, size, size, size, colour, e.flash > 0 ? (e.kind === 'warden' ? 0.1 : 1) : e.frozen > 0 ? 0.45 : 0);
     }
     for (const p of Object.values(this.enemies)) p.end();
 
     this.gems.begin();
-    const gem = (wx: number, wz: number, colour: number, size: number, seed: number): void => {
-      const x = wx - g.x, z = wz - g.z;
-      this.gems.add(turned(pose, x, this.lift(wx, wz, g.x, g.z) - 1.2 + Math.sin(time * 4 + seed) * 0.4, z, time * 2.4 + seed), ZERO, size, size * 1.25, size, colour);
+    const gem = (wx: number, y: number, d: number, colour: number, size: number, seed: number): void => {
+      const x = wx - g.x;
+      this.gems.add(turned(pose, x, y - bend(x, d) + Math.sin(time * 4 + seed) * 0.3, -d, time * 2.8 + seed), ZERO, size, size * 1.3, size, colour);
     };
-    this.planet.ore.forEach((o, i) => {
-      if (!g.hasOre(i)) return;
-      const x = around(o.x - g.x), z = around(o.z - g.z);
-      if (x * x + z * z < 210 * 210) gem(g.x + x, g.z + z, 0xffc04a, 1.9, i);
-    });
-    g.drops.forEach((s, i) => gem(s.x, s.z, s.kind === 'ore' ? 0xffc04a : s.kind === 'repair' ? 0xff7fa8 : 0x59ffb8, s.kind === 'shard' ? 1.05 + Math.min(0.8, s.value * 0.2) : 1.8, i * 0.7));
-    for (const c of g.chests) {
-      if (c.open) continue;
-      const x = around(c.x - g.x), z = around(c.z - g.z);
-      if (Math.hypot(x, z) < 250) gem(g.x + x, g.z + z, c.hollow ? 0xff9fe8 : 0xffe28a, 4.2, 0);
+    g.drops.forEach((s, i) => gem(s.x, s.y, s.d, s.kind === 'ore' ? 0xffc04a : s.kind === 'repair' ? 0xff7fa8 : 0x59ffb8, s.kind === 'shard' ? 1 : 1.7, i * 0.7));
+    const { prizes } = g.planet, here = along(g.s);
+    for (let i = firstAfter(prizes, here - 5); i < prizes.length; i++) {
+      const p = prizes[i]!, d = p.s - here;
+      if (d > 420) break;
+      if (g.taken.has(i)) continue;
+      // Far gems grow in gently.
+      const grow = Math.min(1, (420 - d) / 60);
+      gem(p.x, p.y, d, p.kind === 'ore' ? 0xffc04a : p.kind === 'shard' ? 0x59ffb8 : p.kind === 'echo' ? 0xff9fe8 : 0xffffff, (p.kind === 'shard' ? 1.15 : p.kind === 'ore' ? 1.7 : 3.4) * grow, p.s * 0.1);
     }
     this.gems.end();
 
     this.moons.begin();
-    for (const m of g.moons) this.moons.add(turned(pose, m.x - g.x, this.lift(m.x, m.z, g.x, g.z) + 0.5, m.z - g.z, time * 5), ZERO, 1.7, 1.7, 1.7, m.hot > 0 ? 0xff9a50 : 0xffffff, m.hot > 0 ? 0.4 : 0);
+    for (const m of g.moons) this.moons.add(turned(pose, m.x - g.x, m.y, -m.d, time * 5), ZERO, 0.85, 0.85, 0.85, m.hot > 0 ? 0xff9a50 : 0x8f86b8, m.hot > 0 ? 0.4 : 0);
     this.moons.end();
     this.ghosts.begin();
-    for (const h of g.ghosts) this.ghosts.add(turned(pose, h.x - g.x, this.lift(h.x, h.z, g.x, g.z), h.z - g.z, h.heading), ZERO, 1.5, 1.5, 1.5, 0x9a8a9a);
+    for (const h of g.ghosts) this.ghosts.add(turned(pose, h.x - g.x, h.y, -3, 0), ZERO, 1.2, 1.2, 1.2, 0x9a8a9a);
     this.ghosts.end();
   }
+}
+
+const clampTo = (v: number, most: number): number => Math.max(-most, Math.min(most, v));
+function firstAfter(list: readonly { s: number }[], s: number): number {
+  let a = 0, b = list.length;
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if (list[m]!.s < s) a = m + 1;
+    else b = m;
+  }
+  return a;
 }
 
 /** Shards and ore: faceted, bright enough to glow a little. */
@@ -174,5 +169,3 @@ function glowGem(): THREE.Material {
   m.colorNode = mix(face.mul(1.9).add(smoothstep(1.2, 1.5, look.r).mul(0.5)), tint.rgb.mul(0.16), step(0.5, look.a));
   return m;
 }
-
-const around = (v: number): number => ((((v + 2048) % 4096) + 4096) % 4096) - 2048;

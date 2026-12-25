@@ -8,7 +8,7 @@ Mood images are in `reference/`. Match them.
 
 ## Current stage
 Major change of direction. Read `docs/DIRECTION.md`: it overrides older docs.
-The free flight prototype is built, in `src/roam/`, and lives at `/roam/`.
+The second free flight prototype (low camera, always forward) is built, in `src/roam/`, and lives at `/roam/`.
 Waiting for the owner's feedback. Do not build the base, more planets or
 finished art without it. The first game stays playable at the main address.
 

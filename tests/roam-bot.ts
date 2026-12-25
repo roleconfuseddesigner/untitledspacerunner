@@ -1,42 +1,58 @@
-import { KINDS, type Roam } from '../src/roam/roam';
-import { nearestCopy, type Spot } from '../src/roam/planet';
+import { along, CEILING, SIDE } from '../src/roam/planet';
+import { wormLink, WORM_LINKS, type Roam } from '../src/roam/roam';
 import type { Rng } from '../src/sim/rng';
 
-/** A test pilot: heads somewhere, bends away from danger, dodges late. */
+/**
+ * A test pilot that thinks about eight times a second. A bold one threads the
+ * rock and chases treasure. A timid one stays high, where it is open.
+ */
 export class RoamBot {
   private wait = 0;
-  constructor(private readonly rng: Rng, private readonly skill = 1) {}
+  constructor(private readonly rng: Rng, private readonly bold: boolean, private readonly goHome = true) {}
 
-  act(g: Roam, goal: Spot): void {
+  act(g: Roam): void {
     if (g.phase === 'choosing') return g.choose(Math.floor(this.rng.next() * g.offers.length));
     if (this.wait-- > 0) return;
-    this.wait = 7; // about 120 ms between thoughts
-    const to = nearestCopy(goal, g);
-    let x = to.x - g.x, z = to.z - g.z;
-    const n = Math.hypot(x, z) || 1;
-    x /= n; z /= n;
-    // Loot close by is worth a detour.
-    let best = 70, want: Spot | null = null;
-    for (const s of g.drops) { const d = Math.hypot(s.x - g.x, s.z - g.z) / (s.kind === 'shard' ? 1 : 2); if (d < best) { best = d; want = s; } }
-    if (want) { const d = Math.hypot(want.x - g.x, want.z - g.z) || 1; x = x * 0.4 + (want.x - g.x) / d; z = z * 0.4 + (want.z - g.z) / d; }
-    let near = Infinity, nx = 0, nz = 0;
-    const avoid = (p: Spot, r: number, reach: number, w: number): void => {
-      const dx = g.x - p.x, dz = g.z - p.z, d = Math.hypot(dx, dz) || 1;
-      if (d - r > reach) return;
-      const f = (w * (reach - d + r)) / reach;
-      x += (dx / d) * f; z += (dz / d) * f;
-      if (d - r < near) { near = d - r; nx = dx / d; nz = dz / d; }
-    };
-    for (const e of g.enemies) if (e.friend <= 0) avoid(e, KINDS[e.kind].r, 24, 1.1);
-    for (const b of g.bullets) avoid({ x: b.x + b.vx * 0.2, z: b.z + b.vz * 0.2 }, 0.7, 13, 1);
-    const rock = g.planet.rockAt(g.x + g.vx * 0.5, g.z + g.vz * 0.5, 3);
-    if (rock) { const c = nearestCopy(rock, g); avoid(c, rock.r, 30, 2); near = Infinity; }
-    const m = Math.hypot(x, z) || 1;
-    g.steer({ x: x / m, z: z / m });
-    if (near < 5 && this.rng.next() < 0.6 * this.skill) {
-      // Out through the thinnest side.
-      const s = this.rng.next() < 0.5 ? 1 : -1;
-      g.dodge(nx * 0.4 - nz * s, nz * 0.4 + nx * s);
+    this.wait = 7;
+    const here = along(g.s), v = g.speed;
+    let aim = { x: this.bold ? g.x : g.x * 0.9, y: this.bold ? 24 : 62 };
+    if (this.bold) {
+      let best = 0;
+      for (const [i, p] of g.planet.prizes.entries()) {
+        const t = (p.s - here) / v;
+        if (t < 0.25 || t > 2.4 || g.taken.has(i)) continue;
+        const need = Math.hypot((p.x - g.x) / 62, (p.y - g.y) / 46) / t;
+        const worth = (p.kind === 'core' || p.kind === 'echo' ? 9 : p.kind === 'ore' ? 2.5 : 1) * (1.05 - need) / (0.6 + t);
+        if (need < 0.95 && worth > best) [best, aim] = [worth, p];
+      }
     }
+    if (here > 10_600) aim = this.goHome ? { x: 0, y: 34 } : { x: 90, y: 40 };
+    let cost = Infinity, go = { x: 0, y: 0 };
+    for (let i = 0; i < 17; i++) {
+      const a = (i / 8) * Math.PI * 2, k = i === 16 ? 0 : i < 8 ? 1 : 0.5;
+      const way = { x: Math.cos(a) * k, y: Math.sin(a) * k };
+      let c = 0;
+      for (const t of [0.12, 0.28, 0.46, 0.66, 0.9]) {
+        const x = g.x + way.x * 62 * t, y = g.y + way.y * 46 * t, w = 1.2 - t;
+        const gap = g.clearance(x, y, g.s + v * t);
+        if (gap < 2.4) c += 90 * w;
+        else if (gap < 4) c += 6 * w;
+        const low = g.planet.height(x, g.s + v * t) + 4;
+        if (y < low) c += (low - y) * 5 * w;
+        if (y > CEILING || Math.abs(x) > SIDE) c += 9;
+        for (const b of g.bullets) if (Math.hypot(b.x + b.vx * t - x, b.y + b.vy * t - y, b.d + b.vd * t) < 4) c += 34 * w;
+        for (const e of g.enemies) if (e.friend <= 0 && e.latched < 0 && Math.hypot(e.x + e.vx * t - x, e.y + e.vy * t - y, e.d + (e.kind === 'turret' || e.kind === 'net' ? -v : e.vd) * t) < 6) c += 30 * w;
+        for (const r of g.rays) if (r.warn < t && Math.abs((r.across ? y : x) - r.at) < 5) c += 40 * w;
+        for (const q of g.worms) if (Math.abs(q.s - g.s - v * t) < v * 0.12) for (let n = 0; n < WORM_LINKS; n += 2) {
+          const p = wormLink({ ...q, t: q.t + t / 3.6 }, n);
+          if (p && Math.hypot(p.x - x, p.y - y) < p.r + 4) c += 30 * w;
+        }
+      }
+      c += Math.hypot(g.x + way.x * 40 - aim.x, (g.y + way.y * 30 - aim.y) * 1.2) * 0.16;
+      if (c < cost) [cost, go] = [c, way];
+    }
+    // People are not this exact.
+    g.steer({ x: go.x + this.rng.range(-0.15, 0.15), y: go.y + this.rng.range(-0.15, 0.15) });
+    if ((cost > 75 && this.rng.next() < 0.5) || (g.latched > 0 && this.rng.next() < 0.12)) g.dodge(go.x || 1, go.y);
   }
 }

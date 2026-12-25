@@ -1,7 +1,10 @@
 import { TapGuard } from '../ui/levelup';
-import { HOME, LAIR, nearestCopy, type Spot } from './planet';
+import type * as THREE from 'three/webgpu';
+import { Vector3 } from 'three/webgpu';
+import { along, LAP, PLACES, RING } from './planet';
 import { IDS, LEARN, MAX_COPIES, PARTS, type Build, type PartId } from './parts';
-import { HULL, type Roam } from './roam';
+import { DRIVE_SECONDS, HULL, type Roam } from './roam';
+import { bend } from './world';
 
 /** One small line drawing each, on a 24 by 24 grid. */
 const DRAWINGS: Record<PartId, string> = {
@@ -13,6 +16,7 @@ const DRAWINGS: Record<PartId, string> = {
   thief: 'M8 21v-6L4 10V6M12 21v-6V4M16 21v-6l4-5V6M8 15h8',
   bowling: 'M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10M2 9h3M1 12h4M2 15h3M19 5l3-2M20 12h3M19 19l3 2',
   meteor: 'M9 12a5 5 0 1 0 0 10 5 5 0 1 0 0-10M13 13l8-11M10 11l5-7M15 16l5-6',
+  flint: 'M4 20 14 10l5 5-5 5zM14 10V6M18 8l2.5-2.5M19 12h3M10 8 8 5',
   arc: 'M13.5 2 6 13h5l-1.5 9L18 10h-5.5z',
   hearts: 'M12 20 4 11.5C1.5 8 5 4 8.5 5.5L12 8l3.5-2.5C19 4 22.5 8 20 11.5z',
   star: 'M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8M12 1.5V5M12 19v3.5M1.5 12H5M19 12h3.5M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2',
@@ -28,12 +32,13 @@ const chips = (b: Build): string => IDS.filter((id) => b[id] > 0).map((id) => `<
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-const THREATS = 7;
+/** Marks for the ring home and the best treasure ahead. */
+const MARKS = 3;
+const spot = new Vector3();
 
 /** Everything flat on the glass: numbers, warnings, cards and screens. */
 export class RoamHud {
   readonly pause = $('pause');
-  readonly goHome = $('gohome');
   readonly mute = $('mute');
   private readonly guard = new TapGuard();
   private readonly marks: HTMLElement[] = [];
@@ -41,10 +46,12 @@ export class RoamHud {
   private noteLeft = 0;
   private cardsFor = '';
   private lastHull = HULL;
+  private lastMultiplier = 1;
 
   constructor(private readonly onPick: (index: number) => void) {
-    $('marks').innerHTML = `${'<i class="threat"></i>'.repeat(THREATS)}${'<i class="place"><b></b><span></span></i>'.repeat(4)}`;
+    $('marks').innerHTML = '<i class="place"><b></b><span></span></i>'.repeat(MARKS);
     this.marks.push(...($('marks').children as unknown as HTMLElement[]));
+    $('lap').innerHTML = `<i></i>${PLACES.slice(1).map((p) => `<b class="${p.id}" style="left:${(p.from / LAP) * 100}%"></b>`).join('')}<em></em>`;
     const root = $('levelup');
     const indexOf = (e: Element | null): number => Number(e?.closest<HTMLElement>('[data-index]')?.dataset.index ?? -1);
     root.addEventListener('pointerdown', (e) => {
@@ -76,13 +83,14 @@ export class RoamHud {
     $('levelup').hidden = !key;
     if (!key) return;
     this.guard.open(now);
+    $('levelup-title').textContent = g.worth > 1 ? 'Core claimed: double upgrade' : 'Level up';
     $('cards').innerHTML = g.offers.map((id, i) => {
       const have = g.build[id];
-      return `<button type="button" class="card" data-index="${i}" ${paint(id)}>${icon(id)}<strong>${PARTS[id].name}</strong>${pips(have + 1)}<span class="effect">${have ? PARTS[id].again : PARTS[id].does}</span></button>`;
+      return `<button type="button" class="card" data-index="${i}" ${paint(id)}>${icon(id)}<strong>${PARTS[id].name}</strong>${pips(Math.min(MAX_COPIES, have + g.worth))}<span class="effect">${have ? PARTS[id].again : PARTS[id].does}</span></button>`;
     }).join('');
   }
 
-  update(g: Roam, yaw: number, dt: number, fps: string): void {
+  update(g: Roam, camera: THREE.PerspectiveCamera, dt: number, fps: string): void {
     this.html($('hull'), Array.from({ length: HULL }, (_, i) => `<b class="gem${i < g.hull ? '' : ' gone'}"></b>`).join(''));
     if (g.hull < this.lastHull) $('hull').animate([{ transform: 'scale(1.5)' }, { transform: 'none' }], 300);
     this.lastHull = g.hull;
@@ -91,13 +99,19 @@ export class RoamHud {
     this.html($('fitted'), chips(g.build));
     this.html($('fps'), fps);
     const boss = g.enemies.find((e) => e.kind === 'warden');
-    const near = !!boss && Math.hypot(boss.x - g.x, boss.z - g.z) < 210;
-    $('boss').hidden = !near;
-    if (near) ($('boss').querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.max(0, boss.hp / boss.max)})`;
-    $('count').hidden = g.homing <= 0;
-    this.html($('count'), g.homing > 0 ? `${Math.ceil(g.homing)}` : '');
-    $('gohome').classList.toggle('busy', g.homing > 0);
-    this.html($('hint'), g.phase !== 'running' || g.career.bank > 0 || g.time > 9 ? '' : g.time < 5 ? 'Slide your thumb to fly' : 'Flick to dodge');
+    $('boss').hidden = !boss || boss.d > 260;
+    if (boss) ($('boss').querySelector('i') as HTMLElement).style.transform = `scaleX(${Math.max(0, boss.hp / boss.max)})`;
+    const lap = $('lap');
+    (lap.firstElementChild as HTMLElement).style.transform = `scaleX(${g.lapDone})`;
+    (lap.lastElementChild as HTMLElement).style.left = `${g.lapDone * 100}%`;
+    // Risk: the number says what every shard is worth right now.
+    const heat = $('heat');
+    heat.classList.toggle('drive', g.drive > 0);
+    this.html(heat.firstElementChild as HTMLElement, g.drive > 0 ? 'Overdrive' : `x${g.multiplier}`);
+    (heat.lastElementChild!.firstElementChild as HTMLElement).style.transform = `scaleX(${g.drive > 0 ? g.drive / DRIVE_SECONDS : g.heat / 100})`;
+    if (g.multiplier > this.lastMultiplier) heat.animate([{ transform: 'translateX(-50%) scale(1.45)' }, { transform: 'translateX(-50%)' }], 260);
+    this.lastMultiplier = g.multiplier;
+    this.html($('hint'), this.hint(g));
 
     const note = g.notes.shift();
     if (note) {
@@ -108,79 +122,45 @@ export class RoamHud {
     }
     this.noteLeft -= dt;
     $('note').classList.toggle('on', this.noteLeft > 0);
-    this.point(g, yaw);
+    this.point(g, camera);
   }
 
-  /** Marks at the edge of the glass: red for danger, words for places. */
-  private point(g: Roam, yaw: number): void {
-    const app = $('app');
-    const w = app.clientWidth, h = app.clientHeight;
-    const cx = w / 2, cy = h * 0.61;
-    const s = Math.sin(yaw), c = Math.cos(yaw);
-    const show = g.phase === 'running';
-    const edge = (x: number, z: number, inset: number): { x: number; y: number; turn: number } => {
-      // Turned to match the camera: right is right, ahead is up.
-      const a = x * c + z * s, b = -x * s + z * c;
-      // Leaves room for the home button in the corner.
-      const foot = a > 60 && inset > 20 ? 118 : 46;
-      const k = Math.min((cx - inset) / Math.max(0.001, Math.abs(a)), (b < 0 ? cy - 130 : h - cy - foot) / Math.max(0.001, Math.abs(b)));
-      return { x: cx + a * k, y: cy + b * k, turn: Math.atan2(a, -b) };
-    };
-    const move = (el: HTMLElement, p: { x: number; y: number; turn: number }): void => {
-      el.style.transform = `translate(${p.x}px, ${p.y}px) rotate(${p.turn}rad)`;
-    };
-    // The closest danger you can't see, once for each direction.
-    const taken = new Map<number, { d: number; x: number; z: number }>();
-    if (show) {
-      for (const e of [...g.enemies, ...g.bullets]) {
-        if ('friend' in e && e.friend > 0) continue;
-        const x = e.x - g.x, z = e.z - g.z, d = Math.hypot(x, z);
-        const a = x * c + z * s, b = -x * s + z * c;
-        const seen = b < 0 ? Math.abs(a) < 24 - b * 0.42 : Math.abs(a) < 23 - b * 0.3 && b < 24;
-        if (d > 78 || seen) continue;
-        const slot = Math.round((Math.atan2(a, -b) / 6.283) * 12);
-        const was = taken.get(slot);
-        if (!was || d < was.d) taken.set(slot, { d, x, z });
-      }
+  /** One short line at a time, and only while it is news. */
+  private hint(g: Roam): string {
+    if (g.phase !== 'running') return '';
+    if (g.latched > 0) return 'Flick to shake them off';
+    if (g.career.bank > 0 || g.career.trips > 0) return '';
+    if (g.time < 4) return 'Slide to fly: up, down, anywhere';
+    if (g.time < 8) return 'Flick to roll';
+    if (g.time > 11 && g.time < 16) return 'Fly close to rock. Shards are worth more';
+    return '';
+  }
+
+  /** Names the ring home, and the best treasure still ahead of you. */
+  private point(g: Roam, camera: THREE.PerspectiveCamera): void {
+    const app = $('app'), w = app.clientWidth, h = app.clientHeight, here = along(g.s);
+    const list: { name: string; kind: string; x: number; y: number; d: number }[] = [];
+    if (g.phase === 'running') {
+      if (LAP - here < 1300) list.push({ name: 'Home', kind: 'home', x: 0, y: RING.y, d: LAP - here });
+      g.planet.prizes.forEach((p, i) => {
+        const d = p.s - here;
+        if ((p.kind === 'core' || p.kind === 'echo') && d > 30 && d < 620 && !g.taken.has(i) && list.length < MARKS) list.push({ name: p.kind === 'core' ? 'Core' : 'Signal', kind: p.kind === 'core' ? 'gold' : 'odd', x: p.x, y: p.y, d });
+      });
     }
-    const near = [...taken.values()].sort((p, q) => p.d - q.d);
-    for (let i = 0; i < THREATS; i++) {
-      const el = this.marks[i]!, t = near[i];
-      el.style.opacity = t ? String(Math.min(1, 1.25 - t.d / 78)) : '0';
-      if (t) move(el, edge(t.x, t.z, 12));
-    }
-    const places: { name: string; at: Spot; kind: string }[] = [];
-    if (show) {
-      if (g.fromHome > 60) places.push({ name: 'Home', at: nearestCopy(HOME, g), kind: 'home' });
-      const lair = nearestCopy(LAIR, g);
-      const far = (p: Spot): number => Math.hypot(p.x - g.x, p.z - g.z);
-      if (!g.wardenDown && far(lair) > 200) places.push({ name: '?', at: lair, kind: 'lair' });
-      // Treasure only calls once you are near enough to have found it.
-      const chests = [...g.chests].sort((p, q) => far(nearestCopy(p, g)) - far(nearestCopy(q, g)));
-      for (const chest of chests) {
-        if (places.length > 2) break;
-        const at = nearestCopy(chest, g);
-        if (!chest.open && far(at) < (chest.hollow ? 300 : 520) && far(at) > 45) places.push({ name: chest.hollow ? 'Signal' : 'Treasure', at, kind: chest.hollow ? 'odd' : 'gold' });
-      }
-    }
-    const used: { x: number; y: number }[] = [];
-    for (let i = 0; i < 4; i++) {
-      const el = this.marks[THREATS + i]!, p = places[i];
+    this.marks.forEach((el, i) => {
+      const p = list[i];
       el.style.opacity = p ? '1' : '0';
-      if (!p) continue;
+      if (!p) return;
+      const x = p.x - g.x, far = Math.min(p.d, 640);
+      spot.set((x * far) / p.d, p.y + (p.kind === 'home' ? RING.r + 8 : 7) - bend(x, far), -far).project(camera);
+      const px = (spot.x * 0.5 + 0.5) * w, py = (0.5 - spot.y * 0.5) * h;
+      const at = { x: Math.min(w - 40, Math.max(40, px)), y: Math.min(h * 0.75, Math.max(170, py)) };
       el.dataset.kind = p.kind;
-      const d = Math.hypot(p.at.x - g.x, p.at.z - g.z);
-      const label = el.lastElementChild as HTMLElement;
-      this.html(label, `${p.name}<small>${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`}</small>`);
-      const at = edge(p.at.x - g.x, p.at.z - g.z, 36);
-      // Two places the same way: stack their words instead of overlapping.
-      const way = at.y > cy ? -42 : 42;
-      for (let n = 0; n < 3 && used.some((u) => Math.abs(u.x - at.x) < 74 && Math.abs(u.y - at.y) < 42); n++) at.y += way;
-      used.push(at);
-      move(el, at);
-      // Words stay upright, whichever way the mark points.
-      label.style.transform = `translate(-50%, -50%) rotate(${-at.turn}rad)`;
-    }
+      this.html(el.lastElementChild as HTMLElement, `${p.name}<small>${Math.round(p.d / 10) * 10} m</small>`);
+      el.style.transform = `translate(${at.x}px, ${at.y}px)`;
+      // Points down at it, or sideways when it is off the glass.
+      (el.firstElementChild as HTMLElement).style.transform = `rotate(${px < 40 ? 90 : px > w - 40 ? -90 : 0}deg)`;
+    });
   }
 
   screen(g: Roam, sound: boolean): void {
@@ -191,7 +171,7 @@ export class RoamHud {
     screen.classList.toggle('off', phase === 'running' || phase === 'choosing');
     $('hud').classList.toggle('away', over || phase === 'ready');
     this.html($('why'), '');
-    this.html($('result'), phase === 'home' ? 'Home safe' : phase === 'dead' ? 'Ship lost' : phase === 'paused' ? 'Paused' : '');
+    this.html($('result'), phase === 'home' ? (g.laps > 0 ? `Home after ${g.laps + 1} laps` : 'Home safe') : phase === 'dead' ? 'Ship lost' : phase === 'paused' ? 'Paused' : '');
     const next = LEARN.find((l) => l.at > career.bank);
     this.html($('stats'), over
       ? `<div><strong>${g.kept}</strong>${phase === 'home' ? 'loot brought home' : `of ${g.loot} loot saved`}</div><div><strong>${clock(g.time)}</strong>out there</div><div><strong>${g.kills}</strong>destroyed</div>`
@@ -202,7 +182,7 @@ export class RoamHud {
     const found = phase === 'home' ? LEARN.filter((l) => l.at <= career.bank && l.at > career.bank - g.kept) : [];
     const news = found.map((l) => `<p class="found">Discovered: ${PARTS[l.id].name}</p>`).join('');
     this.html($('kept'), ship + news + (phase === 'paused' ? '' : over || career.bank > 0 ? (next ? `<p>${next.at - career.bank} more loot to discover a new part</p>` : '') : ''));
-    this.html($('how'), phase === 'ready' && career.bank === 0 && career.trips === 0 ? 'Explore. Grow strange. Get home alive.' : '');
+    this.html($('how'), phase === 'ready' && career.bank === 0 && career.trips === 0 ? 'Take risks. Get strong. Get home.' : '');
     this.html($('prompt'), phase === 'ready' ? 'Tap to fly' : phase === 'paused' ? 'Tap to carry on' : phase === 'home' ? 'Tap to go again' : 'Tap for a new ship');
     this.mute.hidden = phase !== 'paused' && phase !== 'ready';
     this.html(this.mute, sound ? 'Sound on' : 'Sound off');

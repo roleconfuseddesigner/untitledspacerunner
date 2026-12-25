@@ -60,15 +60,9 @@ const pause = (): void => {
   refresh();
 };
 
-/** Turns a direction on the glass into one on the planet. */
-const onPlanet = (x: number, y: number): { x: number; z: number } => {
-  const yaw = view?.yaw ?? 0, s = Math.sin(yaw), c = Math.cos(yaw);
-  return { x: x * c - y * s, z: x * s + y * c };
-};
-
 const thumb = new Thumb((x, y) => {
-  const d = onPlanet(x, y);
-  game.dodge(d.x, d.z);
+  // Up on the glass is up in the air.
+  game.dodge(x, -y);
 }, advance);
 
 // ---- Touch and keys ----
@@ -103,7 +97,6 @@ const pressed = (el: HTMLElement, act: () => void): void => {
   });
 };
 pressed(hud.pause, () => { if (game.phase === 'running') pause(); });
-pressed(hud.goHome, () => game.callHome());
 pressed(hud.mute, () => {
   settings.sounds = !settings.sounds;
   store.write();
@@ -130,14 +123,10 @@ window.addEventListener('keydown', (e) => {
       refresh();
     }
   } else if (e.key === 'p' || e.key === 'Escape') { if (game.phase === 'running') pause(); }
-  else if (e.key === 'h') game.callHome();
   else if ((e.key === ' ' || e.key === 'Enter') && !button(e)) {
     const k = keyStick();
     if (game.phase !== 'running') advance(Infinity);
-    else if (k) {
-      const d = onPlanet(k.x, k.y);
-      game.dodge(d.x, d.z);
-    } else game.dodge(Math.sin(game.heading), -Math.cos(game.heading));
+    else game.dodge(k?.x ?? 1, -(k?.y ?? 0));
   }
   if (game.phase === 'running') sound.wake();
 });
@@ -191,7 +180,7 @@ async function main(): Promise<void> {
       rest -= dt;
       if (hold === 0) owed += dt * settle(sinceChoice);
       const stick = thumb.stick ?? keyStick();
-      game.steer(stick ? onPlanet(stick.x, stick.y) : null);
+      game.steer(stick ? { x: stick.x, y: -stick.y } : null);
       while (owed >= STEP && game.phase === 'running') {
         game.step();
         owed -= STEP;
@@ -215,16 +204,16 @@ async function main(): Promise<void> {
       refresh();
     }
     // A short freeze gives the biggest hits their weight.
-    if (rest <= 0 && game.effects.some((e) => e.kind === 'hurt' || e.kind === 'meteor' || (e.kind === 'boom' && e.size > 3.5))) {
+    if (rest <= 0 && game.effects.some((e) => e.kind === 'hurt' || e.kind === 'smash' || e.kind === 'drive' || (e.kind === 'boom' && e.size > 3.5))) {
       hold = 0.05;
-      rest = 0.6;
+      rest = 0.45;
     }
     sound.feed(cues.hear(game, now / 1000), {
-      pace: Math.hypot(game.vx, game.vz) / 80, boost: game.rolling > 0 ? 1 : 0, danger: Math.min(1, game.threat / 5),
+      pace: game.speed / 80, boost: game.drive > 0 || game.rolling > 0 ? 1 : 0, danger: Math.min(1, game.threat / 5),
       flying: game.phase === 'running', music: game.phase === 'running' || game.phase === 'choosing',
     }, dt);
     hud.cards(game, now);
-    hud.update(game, v.yaw, dt, fps);
+    hud.update(game, v.camera, dt, fps);
     // Nothing moves while you choose or rest, so save battery.
     if (game.phase !== 'paused') v.draw(game, game.phase === 'choosing' ? dt * 0.12 : dt, game.phase === 'running');
   };

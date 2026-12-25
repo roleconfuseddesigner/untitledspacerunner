@@ -5,24 +5,21 @@ import { ENGINE, Ship } from '../render/ship';
 import { Trail, type TrailPoint } from '../render/trails';
 import { approach, clamp, lerp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
-import { Actors, HOVER } from './actors';
+import { Actors } from './actors';
 import { Fittings } from './fittings';
 import { Fx } from './fx';
 import type { Planet } from './planet';
-import type { Roam } from './roam';
-import { shipAt, World } from './world';
+import { ROLL, type Roam } from './roam';
+import { FAR, shipAt, World } from './world';
 
-const SIZE = 2;
-/** High and far back, so you can see what is chasing you. */
-const BACK = 47;
-const HIGH = 47;
-const PITCH = 0.59;
+const SIZE = 1.12;
+/** Low and close behind, so you feel every bank and dive. */
+const BACK = 11.5;
+const HIGH = 3.3;
 
 /** Draws the planet and everything on it. Never changes the rules. */
 export class RoamView {
-  /** Which way the camera looks. Controls are relative to this. */
-  yaw = 0;
-  readonly camera = new THREE.PerspectiveCamera(72, 1, 1, 1400);
+  readonly camera = new THREE.PerspectiveCamera(80, 1, 0.5, FAR + 400);
   readonly fx: Fx;
   private readonly scene = new THREE.Scene();
   private readonly world: World;
@@ -32,21 +29,18 @@ export class RoamView {
   private readonly trails = [new Trail(), new Trail()] as const;
   private readonly post: Post;
   private readonly quality = new Quality();
-  private past: { x: number; y: number; z: number; a: number; roll: number }[] = [];
-  private y = 10;
-  private ground = 6;
+  private past: { x: number; y: number; s: number; roll: number }[] = [];
+  private cam = { x: 0, y: 24, roll: 0, yaw: 0, pitch: 0 };
   private bank = 0;
-  private lastHeading = 0;
   private time = 0;
-  private wide = 1;
   private size = { w: 1, h: 1 };
   private hurt = 0;
   private punch = 0;
-  private home = 0;
+  private drive = 0;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, private readonly planet: Planet) {
     this.world = new World(this.scene, planet);
-    this.actors = new Actors(this.scene, planet);
+    this.actors = new Actors(this.scene);
     this.fx = new Fx(this.scene, planet);
     this.ship.group.scale.setScalar(SIZE);
     this.fittings = new Fittings(this.ship.group);
@@ -62,98 +56,83 @@ export class RoamView {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Start a run looking out over the planet from home. */
   reset(g: Roam): void {
-    this.yaw = g.heading;
-    this.lastHeading = g.heading;
     this.past = [];
-    this.ground = this.planet.height(g.x, g.z);
-    this.y = this.ground + HOVER;
+    this.cam = { x: g.x, y: g.y, roll: 0, yaw: 0, pitch: 0 };
     this.fx.reset();
-    this.hurt = this.punch = 0;
+    this.hurt = this.punch = this.drive = this.bank = 0;
   }
 
   /** `dt` is 0 while the rules stand still, so only the sparks move. */
   draw(g: Roam, dt: number, moving: boolean): void {
     if (this.quality.frame(moving ? dt * 1000 : 0)) this.resize(this.size.w, this.size.h);
     this.time += dt;
-    const turn = angle(g.heading - this.yaw);
-    // Follows your turns, but when you fly back at the camera it stays put and
-    // lets you see what you are running from.
-    if (moving) this.yaw += Math.sin(turn) * (Math.abs(turn) > 2.2 ? 0.25 : 1.15) * dt;
     if (g.effects.some((e) => e.kind === 'hurt')) this.hurt = 1;
     this.hurt = Math.max(0, this.hurt - dt * 1.6);
-    this.punch = lerp(this.punch, g.rolling > 0 ? 1 : 0, approach(dt, g.rolling > 0 ? 0.05 : 0.25));
-    this.home = lerp(this.home, g.homing > 0 ? 1 : 0, approach(dt, 0.6));
-
-    const low = this.planet.height(g.x, g.z);
-    this.ground = lerp(this.ground, low, approach(dt, 0.55));
-    this.y = Math.max(low + HOVER * 0.7, lerp(this.y, low + HOVER, approach(dt, 0.09)));
+    this.punch = lerp(this.punch, g.rolling > 0 ? 1 : 0, approach(dt, g.rolling > 0 ? 0.04 : 0.22));
+    this.drive = lerp(this.drive, g.drive > 0 ? 1 : 0, approach(dt, 0.14));
     this.placeShip(g, dt);
 
-    const { camera, fx } = this;
-    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-    this.wide = lerp(this.wide, 1 + Math.min(0.2, g.threat * 0.03), approach(dt, 2));
-    const far = this.wide * (1 - this.home * 0.1);
-    const shake = fx.shake ** 2 * 2.2;
-    camera.position.set(
-      -s * BACK * far + Math.sin(this.time * 71) * shake,
-      this.ground + HIGH * far + Math.sin(this.time * 83) * shake,
-      c * BACK * far + Math.sin(this.time * 61) * shake,
-    );
-    camera.rotation.set(-PITCH, -this.yaw, Math.sin(this.time * 47) * shake * 0.004, 'YXZ');
-    const fov = 72 + this.punch * 5;
-    if (Math.abs(camera.fov - fov) > 0.01) {
-      camera.fov = fov;
-      camera.updateProjectionMatrix();
+    const { camera, cam, fx } = this;
+    // The camera trails behind and leans into turns, so the ship swings about the glass.
+    if (dt > 0) {
+      cam.x = lerp(cam.x, g.x, approach(dt, 0.11));
+      cam.y = lerp(cam.y, g.y, approach(dt, 0.12));
+      cam.roll = lerp(cam.roll, clamp(g.vx * -0.0062, -0.5, 0.5), approach(dt, 0.13));
+      cam.yaw = lerp(cam.yaw, clamp(g.vx * -0.0034, -0.3, 0.3), approach(dt, 0.2));
+      cam.pitch = lerp(cam.pitch, clamp(g.vy * 0.0042, -0.2, 0.2), approach(dt, 0.17));
     }
+    const shake = fx.shake ** 2 * 0.8 + this.drive * 0.045 + g.skim * 0.06;
+    const back = BACK - this.drive * 2.6 + this.punch * 1.2;
+    const x = clamp(cam.x - g.x, -9, 9), y = g.y + HIGH + clamp(cam.y - g.y, -6, 6);
+    // Never inside the hill behind you.
+    const floor = this.planet.height(g.x + x, g.s - back) + 1.6;
+    camera.position.set(x + Math.sin(this.time * 71) * shake, Math.max(y, floor) + Math.sin(this.time * 83) * shake, back + Math.sin(this.time * 61) * shake);
+    camera.rotation.set(-0.04 + cam.pitch, cam.yaw, cam.roll + Math.sin(this.time * 47) * shake * 0.02, 'YXZ');
+    camera.fov = 80 + Math.min(9, (g.speed - 78) * 0.13) + this.drive * 13 + this.punch * 5;
+    camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
 
-    shipAt.value.set(0, this.y, 0);
-    this.world.update(g.x, g.z, camera.position);
+    shipAt.value.set(0, g.y, 0);
+    this.world.update(g, camera.position, this.time);
     this.actors.update(g, this.time);
     fx.update(g, this.time, dt);
     const { mood } = this.post;
-    mood.flash = fx.flash * 0.5;
+    mood.flash = fx.flash * 0.45;
+    mood.ink = moving ? fx.ink : 0;
     mood.hurt = Math.max(this.hurt, g.hull === 1 && g.phase === 'running' ? 0.28 + 0.12 * Math.sin(this.time * 6) : 0);
-    mood.rush = this.punch * 0.8;
-    mood.danger = g.homing > 0 ? 0.5 : 0;
+    mood.rush = Math.max(this.punch * 0.8, this.drive);
+    mood.lines = clamp((g.speed - 74) / 60, 0, 0.55) + this.drive * 0.5 + this.punch * 0.4 + g.skim * 0.25;
+    mood.danger = Math.min(1, g.latched * 0.35);
     this.post.render(this.scene, camera);
   }
 
   private placeShip(g: Roam, dt: number): void {
     const { group } = this.ship;
-    if (dt > 0) {
-      const rate = clamp(angle(g.heading - this.lastHeading) / dt, -6, 6);
-      this.bank = lerp(this.bank, -rate * 0.17, approach(dt, 0.1));
-      this.lastHeading = g.heading;
-    }
-    // One full roll per dodge.
-    const spin = g.rolling > 0 ? (1 - g.rolling / 0.26) * Math.PI * 2 : 0;
-    const roll = clamp(this.bank, -0.95, 0.95) - spin;
-    group.position.set(0, this.y, 0);
-    group.rotation.set(0, -g.heading, roll, 'YXZ');
+    if (dt > 0) this.bank = lerp(this.bank, clamp(-g.vx * 0.0165, -1.15, 1.15), approach(dt, 0.075));
+    // One full barrel roll per dodge.
+    const spin = g.rolling > 0 ? (1 - g.rolling / ROLL.time) * Math.PI * 2 * (g.roll.x < 0 ? 1 : -1) : 0;
+    const roll = this.bank + spin;
+    group.position.set(0, g.y, 0);
+    group.rotation.set(clamp(g.vy * 0.0105, -0.55, 0.6), clamp(-g.vx * 0.0055, -0.42, 0.42), roll, 'YXZ');
     group.visible = g.phase !== 'dead';
-    this.ship.setState(g.safe > 0 && g.rolling <= 0 && Math.sin(this.time * 38) > 0, clamp(g.rollRest / 0.85, 0, 1));
+    this.ship.setState(g.safe > 0 && g.rolling <= 0 && g.drive <= 0 && Math.sin(this.time * 38) > 0, clamp(g.rollRest / ROLL.rest, 0, 1));
     this.fittings.update(g.build, this.time);
 
-    if (dt > 0) this.past.unshift({ x: g.x, y: this.y, z: g.z, a: g.heading, roll });
-    if (this.past.length > 70) this.past.pop();
+    if (dt > 0) this.past.unshift({ x: g.x, y: g.y, s: g.s, roll });
+    if (this.past.length > 40) this.past.pop();
     const p = this.past;
     this.trails.forEach((t, k) => {
       const side = k ? 1 : -1;
       t.group.visible = p.length > 2 && group.visible;
       if (p.length < 3) return;
       const points: TrailPoint[] = Array.from({ length: Trail.points }, (_, i) => {
-        const h = p[Math.min(p.length - 1, Math.round((i / (Trail.points - 1)) * 27))]!;
-        const c = Math.cos(h.a), s = Math.sin(h.a);
-        const out = side * ENGINE.x * SIZE, back = ENGINE.z * SIZE;
-        const x = out * Math.cos(h.roll);
-        return { centre: [h.x + x * c - back * s, h.y + out * Math.sin(h.roll) - 0.05, h.z + x * s + back * c] as Vec3, right: [c, 0, s] as Vec3 };
+        const h = p[Math.min(p.length - 1, Math.round((i / (Trail.points - 1)) * 24))]!;
+        const out = side * ENGINE.x * SIZE;
+        // A long ribbon that keeps the shape of your last turns.
+        return { centre: [h.x + out * Math.cos(h.roll), h.y + out * Math.sin(h.roll), (g.s - h.s) * 0.55 + ENGINE.z * SIZE] as Vec3, right: [Math.cos(h.roll) * 0.5, Math.sin(h.roll) * 0.5, 0] as Vec3 };
       });
-      t.update(points, [g.x, 0, g.z]);
+      t.update(points, [g.x, 0, 0]);
     });
   }
 }
-
-const angle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));

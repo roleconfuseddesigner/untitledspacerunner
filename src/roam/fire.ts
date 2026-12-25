@@ -202,9 +202,9 @@ function streakMaterial(): THREE.Material {
       const flicker = grain.r.sub(0.5).mul(float(1).sub(t)).mul(0.9);
       const halo = smoothstep(1, 0.62, d).mul(t.mul(t)).mul(0.72);
       const body = smoothstep(0.66, 0.56, x.add(flicker)).mul(smoothstep(0, 0.35, t));
-      const heart = smoothstep(0.36, 0.24, x).mul(smoothstep(0.45, 0.9, t));
+      const heart = smoothstep(0.27, 0.17, x).mul(smoothstep(0.45, 0.9, t));
       const skin = mix(color(0xd3122e).mul(1.3), color(0xff3d2a).mul(3.4), t.mul(t));
-      const hot = mix(skin, vec3(7, 6, 5), heart);
+      const hot = mix(skin, vec3(4.2, 3.2, 2.6), heart);
       out.assign(vec4(mix(color(0x1d0716), hot, body).mul(max(halo, body)).mul(tint.a) as Shader, max(halo, body).mul(tint.a)));
     }).Else(() => {
       const a = float(1).sub(d.mul(d)).max(0).mul(grain.r.mul(1.1).add(0.15)).mul(mix(style.w, float(1), t)).mul(tint.a);

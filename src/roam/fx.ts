@@ -1,17 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, atan, cameraProjectionMatrix, cameraViewMatrix, Fn, float, If, length, positionGeometry, sin, smoothstep, texture, time, varying, vec2, vec3, vec4 } from 'three/tsl';
+import { attribute, cameraProjectionMatrix, cameraViewMatrix, Fn, float, If, length, positionGeometry, smoothstep, texture, varying, vec2, vec3, vec4 } from 'three/tsl';
 import type { Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
 import type { Vec3 } from '../sim/track';
 import { CARD, Fire, light, STREAK, type Light } from './fire';
-import { LAIR, nearestCopy, type Planet, type Spot } from './planet';
-import { HOVER } from './actors';
-import { HOMING_SECONDS, KINDS, type Roam } from './roam';
+import { along, LAP, RING, type Planet } from './planet';
+import type { Roam } from './roam';
 import { bend } from './world';
 
 /** Marks painted on the ground. */
-const MARK = { shadow: 0, ring: 1, well: 2, scorch: 3, line: 4 } as const;
-const MARKS = 420;
+const MARK = { shadow: 0, ring: 1 } as const;
+const MARKS = 120;
 
 /** Flat marks that lie on the ground, in one draw call. */
 class Ground {
@@ -47,29 +46,14 @@ class Ground {
     const at: Shader = varying(p);
     m.colorNode = Fn(() => {
       const r = length(at) as Shader;
-      const angle = atan(at.y, at.x) as Shader;
       const grain: Shader = texture(noiseTexture(), at.mul(0.2).add(style.y));
       const out: Shader = vec4(0, 0, 0, 0).toVar();
       If(style.x.lessThan(0.5), () => {
         out.assign(vec4(vec3(0.03, 0.01, 0.07).mul(tint.a) as Shader, smoothstep(1, 0.75, r).mul(tint.a)));
-      }).ElseIf(style.x.lessThan(1.5), () => {
-        const edge = smoothstep(0.92, 0.94, r).mul(smoothstep(1, 0.96, r)) as Shader;
-        const fill = smoothstep(1, 0.98, r).mul(0.16) as Shader;
-        const a = edge.add(fill).mul(tint.a);
-        out.assign(vec4(tint.rgb.mul(a), a.mul(0.5)));
-      }).ElseIf(style.x.lessThan(2.5), () => {
-        // A dark throat with light spiralling into it.
-        const swirl = sin(angle.mul(3).add(r.mul(13)).add(time.mul(9))).mul(0.5).add(0.5) as Shader;
-        const arm = smoothstep(0.62, 0.8, swirl.mul(grain.r.add(0.65))).mul(smoothstep(1, 0.55, r)).mul(smoothstep(0.12, 0.3, r)) as Shader;
-        const rim = smoothstep(0.05, 0, abs(r.sub(0.16))) as Shader;
-        const dark = smoothstep(1, 0.1, r).mul(0.62) as Shader;
-        out.assign(vec4(tint.rgb.mul(arm.mul(0.13).add(rim.mul(0.3))).mul(tint.a), dark.mul(tint.a)));
-      }).ElseIf(style.x.lessThan(3.5), () => {
-        const lick = smoothstep(0.95, 0.5, r.add(grain.r.sub(0.5).mul(0.7))) as Shader;
-        out.assign(vec4(tint.rgb.mul(lick.mul(grain.b.add(0.4))).mul(tint.a), lick.mul(0.55).mul(tint.a)));
       }).Else(() => {
-        const a = smoothstep(1, 0.7, abs(at.x)).mul(tint.a) as Shader;
-        out.assign(vec4(tint.rgb.mul(a), a.mul(0.6)));
+        const edge = smoothstep(0.9, 0.93, r).mul(smoothstep(1, 0.96, r)) as Shader;
+        const a = edge.add(smoothstep(1, 0.98, r).mul(grain.r).mul(0.3)).mul(tint.a) as Shader;
+        out.assign(vec4(tint.rgb.mul(a), a.mul(0.5)));
       });
       return out;
     })();
@@ -96,12 +80,15 @@ class Ground {
   }
 }
 
-/** One thing that flies apart, burns out or fades. World metres. */
+/** One thing that flies apart, burns out or fades. */
 interface Bit {
   kind: 'fire' | 'smoke' | 'glow' | 'star' | 'ring' | 'spark' | 'bolt';
+  /** z is metres behind the ship, so -z is ahead. */
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   age: number; life: number; from: number; to: number; colour: Light; power: number; seed: number; drag: number;
+  /** How much of your speed it keeps. At 1 it flies along with you. */
+  carry: number;
 }
 
 const C = {
@@ -114,106 +101,144 @@ const MAX_BITS = 420;
 export class Fx {
   shake = 0;
   flash = 0;
+  /** The black and white frame of a truly big hit. */
+  ink = 0;
   private readonly fire: Fire;
   private readonly ground: Ground;
   private bits: Bit[] = [];
   private seed = 0;
+  private lines: { a: number; r: number; z: number }[] = [];
 
   constructor(scene: THREE.Scene, private readonly planet: Planet) {
     this.ground = new Ground(scene);
     this.fire = new Fire(scene);
+    for (let i = 0; i < 34; i++) this.lines.push({ a: this.any() * 6.283, r: 9 + this.any() * 26, z: -this.any() * 240 });
   }
 
-  reset(): void { this.bits.length = 0; }
+  reset(): void {
+    this.bits.length = 0;
+    this.ink = this.flash = this.shake = 0;
+  }
 
   private any(): number { return (this.seed = (this.seed * 16807 + 11) % 2147483647) / 2147483647; }
 
-  private bit(kind: Bit['kind'], at: Vec3, life: number, from: number, to: number, colour: Light, power = 1, v: Vec3 = [0, 0, 0], drag = 2): void {
+  private bit(kind: Bit['kind'], at: Vec3, life: number, from: number, to: number, colour: Light, power = 1, v: Vec3 = [0, 0, 0], drag = 2, carry = 0.72): void {
     if (this.bits.length >= MAX_BITS) return;
-    this.bits.push({ kind, x: at[0], y: at[1], z: at[2], vx: v[0], vy: v[1], vz: v[2], age: 0, life, from, to, colour, power, seed: this.any() * 10, drag });
+    this.bits.push({ kind, x: at[0], y: at[1], z: at[2], vx: v[0], vy: v[1], vz: v[2], age: 0, life, from, to, colour, power, seed: this.any() * 10, drag, carry });
   }
 
-  private spray(at: Vec3, n: number, speed: number, colour: Light, size = 0.3, life = 0.45): void {
+  private spray(at: Vec3, n: number, speed: number, colour: Light, size = 0.3, life = 0.45, carry = 0.72): void {
     for (let i = 0; i < n; i++) {
-      const a = this.any() * 6.283, up = this.any() * 0.8, s = speed * (0.45 + this.any() * 0.75);
-      this.bit('spark', at, life * (0.6 + this.any() * 0.7), size, 0.02, colour, 1, [Math.cos(a) * s, up * s, Math.sin(a) * s], 3.2);
+      const a = this.any() * 6.283, up = this.any() * 2 - 1, flat = Math.sqrt(1 - up * up), s = speed * (0.45 + this.any() * 0.75);
+      this.bit('spark', at, life * (0.6 + this.any() * 0.7), size, 0.02, colour, 1, [Math.cos(a) * flat * s, up * s, Math.sin(a) * flat * s], 3.2, carry);
     }
   }
 
   private explode(at: Vec3, size: number, colour: Light = C.orange): void {
     const busy = this.bits.length > 260;
     for (let i = 0; i < (busy ? 1 : 3); i++) {
-      const a = this.any() * 6.283, s = size * 2.2;
-      this.bit('fire', at, 0.42 + size * 0.035 + this.any() * 0.15, size * 0.8, size * 1.75, C.fire, 1, [Math.cos(a) * s, size * 1.4, Math.sin(a) * s], 3);
+      const a = this.any() * 6.283, s = size * 2.4;
+      this.bit('fire', at, 0.42 + size * 0.035 + this.any() * 0.15, size * 0.8, size * 1.75, C.fire, 1, [Math.cos(a) * s, Math.sin(a) * s, 0], 3);
     }
-    if (!busy) this.bit('smoke', at, 0.9 + size * 0.05, size * 0.9, size * 2, [0.9, 0.8, 1], 0.4, [0, 4, 0]);
-    this.bit('glow', at, 0.24, size * 3, size * 3.8, colour, 0.3);
-    this.bit('star', at, 0.13, size * 3, size * 3.8, C.white, 0.9);
-    this.spray(at, busy ? 3 : 5 + Math.floor(size * 1.5), 30 + size * 7, colour, 0.22 + size * 0.03);
+    if (!busy) this.bit('smoke', at, 0.8 + size * 0.05, size * 0.9, size * 2, [0.9, 0.8, 1], 0.4, [0, 4, 0]);
+    this.bit('glow', at, 0.24, size * 3, size * 3.8, colour, 0.34);
+    this.bit('star', at, 0.13, size * 3.2, size * 4, C.white, 0.9);
+    this.spray(at, busy ? 3 : 5 + Math.floor(size * 1.5), 34 + size * 8, colour, 0.22 + size * 0.03);
   }
 
   /** Turns news from the rules into light. */
   private hear(g: Roam): void {
     for (const e of g.effects) {
-      const y = this.planet.height(e.x, e.z) + HOVER;
-      const at: Vec3 = [e.x, y, e.z];
-      const close = Math.max(0, 1 - Math.hypot(e.x - g.x, e.z - g.z) / 90);
+      const at: Vec3 = [e.x, e.y, -e.d];
+      const close = Math.max(0, 1 - Math.hypot(e.x - g.x, e.y - g.y, e.d) / 110);
+      const jolt = (by: number): void => { this.shake = Math.max(this.shake, by); };
       switch (e.kind) {
         case 'boom':
-          this.explode(at, 1.4 + e.size * 0.95);
-          if (e.size > 3) {
-            this.bit('ring', at, 0.5, 2, e.size * 5, C.orange, 0.8);
-            this.shake = Math.max(this.shake, close * Math.min(1, e.size * 0.12));
-            if (e.size > 9) this.flash = 1;
+          this.explode(at, 1.5 + e.size * 1.05);
+          jolt(close * Math.min(0.6, e.size * 0.12));
+          if (e.size > 3) this.bit('ring', at, 0.5, 2, e.size * 5, C.orange, 0.8);
+          if (e.size > 9) {
+            this.flash = this.ink = 1;
+            for (let i = 0; i < 6; i++) this.explode([e.x + (this.any() - 0.5) * 34, e.y + (this.any() - 0.5) * 30, -e.d], 9, C.gold);
+            jolt(1);
           }
           break;
         case 'burst':
-          // Big enough to feel, small enough to see past.
-          this.explode(at, Math.min(6, 1.5 + e.size * 0.22), C.gold);
+          this.explode(at, Math.min(6, 1.5 + e.size * 0.24), C.gold);
           this.bit('ring', at, 0.36, e.size * 0.3, e.size * 1.2, C.gold, 0.9);
-          this.shake = Math.max(this.shake, close * 0.3);
+          jolt(close * 0.35);
           break;
         case 'meteor':
-          this.explode(at, 5, C.red);
-          this.bit('ring', at, 0.45, 4, 19, C.orange, 1.1);
-          this.spray(at, 10, 60, C.gold, 0.5, 0.6);
-          this.shake = Math.max(this.shake, close * 0.55);
+          this.explode(at, 6, C.red);
+          this.bit('ring', at, 0.45, 4, 21, C.orange, 1.1);
+          this.spray(at, 12, 70, C.gold, 0.5, 0.6);
+          jolt(0.25 + close * 0.4);
           break;
-        case 'spark': this.bit('star', at, 0.09, 1.7 * e.size + 1, 2.4, C.cream, 0.8); this.spray(at, 2, 34, C.cream, 0.18, 0.25); break;
-        case 'gun': this.bit('glow', at, 0.06, 2.6, 1.6, C.cream, 0.45); break;
+        case 'spark': this.bit('star', at, 0.09, 1.7 * e.size + 1.4, 3, C.cream, 0.8, [0, 0, 0], 2, 1); this.spray(at, 2, 40, C.cream, 0.18, 0.25); break;
+        case 'gun': this.bit('glow', [e.x, e.y, -4], 0.05, 1.7, 1, C.cream, 0.4, [0, 0, 0], 2, 1); break;
         case 'hurt':
-          this.explode(at, 3.4, C.red);
-          this.bit('ring', at, 0.4, 3, 20, C.red, 1);
-          this.shake = 1;
+          this.explode(at, 3, C.red);
+          this.bit('ring', at, 0.4, 3, 22, C.red, 1, [0, 0, 0], 2, 1);
+          this.ink = Math.max(this.ink, 0.8);
+          jolt(1);
           break;
-        case 'collect': this.bit('glow', at, 0.18, 1.6, 3.4, C.green, 0.5); break;
-        case 'ore': this.bit('star', at, 0.24, 3, 5, C.gold, 0.9); this.spray(at, 5, 26, C.gold, 0.24, 0.4); break;
+        case 'skim':
+          // Sparks torn off the rock.
+          this.spray(at, 2 + Math.floor(e.size * 4), 30, e.size > 0.6 ? C.gold : C.orange, 0.16 + e.size * 0.12, 0.35, 0.35);
+          if (e.size > 0.55) this.bit('glow', at, 0.08, 3.5 * e.size, 2, C.orange, 0.5);
+          jolt(e.size * 0.16);
+          break;
+        case 'smash':
+          this.explode(at, 4.5, C.gold);
+          this.spray(at, 26, 90, C.white, 0.42, 0.6, 0.9);
+          this.bit('ring', at, 0.3, 4, 26, C.white, 1, [0, 0, 0], 2, 1);
+          this.ink = Math.max(this.ink, 0.65);
+          jolt(0.75);
+          break;
+        case 'ram': this.explode(at, 3.5, C.gold); this.bit('ring', at, 0.25, 3, 16, C.gold, 1, [0, 0, 0], 2, 1); jolt(0.4); break;
+        case 'drive':
+          this.flash = 0.8;
+          this.ink = 0.7;
+          for (let i = 0; i < 3; i++) this.bit('ring', at, 0.35 + i * 0.16, 2, 26 + i * 16, i === 1 ? C.white : C.gold, 1.2, [0, 0, 0], 2, 1);
+          this.spray(at, 26, 80, C.gold, 0.4, 0.6, 1);
+          jolt(0.8);
+          break;
+        case 'latch': this.bit('star', at, 0.18, 4, 6, C.red, 1, [0, 0, 0], 2, 1); this.spray(at, 6, 30, C.red, 0.2, 0.3, 1); jolt(0.35); break;
+        case 'shake': this.bit('star', at, 0.16, 3, 5, C.gold, 1, [0, 0, 0], 2, 1); this.spray(at, 7, 60, C.gold, 0.26, 0.4, 1); break;
+        case 'charge': this.bit('star', at, 0.3, 9, 12, C.red, 1, [0, 0, 0], 2, 1); break;
+        case 'close': this.bit('star', at, 0.16, 5, 8, C.ice, 0.9, [0, 0, 0], 2, 0.8); break;
+        case 'collect': this.bit('glow', at, 0.16, 1.4, 3, e.size > 2 ? C.gold : C.green, 0.45, [0, 0, 0], 2, 1); break;
+        case 'ore': this.bit('star', at, 0.24, 3, 5, C.gold, 0.9, [0, 0, 0], 2, 1); this.spray(at, 5, 26, C.gold, 0.24, 0.4, 1); break;
         case 'arc':
           if (e.to) {
             const b = this.bits.length;
-            this.bit('bolt', at, 0.2, 0.55, 0.1, C.blue, 1, [e.to.x, this.planet.height(e.to.x, e.to.z) + HOVER, e.to.z]);
-            if (this.bits.length > b) this.bit('star', [e.to.x, y, e.to.z], 0.14, 3, 3.6, C.blue, 0.8);
+            this.bit('bolt', at, 0.2, 0.6, 0.1, C.blue, 1, [e.to.x, e.to.y, -e.to.d], 0, 1);
+            if (this.bits.length > b) this.bit('star', [e.to.x, e.to.y, -e.to.d], 0.14, 4, 5, C.blue, 0.8, [0, 0, 0], 2, 1);
           }
           break;
-        case 'roll': this.bit('ring', at, 0.3, 2, 9, C.red, 0.7); this.spray(at, 6, 30, C.red, 0.26, 0.35); break;
-        case 'steal': this.bit('star', at, 0.2, 3.4, 4.6, C.pink, 1); break;
+        case 'roll': this.bit('ring', at, 0.25, 1.5, 8, C.red, 0.7, [0, 0, 0], 2, 0.9); this.spray(at, 8, 34, C.red, 0.22, 0.35, 0.9); break;
+        case 'steal': this.bit('star', at, 0.2, 3.4, 4.6, C.pink, 1, [0, 0, 0], 2, 1); break;
         case 'level':
         case 'rise':
         case 'shatter': {
           const c = e.kind === 'shatter' ? C.ice : C.green;
-          this.bit('ring', at, 0.5, 2, e.kind === 'level' ? 26 : 9, c, 0.9);
-          this.bit('star', at, 0.25, 5, 7, c, 0.9);
+          this.bit('ring', at, 0.5, 2, e.kind === 'level' ? 24 : 9, c, 0.9, [0, 0, 0], 2, 0.95);
           this.spray(at, 10, 45, c, 0.35, 0.5);
           break;
         }
-        case 'spit': this.bit('glow', at, 0.14, 2.6, 3.6, C.red, 0.5); break;
-        case 'chest':
-        case 'home':
+        case 'spit': this.bit('glow', at, 0.14, 4, 5.5, C.red, 0.5, [0, 0, 0], 2, 1); break;
+        case 'topple': this.explode(at, 5, C.orange); this.bit('smoke', at, 1.6, 7, 17, [0.9, 0.8, 1], 0.7, [0, 8, 0], 2, 0); jolt(0.3); break;
+        case 'worm': for (let i = 0; i < 4; i++) this.bit('smoke', [e.x + (i - 1.5) * 5, 2, -e.d], 1.3, 5, 13, [1.3, 1.1, 1.3], 0.75, [0, 22, 0], 1.5, 0); this.spray(at, 16, 70, C.ice, 0.5, 0.9, 0); jolt(0.35); break;
+        case 'ray': this.flash = Math.max(this.flash, 0.2); jolt(0.5); break;
+        case 'core':
         case 'wake':
-          this.flash = Math.max(this.flash, e.kind === 'home' ? 0.15 : 0.45);
-          this.shake = Math.max(this.shake, 0.6);
-          this.bit('ring', at, 0.9, 4, 60, e.kind === 'wake' ? C.red : C.gold, 1.2);
-          this.spray(at, 24, 60, e.kind === 'wake' ? C.red : C.gold, 0.5, 0.9);
+        case 'lap': {
+          const c = e.kind === 'wake' ? C.red : C.gold;
+          this.flash = Math.max(this.flash, 0.5);
+          this.bit('ring', at, 0.9, 4, 70, c, 1.2, [0, 0, 0], 2, 1);
+          this.spray(at, 24, 60, c, 0.5, 0.9, 1);
+          jolt(0.6);
+        }
       }
     }
     g.effects.length = 0;
@@ -223,103 +248,147 @@ export class Fx {
     const { fire, ground } = this;
     this.shake = Math.max(0, this.shake - dt * 2.6);
     this.flash = Math.max(0, this.flash - dt * 3.5);
+    this.ink = Math.max(0, this.ink - dt * 6);
     this.hear(g);
     fire.begin();
     ground.begin();
-    const near = (x: number, z: number, far = 210): boolean => Math.abs(x - g.x) < far && Math.abs(z - g.z) < far;
-    const on = (x: number, z: number, up: number): Vec3 => [x - g.x, this.planet.height(x, z) + up - bend(x - g.x, z - g.z), z - g.z];
+    const on = (x: number, y: number, d: number): Vec3 => [x - g.x, y - bend(x - g.x, d), -d];
+    const floor = (x: number, d: number): Vec3 => on(x, this.planet.height(x, g.s + d) + 0.4, d);
 
-    // Shadows say exactly where everything stands.
-    ground.put(MARK.shadow, on(g.x, g.z, 0.3), 3.4, C.white, 0.5);
-    // A thin ring, so you never lose yourself in the light show.
-    if (g.phase !== 'dead') ground.put(MARK.ring, on(g.x, g.z, 0.5), 5.4, C.cream, 0.3);
+    // Shadows say how high you are.
+    const high = g.y - this.planet.height(g.x, g.s);
+    ground.put(MARK.shadow, floor(g.x, 0), 2.6 + high * 0.05, C.white, Math.max(0.2, 0.65 - high * 0.008));
+    if (high < 9 && this.planet.height(g.x, g.s) <= 0.01 && dt > 0) {
+      // Skimming the water throws up two walls of spray.
+      for (const side of [-1, 1]) this.bit('smoke', [g.x + side * 2, 0.6, 3], 0.4, 1, 3.4, [1.7, 1.6, 1.8], 0.4, [side * 13, 12, 0], 2, 0);
+    }
     for (const e of g.enemies) {
-      if (!near(e.x, e.z, 150)) continue;
-      ground.put(MARK.shadow, on(e.x, e.z, 0.3), KINDS[e.kind].r * (e.elite ? 2 : 1.3), C.white, 0.42);
-      // A dart shows its line before it charges.
-      if (e.kind === 'dart' && e.friend <= 0 && e.timer < 0 && e.timer > -0.65) {
-        const long = 34;
-        ground.put(MARK.line, on(e.x + Math.cos(e.aim) * long, e.z + Math.sin(e.aim) * long, 1), long, C.red, 0.06 + 0.22 * (-e.timer / 0.65), 0, e.aim - Math.PI / 2, 0.02);
+      if (e.elite) fire.card(CARD.glow, on(e.x, e.y, e.d), 9, C.gold, 0.25);
+      if (e.kind === 'warden') {
+        const at = on(e.x, e.y, e.d);
+        fire.card(CARD.glow, at, 44, C.red, 0.07 + 0.03 * Math.sin(now * 5));
+        fire.card(CARD.ring, at, 34 + Math.sin(now * 2) * 2, C.red, 0.4, 0.8, 1, now * 0.4);
+        fire.card(CARD.ring, at, 44, C.orange, 0.25, 0.9, 4, -now * 0.3);
       }
-      if (e.burn > 0 && this.any() < dt * 14) this.bit('fire', [e.x, this.planet.height(e.x, e.z) + HOVER + 1, e.z], 0.4, 1.3, 0.8, C.fire, 1, [0, 9, 0]);
-      if (e.elite) fire.card(CARD.glow, on(e.x, e.z, HOVER), 9, C.gold, 0.22);
+      // A charge shows its line, and the spot it is coming for.
+      if (e.kind === 'rammer' && e.mode === 'aim' && e.friend <= 0) {
+        const k = Math.max(0, e.timer / 0.62), to: Vec3 = [e.aim.x - g.x, e.aim.y, -3];
+        fire.streak(STREAK.hot, on(e.x, e.y, e.d), to, 0.3, 0.12, C.red, 0.55 - k * 0.3);
+        fire.card(CARD.ring, to, 3 + k * 9, C.red, 1.1, 0.8);
+      }
+      if (e.kind === 'rammer' && e.mode === 'charge') fire.streak(STREAK.hot, on(e.x - e.vx * 0.12, e.y - e.vy * 0.12, e.d - e.vd * 0.12), on(e.x, e.y, e.d), 0.3, 2, C.red, 0.9);
+      if (e.kind === 'leech' && e.latched < 0 && e.thrown <= 0) fire.streak(STREAK.hot, on(e.x - e.vx * 0.05, e.y - e.vy * 0.05, e.d + 5), on(e.x, e.y, e.d), 0.1, 0.8, C.red, 0.6);
+      if (e.burn > 0 && this.any() < dt * 14) this.bit('fire', [e.x, e.y + 1, -e.d], 0.4, 1.5, 0.9, C.fire, 1, [0, 9, 14], 2, 1);
     }
     for (const w of g.wells) {
-      const k = Math.min(1, w.life * 2, (3 - w.life) * 5);
-      ground.put(MARK.well, on(w.x, w.z, 0.6), w.r * k, C.violet, 1, w.x % 1);
+      const k = Math.min(1, w.life * 2, (2.45 - w.life) * 5), at = on(w.x, w.y, w.d);
+      fire.card(CARD.smoke, at, 6 * k, [0.12, 0.05, 0.3], 0.9, 0, 2, now * 5);
+      fire.card(CARD.ring, at, 7.4 * k, C.white, 0.9, 0.6, 3, now * 6);
+      fire.card(CARD.glow, at, w.r * 0.8 * k, C.violet, 0.34);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 0.698 + now * 5, q = 1 - ((now * 1.6 + i * 0.37) % 1), r = 5 + q * w.r * 0.8;
+        const p = (b: number, l: number): Vec3 => [at[0] + Math.cos(b) * l * k, at[1] + Math.sin(b) * l * k, at[2]];
+        fire.streak(STREAK.hot, p(a - 0.5, r + 3), p(a, r), 0.1, 0.45, C.violet, 1 - q * 0.6);
+      }
     }
     for (const m of g.meteors) {
-      const at = on(m.x, m.z, 0.8), k = Math.max(0, m.in) / 0.75;
-      ground.put(MARK.ring, at, 15, C.orange, 0.55);
-      const p: Vec3 = [at[0] + k * 34, at[1] + k * 120, at[2] - k * 26];
-      fire.streak(STREAK.hot, [p[0] + 12, p[1] + 42, p[2] - 9], p, 0.6, 3, C.orange, 1);
-      fire.card(CARD.fire, p, 5, C.fire, 1, 0.1, m.x, now * 3);
+      const at = on(m.x, m.y, m.d), k = Math.max(0, m.in) / 0.5;
+      const p: Vec3 = [at[0] + k * 30, at[1] + k * 85, at[2] - k * 26];
+      fire.streak(STREAK.hot, [p[0] + 14, p[1] + 42, p[2] - 12], p, 0.6, 3.4, C.orange, 1);
+      fire.card(CARD.fire, p, 5.5, C.fire, 1, 0.1, m.x, now * 3);
     }
-    let flames = 0;
-    for (let i = g.fires.length - 1; i >= 0; i--) {
-      const f = g.fires[i]!;
-      if (!near(f.x, f.z, 130)) continue;
-      const k = Math.min(1, f.life / 0.7, (f.full - f.life) * 9);
-      ground.put(MARK.scorch, on(f.x, f.z, 0.5), f.r * 1.3, C.orange, k * 0.22, f.x % 1);
-      if (++flames > 85) continue;
-      const beat = (now * 1.7 + f.x) % 1;
-      fire.card(CARD.fire, on(f.x, f.z, 1.6 + beat * 2), f.r * (0.85 - beat * 0.2), [0.8, 0.7, 0.7], k, 0.36 + beat * 0.45, f.z, f.x);
-    }
+    for (const r of g.rays) this.ray(g, r, on);
+    // Where a worm will come up, and where it will land.
+    for (const w of g.worms) if (w.t < 0.25) ground.put(MARK.ring, floor(w.from, w.s - g.s), 9 + 4 * Math.sin(now * 12), C.red, 0.8);
 
     // Enemy shots: always the same red comet with a white heart.
     for (const b of g.bullets) {
-      if (!near(b.x, b.z, 170)) continue;
-      const at = on(b.x, b.z, HOVER), v = Math.hypot(b.vx, b.vz);
-      const back: Vec3 = [at[0] - (b.vx / v) * 3.4, at[1], at[2] - (b.vz / v) * 3.4];
-      fire.streak(STREAK.comet, back, at, 0.9, 1.9, C.red, 1, b.vx);
+      const at = on(b.x, b.y, b.d), v = Math.hypot(b.vx, b.vy, b.vd) || 1, long = 5;
+      const back: Vec3 = [at[0] - (b.vx / v) * long, at[1] - (b.vy / v) * long, at[2] + (b.vd / v) * long];
+      fire.streak(STREAK.comet, back, at, 0.8, 1.55, C.red, 1, b.vx);
     }
     // Yours are thin and pale, or in the colour of the part that made them.
     for (const s of g.shots) {
-      if (!near(s.x, s.z, 170)) continue;
-      const at = on(s.x, s.z, HOVER), v = Math.hypot(s.vx, s.vz) || 1, long = s.kind === 'gun' ? 7 : 4.5;
-      const colour = s.kind === 'heart' ? C.green : s.kind === 'splinter' ? C.ice : s.kind === 'stolen' ? C.pink : g.build.frost > 0 ? C.ice : C.cream;
-      fire.streak(STREAK.hot, [at[0] - (s.vx / v) * long, at[1], at[2] - (s.vz / v) * long], at, 0.12, s.kind === 'gun' ? 0.62 : 0.8, colour, s.kind === 'gun' ? 0.8 : 0.42);
+      const at = on(s.x, s.y, s.d), v = Math.hypot(s.vx, s.vy, s.vd) || 1, long = s.kind === 'gun' ? 13 : 6;
+      const colour = s.kind === 'heart' ? C.green : s.kind === 'splinter' ? C.ice : s.kind === 'stolen' ? C.pink : s.kind === 'spark' ? C.orange : g.drive > 0 ? C.gold : g.build.frost > 0 ? C.ice : C.cream;
+      const tail: Vec3 = [at[0] - (s.vx / v) * long, at[1] - (s.vy / v) * long, Math.min(-1.5, at[2] + (s.vd / v) * long)];
+      fire.streak(STREAK.hot, tail, at, 0.1, s.kind === 'gun' ? 0.42 : 0.7, colour, s.kind === 'gun' ? 0.9 : 0.6);
     }
-    for (const m of g.moons) if (m.hot > 0) fire.card(CARD.fire, on(m.x, m.z, HOVER + 0.5), 3, C.fire, 1, 0.2, m.x);
-    if (g.build.thief > 0 && g.rolling > 0) fire.card(CARD.ring, on(g.x, g.z, HOVER), 7 + g.build.thief * 5, C.pink, 0.7, 0.3);
-
-    this.beacons(g, on, now);
+    for (const m of g.moons) if (m.hot > 0) fire.card(CARD.fire, on(m.x, m.y, m.d), 2.6, C.fire, 1, 0.2, m.x);
+    if (g.build.thief > 0 && g.rolling > 0) fire.card(CARD.ring, [0, g.y, 0], 8 + g.build.thief * 5, C.pink, 0.7, 0.3);
+    if (g.drive > 0) {
+      // A cone of burning air ahead of the ship.
+      const beat = 0.8 + 0.2 * Math.sin(now * 40);
+      for (let i = 0; i < 7; i++) {
+        const a = i * 0.898 + now * 9;
+        fire.streak(STREAK.hot, [Math.cos(a) * 4.4, g.y + Math.sin(a) * 3.4, 6], [Math.cos(a) * 0.7, g.y + Math.sin(a) * 0.6, -6.5], 0.05, 0.5 * beat, i % 2 ? C.gold : C.orange, 0.32);
+      }
+      fire.card(CARD.glow, [0, g.y, 2], 6 * beat, C.orange, 0.1);
+    }
+    this.prizes(g, on, now);
+    this.wind(g, dt);
     this.play(g, dt);
     fire.end();
     ground.end();
   }
 
-  /** Tall lights mark places worth the trip. */
-  private beacons(g: Roam, on: (x: number, z: number, up: number) => Vec3, now: number): void {
-    const beam = (p: Spot, colour: Light, wide: number, tall = 130): void => {
-      const c = nearestCopy(p, g);
-      const d = Math.hypot(c.x - g.x, c.z - g.z);
-      if (d > 285) return;
-      const at = on(c.x, c.z, 0), power = 0.5 * Math.min(1, (285 - d) / 60) * (0.85 + 0.15 * Math.sin(now * 3));
-      this.fire.streak(STREAK.hot, [at[0], at[1] + tall, at[2]], at, wide * 0.4, wide, colour, power);
-      this.fire.card(CARD.glow, [at[0], at[1] + 5, at[2]], wide * 6, colour, power * 0.5);
-    };
-    beam({ x: 0, z: 0 }, C.gold, 1.6);
-    for (const c of g.chests) if (!c.open) beam(c, c.hollow ? C.pink : C.gold, 1.2, 100);
-    if (!g.wardenDown) beam(LAIR, C.red, 2.6, 200);
-    if (g.homing > 0) {
-      const k = 1 - g.homing / HOMING_SECONDS, at = on(g.x, g.z, 0);
-      this.fire.streak(STREAK.hot, [at[0], at[1] + 220, at[2]], at, 0.5 + k * 2, 1 + k * 4, C.gold, 0.3 + k * 0.6);
-      this.ground.put(MARK.ring, on(g.x, g.z, 0.8), 24 * (1.05 - k), C.gold, 0.9);
+  /** A sheet of light from the Warden. Thin and pale first, then it burns. */
+  private ray(g: Roam, r: Roam['rays'][number], on: (x: number, y: number, d: number) => Vec3): void {
+    const boss = g.enemies.find((e) => e.kind === 'warden');
+    const eye: Vec3 = boss ? on(boss.x, boss.y, boss.d - 10) : [0, 60, -110];
+    const hot = r.warn <= 0;
+    const at = (k: number): Vec3 => (r.across ? [k * 70, r.at, -4] : [r.at - g.x, g.y + k * 60, -4]);
+    const wide = hot ? 2.7 * Math.min(1, r.life * 6) : 0.22;
+    this.fire.streak(STREAK.hot, at(-1), at(1), wide, wide, C.red, hot ? 0.55 : 0.6);
+    this.fire.streak(STREAK.hot, at(1), at(-1), wide, wide, C.red, hot ? 0.3 : 0.6);
+    for (let i = -4; i <= 4; i++) this.fire.streak(STREAK.hot, eye, at(i / 4), hot ? 0.5 : 0.1, hot ? 0.9 : 0.08, C.red, hot ? 0.3 : 0.4);
+    if (hot) this.fire.card(CARD.star, eye, 20, C.red, 0.7);
+  }
+
+  /** The best things shine from far away, so the risk is always a choice. */
+  private prizes(g: Roam, on: (x: number, y: number, d: number) => Vec3, now: number): void {
+    const here = along(g.s);
+    this.planet.prizes.forEach((p, i) => {
+      if ((p.kind !== 'core' && p.kind !== 'echo') || g.taken.has(i)) return;
+      const d = p.s - here;
+      if (d < 0 || d > 620) return;
+      const at = on(p.x, p.y, d), c = p.kind === 'echo' ? C.pink : C.white, k = Math.min(1, (620 - d) / 120);
+      this.fire.card(CARD.star, at, 9 + d * 0.035 + Math.sin(now * 5), c, 0.9 * k, 0, 1, now * 0.5);
+      this.fire.streak(STREAK.hot, [at[0], at[1] + 150, at[2]], at, 0.4, 0.9 + d * 0.002, c, 0.32 * k);
+    });
+    const home = LAP - here;
+    if (home < 640) {
+      const at = on(0, RING.y, home);
+      this.fire.card(CARD.glow, at, RING.r * 1.5, C.gold, 0.3);
+      this.fire.card(CARD.ring, at, RING.r * (1.05 - ((now * 0.6) % 1) * 0.9), C.gold, 0.6, 0.6, 2);
+      this.fire.streak(STREAK.hot, [at[0], at[1] + 260, at[2]], at, 1, 3, C.gold, 0.3);
+    }
+  }
+
+  /** Air rushing past. Faster flight, longer lines. */
+  private wind(g: Roam, dt: number): void {
+    const fast = Math.max(0, (g.speed - 60) / 80);
+    for (const l of this.lines) {
+      l.z += g.speed * 1.25 * dt;
+      if (l.z > 12) Object.assign(l, { z: -170 - this.any() * 110, a: this.any() * 6.283, r: 9 + this.any() * 26 });
+      const x = Math.cos(l.a) * l.r, y = g.y + Math.sin(l.a) * l.r;
+      if (y < 1) continue;
+      this.fire.streak(STREAK.hot, [x, y, l.z - 9 - fast * 22], [x, y, l.z], 0.02, 0.07, g.drive > 0 ? C.gold : C.cream, Math.min(0.5, 0.12 + fast * 0.3) * Math.min(1, (170 + l.z) / 60 + 0.1));
     }
   }
 
   private play(g: Roam, dt: number): void {
-    this.bits = this.bits.filter((b) => (b.age += dt) < b.life);
+    this.bits = this.bits.filter((b) => (b.age += dt) < b.life && b.z < 14);
     for (const b of this.bits) {
       const t = b.age / b.life, size = b.from + (b.to - b.from) * (1 - (1 - t) ** 2);
-      const at: Vec3 = [b.x - g.x, b.y - bend(b.x - g.x, b.z - g.z), b.z - g.z];
+      b.z += g.speed * (1 - b.carry) * dt;
+      const at: Vec3 = [b.x - g.x, b.y - bend(b.x - g.x, b.z), b.z];
       if (b.kind === 'bolt') {
         // Lightning redraws itself every frame, so it crackles.
-        const end: Vec3 = [b.vx - g.x, b.vy - bend(b.vx - g.x, b.vz - g.z), b.vz - g.z];
+        const end: Vec3 = [b.vx - g.x, b.vy - bend(b.vx - g.x, b.vz), b.vz];
         let from = at;
         for (let i = 1; i <= 4; i++) {
-          const k = i / 4, wild = i < 4 ? 3.4 : 0;
+          const k = i / 4, wild = i < 4 ? 4 : 0;
           const to = at.map((v, n) => v + (end[n]! - v) * k + (this.any() - 0.5) * wild) as Vec3;
           this.fire.streak(STREAK.hot, from, to, size + 0.15, size + 0.2, b.colour, 1 - t);
           from = to;
@@ -333,11 +402,13 @@ export class Fx {
       b.vx *= slow;
       b.vy = b.vy * slow - (b.kind === 'spark' ? 34 * dt : 0);
       b.vz *= slow;
-      if (b.kind === 'spark') this.fire.streak(STREAK.hot, [at[0] - b.vx * 0.045, at[1] - b.vy * 0.045, at[2] - b.vz * 0.045], at, 0.05, size + 0.12, b.colour, 1 - t);
-      else if (b.kind === 'fire') this.fire.card(CARD.fire, at, size, b.colour, b.power, t, b.seed, b.seed);
-      else if (b.kind === 'smoke') this.fire.card(CARD.smoke, at, size, b.colour, b.power, t, b.seed, b.seed);
+      // Fade what is about to hit the lens, so nothing blinds you.
+      const lens = Math.min(1, Math.max(0, (2 - b.z) / 16 + 0.12));
+      if (b.kind === 'spark') this.fire.streak(STREAK.hot, [at[0] - b.vx * 0.045, at[1] - b.vy * 0.045, at[2] - (b.vz + g.speed * (1 - b.carry)) * 0.045], at, 0.05, size + 0.1, b.colour, 1 - t);
+      else if (b.kind === 'fire') this.fire.card(CARD.fire, at, size, b.colour, b.power * lens, t, b.seed, b.seed);
+      else if (b.kind === 'smoke') this.fire.card(CARD.smoke, at, size, b.colour, b.power * lens, t, b.seed, b.seed);
       else if (b.kind === 'ring') this.fire.card(CARD.ring, at, size, b.colour, b.power * (1 - t), t, b.seed);
-      else this.fire.card(b.kind === 'glow' ? CARD.glow : CARD.star, at, size, b.colour, b.power * (1 - t), 0, b.seed, b.kind === 'star' ? b.seed : 0);
+      else this.fire.card(b.kind === 'glow' ? CARD.glow : CARD.star, at, size, b.colour, b.power * (1 - t) * (b.carry < 1 ? lens : 1), 0, b.seed, b.kind === 'star' ? b.seed : 0);
     }
   }
 }

@@ -3,10 +3,13 @@
 Test the fun first. Refine later.
 
 - **Free flight.** No 3x3 grid, no invisible walls. Flick becomes a dodge roll.
+- **Always forward, full blast, low camera.** No turning round and no threats from
+  behind. Enemies charge at you or stick to you.
+- **Play safe, stay weak.** You need risks early to be strong enough later.
 - **A hostile planet to learn.** Some places are fixed, some random: treasure,
   bosses, sights. Difficulty, not walls, stops you seeing it all on run one.
-- **Calm start, bullet hell finish.** Creative swarms. Sometimes you must flee, so
-  your route is where you can survive, not where you wanted to go.
+- **Calm start, bullet hell finish.** Creative swarms. Your route is where
+  you can survive, not where you wanted to go.
 - **Creative weapons, not bigger numbers.** No visible build tracks. Players find
   wild combinations themselves. Luck stops one best build being repeated. Early
   runs are weak. New parts are unlocked over time and widen the pool.
