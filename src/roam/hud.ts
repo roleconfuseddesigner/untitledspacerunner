@@ -40,6 +40,7 @@ const spot = new Vector3();
 export class RoamHud {
   readonly pause = $('pause');
   readonly mute = $('mute');
+  readonly steering = $('steering');
   private readonly guard = new TapGuard();
   private readonly marks: HTMLElement[] = [];
   private said = new Map<HTMLElement, string>();
@@ -128,10 +129,10 @@ export class RoamHud {
   /** One short line at a time, and only while it is news. */
   private hint(g: Roam): string {
     if (g.phase !== 'running') return '';
-    if (g.latched > 0) return 'Flick to shake them off';
+    if (g.latched > 0) return 'Flick and let go to shake them off';
     if (g.career.bank > 0 || g.career.trips > 0) return '';
-    if (g.time < 4) return 'Slide to fly: up, down, anywhere';
-    if (g.time < 8) return 'Flick to roll';
+    if (g.time < 4) return 'The ship moves with your thumb';
+    if (g.time < 8) return 'Flick and let go to roll';
     if (g.time > 11 && g.time < 16) return 'Fly close to rock. Shards are worth more';
     return '';
   }
@@ -163,7 +164,7 @@ export class RoamHud {
     });
   }
 
-  screen(g: Roam, sound: boolean): void {
+  screen(g: Roam, sound: boolean, steering: string): void {
     const { phase, career } = g;
     const over = phase === 'home' || phase === 'dead';
     const screen = $('screen');
@@ -185,6 +186,9 @@ export class RoamHud {
     this.html($('how'), phase === 'ready' && career.bank === 0 && career.trips === 0 ? 'Take risks. Get strong. Get home.' : '');
     this.html($('prompt'), phase === 'ready' ? 'Tap to fly' : phase === 'paused' ? 'Tap to carry on' : phase === 'home' ? 'Tap to go again' : 'Tap for a new ship');
     this.mute.hidden = phase !== 'paused' && phase !== 'ready';
+    $('heat').hidden = phase === 'paused';
+    this.steering.hidden = this.mute.hidden;
+    this.html(this.steering, `Steering: ${steering}`);
     this.html(this.mute, sound ? 'Sound on' : 'Sound off');
   }
 

@@ -1,29 +1,36 @@
-/** How far the thumb slides for full speed, in pixels. */
-const REACH = 42;
+/** Hold the thumb this far to one side, in pixels, and the ship starts to glide that way. */
+const REST = 48;
+/** Full glide. Beyond it the centre follows, so coming back always answers at once. */
+const REACH = 104;
 const FLICK = 30;
 
 interface Sample { x: number; y: number; t: number }
 
 /**
- * One thumb does everything. Slide anywhere to fly that way, flick to dodge.
- * A flick can come from a lift, or from a sharp jerk without letting go.
+ * One thumb does everything. The ship moves with a slide and stops with it.
+ * Holding far to one side keeps it turning. Letting go at speed is a roll, and
+ * nothing else is, so a fast slide never rolls by accident.
  */
 export class Thumb {
-  /** Where the thumb points, on screen. x is right, y is down. Null when lifted. */
+  /** The glide, -1 to 1 sideways. Height always stays where you leave it. Null when lifted. */
   stick: { x: number; y: number } | null = null;
   private id: number | null = null;
-  private origin = { x: 0, y: 0 };
+  private origin = 0;
   private samples: Sample[] = [];
   private began = 0;
   private flicked = -Infinity;
   private moved = 0;
 
-  constructor(private readonly onFlick: (x: number, y: number) => void, private readonly onTap: (startedAt: number) => void) {}
+  constructor(
+    private readonly onFlick: (x: number, y: number) => void,
+    private readonly onTap: (startedAt: number) => void,
+    private readonly onDrag: (dx: number, dy: number) => void = () => undefined,
+  ) {}
 
   down(id: number, x: number, y: number, t: number): void {
     // A new touch takes over, so a lost lift can never jam the controls.
     this.id = id;
-    this.origin = { x, y };
+    this.origin = x;
     this.samples = [{ x, y, t }];
     this.began = t;
     this.moved = 0;
@@ -32,23 +39,17 @@ export class Thumb {
 
   move(id: number, x: number, y: number, t: number): void {
     if (id !== this.id) return;
+    const last = this.samples.at(-1)!;
+    if (x !== last.x || y !== last.y) this.onDrag(x - last.x, y - last.y);
     this.track(x, y, t);
-    let dx = x - this.origin.x, dy = y - this.origin.y;
-    const far = Math.hypot(dx, dy);
-    if (far > REACH) {
-      // The centre follows the thumb, so turning back always answers at once.
-      this.origin.x += (dx / far) * (far - REACH);
-      this.origin.y += (dy / far) * (far - REACH);
-      dx = (dx / far) * REACH;
-      dy = (dy / far) * REACH;
-    }
-    if (far > 6) this.stick = { x: dx / REACH, y: dy / REACH };
-    this.tryFlick(t, 60, 52, 1150);
+    const dx = x - this.origin, far = Math.abs(dx);
+    if (far > REACH) this.origin = x - Math.sign(dx) * REACH;
+    this.stick = { x: Math.sign(dx) * Math.min(1, Math.max(0, far - REST) / (REACH - REST)), y: 0 };
   }
 
   up(id: number, x: number, y: number, t: number): void {
     if (id !== this.id) return;
-    this.track(x, y, t);
+    this.move(id, x, y, t);
     const first = this.samples[0]!;
     if (t - this.began < 220 && Math.hypot(x - first.x, y - first.y) >= FLICK) this.flick(x - first.x, y - first.y, t);
     else this.tryFlick(t, 60, FLICK, 620);

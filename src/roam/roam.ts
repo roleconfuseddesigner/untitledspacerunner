@@ -13,6 +13,11 @@ export const DRIVE_SECONDS = 5.5;
 /** Closer to rock than this is skimming. */
 export const SKIM = 7.5;
 const SHIP = 1.25;
+/** Seconds for most of a slide to land. Just enough to hide the thumb's shake. */
+const FOLLOW = 0.035;
+const FASTEST = 190;
+/** Never owes you more than this, so a wild swipe can't play out late. */
+const QUEUE = 24;
 export const SALVAGE = 1 / 3;
 /** Kills alone feed you poorly. The multiplier is what makes them pay. */
 const KILL_PAYS = 0.34;
@@ -127,6 +132,10 @@ export class Roam {
   notes: { title: string; detail: string }[] = [];
   wardenHp = 1;
   private want: { x: number; y: number } | null = null;
+  /** Metres your thumb has asked for that the ship hasn't flown yet. */
+  private asked = { x: 0, y: 0 };
+  /** Steady sideways or upward speed, in metres a second. */
+  private glide = { x: 0, y: 0 };
   private rng = new Rng(1);
   private nextId = 1;
   private gun = 0;
@@ -160,7 +169,14 @@ export class Roam {
 
   // ---- What the player does ----
 
-  /** Each from -1 to 1. Up is positive. */
+  /** Move by this many metres, now. The thumb's slide comes straight here. */
+  drag(dx: number, dy: number): void {
+    if (this.phase !== 'running' || this.rolling > 0) return;
+    this.asked.x = clamp(this.asked.x + dx, -QUEUE, QUEUE);
+    this.asked.y = clamp(this.asked.y + dy, -QUEUE, QUEUE);
+  }
+
+  /** Keep gliding this way. Each from -1 to 1. Up is positive. */
   steer(want: { x: number; y: number } | null): void { this.want = want; }
 
   dodge(dx: number, dy: number): void {
@@ -274,13 +290,20 @@ export class Roam {
       this.vx = this.roll.x * ROLL.speed;
       this.vy = this.roll.y * ROLL.speed * 0.8;
       if (this.rolling <= 0) {
-        this.vx *= 0.5;
-        this.vy *= 0.4;
+        // It ends where it ends. No sliding on afterwards.
+        this.glide = { x: this.roll.x * 14, y: this.roll.y * 10 };
+        this.asked = { x: 0, y: 0 };
       }
     } else {
-      const k = approach(dt, 0.1);
-      this.vx += ((this.want?.x ?? 0) * 62 * grip - this.vx) * k;
-      this.vy += ((this.want?.y ?? 0) * 46 * grip - this.vy) * k;
+      // The slide itself lands almost at once. Gliding is only for long turns.
+      const k = approach(dt, 0.05), now = approach(dt, FOLLOW);
+      this.glide.x += ((this.want?.x ?? 0) * 62 * grip - this.glide.x) * k;
+      this.glide.y += ((this.want?.y ?? 0) * 46 * grip - this.glide.y) * k;
+      const most = FASTEST * dt, mx = clamp(this.asked.x * now, -most, most), my = clamp(this.asked.y * now, -most, most);
+      this.asked.x -= mx;
+      this.asked.y -= my;
+      this.vx = this.glide.x + (mx / dt) * grip;
+      this.vy = this.glide.y + (my / dt) * grip;
     }
     this.x += this.vx * dt;
     this.y += this.vy * dt;
@@ -346,7 +369,8 @@ export class Roam {
     if (over > 1 && Math.abs(lean) > 0.9) {
       const away = -Math.sign(lean);
       this.x += away * Math.min(5, over / Math.abs(lean));
-      this.vx = away * Math.max(26, Math.abs(this.vx) * 0.5);
+      this.glide.x = away * 26;
+      this.asked.x = 0;
       if (this.rolling <= 0 && this.drive <= 0) this.heat = Math.max(0, this.heat - 12);
       this.fx('skim', { x: this.x - away * 2, y: this.y, d: 2 }, 1);
     }
@@ -355,7 +379,8 @@ export class Roam {
       const climb = low - (planet.height(x, s - this.speed * 0.1) + 2.2);
       if (climb > 14 && this.drive <= 0) this.hurt();
       this.y = climb > 14 ? low + 3 : lerp(this.y, low, 0.6);
-      this.vy = Math.max(this.vy, climb > 6 ? 26 : 0);
+      this.glide.y = Math.max(this.glide.y, climb > 6 ? 26 : 0);
+      this.asked.y = Math.max(0, this.asked.y);
     }
     // Canyon walls count as rock to skim. Flat ground doesn't: that would be free.
     for (const side of [1, -1]) {
@@ -682,7 +707,7 @@ export class Roam {
       if (e.d < 110 && (e.timer -= dt) <= 0) {
         e.mode = 'aim';
         e.timer = 0.62;
-        e.aim = { x: this.x + this.vx * 0.25, y: this.y + this.vy * 0.25, d: 0 };
+        e.aim = { x: this.x + clamp(this.vx, -62, 62) * 0.25, y: this.y + clamp(this.vy, -46, 46) * 0.25, d: 0 };
         this.fx('charge', e, 1);
       }
     } else if (e.mode === 'aim') {
@@ -701,7 +726,7 @@ export class Roam {
     if (this.bullets.length >= MAX_BULLETS || e.d < 14) return;
     const t = e.d / speed;
     // Leads you a little, so standing still and drifting both get hit.
-    const dx = this.x + this.vx * t * 0.35 + ox - e.x, dy = this.y + this.vy * t * 0.35 + oy - e.y, n = len(dx, dy, e.d);
+    const dx = this.x + clamp(this.vx, -62, 62) * t * 0.35 + ox - e.x, dy = this.y + clamp(this.vy, -46, 46) * t * 0.35 + oy - e.y, n = len(dx, dy, e.d);
     this.bullets.push({ x: e.x, y: e.y, d: e.d, vx: (dx / n) * speed, vy: (dy / n) * speed, vd: (-e.d / n) * speed, life: 5, near: false });
     this.fx('spit', e, 1);
   }

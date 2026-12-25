@@ -33,11 +33,11 @@ async function play(name) {
   await page.touchscreen.tap(215, 520);
   assert.equal(await phase(page), 'running');
 
-  // Hold up and to the right: the ship climbs that way for as long as the thumb stays.
+  // Slide up and to the right: the ship moves with the thumb.
   const { x, y } = await page.evaluate(() => { window.__game.safe = 60; return { x: window.__game.x, y: window.__game.y }; });
   await touch('touchStart', 215, 640);
   for (let i = 1; i <= 6; i++) { await page.waitForTimeout(40); await touch('touchMove', 215 + i * 7, 640 - i * 7); }
-  await until(page, (from) => window.__game.x > from.x + 10 && window.__game.y > from.y + 6, { x, y });
+  await until(page, (from) => window.__game.x > from.x + 5 && window.__game.y > from.y + 5, { x, y });
   await touch('touchEnd');
 
   // Flick to dodge. Sent without waiting, as a slow test machine would stretch it.
@@ -69,6 +69,10 @@ async function play(name) {
   // Pause, resume, then leave the app.
   await page.locator('#pause').tap();
   assert.equal(await phase(page), 'paused');
+  await page.locator('#steering').tap();
+  await page.getByText('Steering: sharp').waitFor();
+  assert.equal(await phase(page), 'paused');
+  await page.screenshot({ path: `artifacts/roam-${name}-paused.png` });
   await page.touchscreen.tap(215, 420);
   assert.equal(await phase(page), 'running');
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));

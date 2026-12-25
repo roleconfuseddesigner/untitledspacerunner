@@ -32,6 +32,8 @@ export class RoamView {
   private past: { x: number; y: number; s: number; roll: number }[] = [];
   private cam = { x: 0, y: 24, roll: 0, yaw: 0, pitch: 0 };
   private bank = 0;
+  /** Your sideways and upward speed, smoothed, for leaning. */
+  private lean = { x: 0, y: 0 };
   private time = 0;
   private size = { w: 1, h: 1 };
   private hurt = 0;
@@ -61,6 +63,7 @@ export class RoamView {
     this.cam = { x: g.x, y: g.y, roll: 0, yaw: 0, pitch: 0 };
     this.fx.reset();
     this.hurt = this.punch = this.drive = this.bank = 0;
+    this.lean = { x: 0, y: 0 };
   }
 
   /** `dt` is 0 while the rules stand still, so only the sparks move. */
@@ -76,15 +79,17 @@ export class RoamView {
     const { camera, cam, fx } = this;
     // The camera trails behind and leans into turns, so the ship swings about the glass.
     if (dt > 0) {
-      cam.x = lerp(cam.x, g.x, approach(dt, 0.11));
-      cam.y = lerp(cam.y, g.y, approach(dt, 0.12));
-      cam.roll = lerp(cam.roll, clamp(g.vx * -0.0062, -0.5, 0.5), approach(dt, 0.13));
-      cam.yaw = lerp(cam.yaw, clamp(g.vx * -0.0034, -0.3, 0.3), approach(dt, 0.2));
-      cam.pitch = lerp(cam.pitch, clamp(g.vy * 0.0042, -0.2, 0.2), approach(dt, 0.17));
+      cam.x = lerp(cam.x, g.x, approach(dt, 0.06));
+      cam.y = lerp(cam.y, g.y, approach(dt, 0.07));
+      cam.roll = lerp(cam.roll, clamp(this.lean.x * -0.0042, -0.3, 0.3), approach(dt, 0.1));
+      cam.yaw = lerp(cam.yaw, clamp(this.lean.x * -0.0016, -0.12, 0.12), approach(dt, 0.12));
+      cam.pitch = lerp(cam.pitch, clamp(this.lean.y * 0.0025, -0.12, 0.12), approach(dt, 0.12));
     }
     const shake = fx.shake ** 2 * 0.8 + this.drive * 0.045 + g.skim * 0.06;
     const back = BACK - this.drive * 2.6 + this.punch * 1.2;
-    const x = clamp(cam.x - g.x, -9, 9), y = g.y + HIGH + clamp(cam.y - g.y, -6, 6);
+    // The ship leads, the camera follows, but never so far that it leaves the glass.
+    const soft = (v: number, most: number): number => most * Math.tanh(v / most);
+    const x = soft(cam.x - g.x, 2.5), y = g.y + HIGH + soft(cam.y - g.y, 2.4);
     // Never inside the hill behind you.
     const floor = this.planet.height(g.x + x, g.s - back) + 1.6;
     camera.position.set(x + Math.sin(this.time * 71) * shake, Math.max(y, floor) + Math.sin(this.time * 83) * shake, back + Math.sin(this.time * 61) * shake);
@@ -109,12 +114,16 @@ export class RoamView {
 
   private placeShip(g: Roam, dt: number): void {
     const { group } = this.ship;
-    if (dt > 0) this.bank = lerp(this.bank, clamp(-g.vx * 0.0165, -1.15, 1.15), approach(dt, 0.075));
+    if (dt > 0) {
+      this.lean.x = lerp(this.lean.x, g.vx, approach(dt, 0.045));
+      this.lean.y = lerp(this.lean.y, g.vy, approach(dt, 0.045));
+      this.bank = lerp(this.bank, clamp(-this.lean.x * 0.0165, -1.05, 1.05), approach(dt, 0.03));
+    }
     // One full barrel roll per dodge.
     const spin = g.rolling > 0 ? (1 - g.rolling / ROLL.time) * Math.PI * 2 * (g.roll.x < 0 ? 1 : -1) : 0;
     const roll = this.bank + spin;
     group.position.set(0, g.y, 0);
-    group.rotation.set(clamp(g.vy * 0.0105, -0.55, 0.6), clamp(-g.vx * 0.0055, -0.42, 0.42), roll, 'YXZ');
+    group.rotation.set(clamp(this.lean.y * 0.0105, -0.5, 0.5), clamp(-this.lean.x * 0.0055, -0.4, 0.4), roll, 'YXZ');
     group.visible = g.phase !== 'dead';
     this.ship.setState(g.safe > 0 && g.rolling <= 0 && g.drive <= 0 && Math.sin(this.time * 38) > 0, clamp(g.rollRest / ROLL.rest, 0, 1));
     this.fittings.update(g.build, this.time);

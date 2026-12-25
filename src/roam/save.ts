@@ -41,3 +41,20 @@ export function saveCareer(c: Career): void {
     // Storage blocked or full. Play carries on.
   }
 }
+
+const STEER_KEY = 'untitled-flight:roam:steering';
+export function loadSteering(choices: number, usual: number): number {
+  try {
+    const n = Number(localStorage.getItem(STEER_KEY) ?? usual);
+    return Number.isInteger(n) && n >= 0 && n < choices ? n : usual;
+  } catch {
+    return usual;
+  }
+}
+export function saveSteering(n: number): void {
+  try {
+    localStorage.setItem(STEER_KEY, String(n));
+  } catch {
+    // Storage blocked or full. Play carries on.
+  }
+}

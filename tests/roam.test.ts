@@ -71,6 +71,24 @@ describe('flying', () => {
     expect(g.x).toBeGreaterThan(20);
     expect(g.y).toBeGreaterThan(52);
   });
+  it('a slide lands almost at once, all of it, and then stops dead', () => {
+    const g = calm(), x = g.x, y = g.y;
+    g.drag(8, 5);
+    run(g, 0.1);
+    expect(g.x - x).toBeGreaterThan(7);
+    run(g, 0.3);
+    expect(g.x - x).toBeCloseTo(8, 1);
+    expect(g.y - y).toBeCloseTo(5, 1);
+    expect(Math.abs(g.vx)).toBeLessThan(0.5);
+  });
+  it('a roll ends cleanly instead of sliding on', () => {
+    const g = calm();
+    g.dodge(1, 0);
+    run(g, 0.3);
+    const x = g.x;
+    run(g, 0.5);
+    expect(g.x - x).toBeLessThan(2);
+  });
   it('is capped softly by the sky, the mountains and the ground', () => {
     const g = calm();
     g.steer({ x: 1, y: 1 });
@@ -411,22 +429,48 @@ describe('saving', () => {
 });
 
 describe('the thumb', () => {
-  it('steers while held, dodges on a flick, and taps when still', () => {
-    const flicks: [number, number][] = [];
-    let taps = 0;
-    const t = new Thumb((x, y) => flicks.push([Math.sign(x), Math.sign(y)]), () => taps++);
+  const make = () => {
+    const seen = { flicks: [] as [number, number][], taps: 0, x: 0, y: 0 };
+    const t = new Thumb((x, y) => seen.flicks.push([Math.sign(x), Math.sign(y)]), () => seen.taps++, (dx, dy) => { seen.x += dx; seen.y += dy; });
+    return { t, seen };
+  };
+  it('passes on every pixel of a slide, from the first', () => {
+    const { t, seen } = make();
     t.down(1, 200, 600, 0);
-    for (let i = 1; i <= 10; i++) t.move(1, 200 + i * 4, 600, i * 30);
-    expect(t.stick!.x).toBeGreaterThan(0.8);
-    expect(flicks).toEqual([]);
-    t.up(1, 240, 600, 600);
-    expect(t.stick).toBeNull();
+    t.move(1, 201, 599, 16);
+    expect(seen).toMatchObject({ x: 1, y: -1 });
+    t.move(1, 240, 560, 300);
+    expect(seen).toMatchObject({ x: 40, y: -40 });
+  });
+  it('a fast slide never rolls until you let go', () => {
+    const { t, seen } = make();
+    t.down(1, 100, 600, 0);
+    for (let i = 1; i <= 10; i++) t.move(1, 100 + i * 25, 600, i * 16);
+    expect(seen.flicks).toEqual([]);
+    for (let i = 1; i <= 10; i++) t.move(1, 350, 600, 160 + i * 16);
+    t.up(1, 350, 600, 330);
+    expect(seen.flicks).toEqual([]);
     t.down(2, 200, 600, 1000);
     t.move(2, 200, 570, 1016);
     t.up(2, 200, 530, 1040);
-    expect(flicks).toEqual([[0, -1]]);
+    expect(seen.flicks).toEqual([[0, -1]]);
+  });
+  it('glides only when held far to one side, and coming back stops it at once', () => {
+    const { t } = make();
+    t.down(1, 200, 600, 0);
+    t.move(1, 225, 500, 100);
+    expect(t.stick).toEqual({ x: 0, y: 0 });
+    t.move(1, 400, 500, 300);
+    expect(t.stick!.x).toBe(1);
+    t.move(1, 344, 500, 400);
+    expect(t.stick!.x).toBeCloseTo(0);
+    t.up(1, 354, 500, 900);
+    expect(t.stick).toBeNull();
+  });
+  it('a still touch is a tap', () => {
+    const { t, seen } = make();
     t.down(3, 100, 100, 2000);
     t.up(3, 101, 100, 2060);
-    expect(taps).toBe(1);
+    expect(seen.taps).toBe(1);
   });
 });

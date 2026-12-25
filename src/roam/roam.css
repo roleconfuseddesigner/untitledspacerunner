@@ -70,6 +70,6 @@
 .roam [data-phase='ready'] #how { margin-top: auto; font-size: 19px; }
 .roam [data-phase='ready'] #kept:not(:empty) + #how { margin-top: 14px; }
 .roam [data-phase='safe'] #prompt { padding: 15px 0 16px; background: var(--crimson); text-shadow: none; }
-#mute { min-height: 44px; margin-top: 4px; background: none; font-size: 17px; font-weight: 600; text-shadow: var(--lift); }
+#mute, #steering { min-height: 44px; padding: 0 20px; margin-top: 4px; background: none; font-size: 17px; font-weight: 600; text-shadow: var(--lift); }
 .found { color: var(--gold); font-size: 22px; font-weight: 750; }
 .roam #other { padding: 8px 20px 0; font-size: 15px; font-weight: 500; opacity: 0.85; }

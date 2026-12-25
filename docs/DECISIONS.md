@@ -196,3 +196,9 @@ ground." It was replaced.
 - **15 parts.** Cards never mention other parts. Flint is new: skimming rock
   sprays sparks at enemies.
 - **Balanced with a test pilot,** which is not a person. The owner's runs decide.
+- **The ship moves with the thumb** (owner: "a bit uncontrolled, not as immediate
+  as I'd like"). A slide used to set a speed. Now it moves the ship directly, 0.16 m
+  a pixel, and stops when the thumb stops. A 60 pixel slide moves 7.5 m in the first
+  100 ms, up from 1.6 m. Holding far to one side glides, for long turns.
+- **A roll only happens on letting go,** as in the first game, so a fast slide can't
+  roll by accident. Steering has three strengths on the start and pause screens.

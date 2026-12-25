@@ -56,6 +56,7 @@ const shots = [
   ['8-rays', 10, `g.s = 9000; g.x = 0; g.y = 40; g.safe = 99; window.__pilot = (g, t) => { const w = g.enemies.find((e) => e.kind === 'warden'); if (w && t > 7) w.age = 6 + (t % 2); };`],
   ['90-leech', 2, `${none} g.s = 300; g.y = 26; window.__pilot = (g, t) => { if (t > 1.3 && !g.latched) for (let i = 0; i < 3; i++) g.add('leech', g.x, g.y, 6 + i * 6); if (Math.abs(t - 1.6) < 0.01) { const e = g.add('rammer', g.x + 14, g.y + 12, 48); e.mode = 'aim'; e.timer = 0.5; e.aim = { x: g.x, y: g.y, d: 0 }; } };`],
   ['92-ink', 1, `g.s = 5700; g.y = 30; g.heat = 99; window.__pilot = (g, t) => { if (t < 0.02) g.warm(5); if (t > 0.98) g.fx('smash', { x: g.x + 3, y: g.y + 2, d: 9 }, 4); };`],
+  ['93-slide', 1, `g.s = 1150; g.x = 0; g.y = 30; g.safe = 99; window.__pilot = (g, t) => { if (t > 0.8) g.drag(3, 1.6); };`],
   ['9-home', 3, `g.s = 11450; g.x = 30; g.y = 30; g.safe = 99;`],
 ];
 const only = process.env.ONLY?.split(',');

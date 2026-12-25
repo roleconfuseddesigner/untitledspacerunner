@@ -10,7 +10,7 @@ import { RoamCues } from './cues';
 import { RoamHud } from './hud';
 import { Planet } from './planet';
 import { Roam, STEP } from './roam';
-import { loadCareer, saveCareer } from './save';
+import { loadCareer, loadSteering, saveCareer, saveSteering } from './save';
 import { Thumb } from './thumb';
 import { RoamView } from './view';
 
@@ -30,6 +30,12 @@ let overAt = 0;
 let sinceChoice = Infinity;
 const held = new Set<string>();
 
+/** How far the ship flies for each pixel of slide. */
+const STEERING = [{ name: 'calm', metres: 0.11 }, { name: 'normal', metres: 0.16 }, { name: 'sharp', metres: 0.23 }] as const;
+let steering = loadSteering(STEERING.length, 1);
+/** A steady glide is gentler than the slide, so it never runs away from you. */
+const GLIDE = 0.62;
+
 const hud = new RoamHud((i) => {
   if (game.phase !== 'choosing') return;
   game.choose(i);
@@ -38,7 +44,7 @@ const hud = new RoamHud((i) => {
   refresh();
 });
 
-const refresh = (): void => hud.screen(game, settings.sounds);
+const refresh = (): void => hud.screen(game, settings.sounds, STEERING[steering]!.name);
 
 const advance = (at: number): void => {
   if (!view) return;
@@ -63,7 +69,10 @@ const pause = (): void => {
 const thumb = new Thumb((x, y) => {
   // Up on the glass is up in the air.
   game.dodge(x, -y);
-}, advance);
+}, advance, (dx, dy) => {
+  const k = STEERING[steering]!.metres;
+  game.drag(dx * k, -dy * k);
+});
 
 // ---- Touch and keys ----
 
@@ -100,6 +109,12 @@ pressed(hud.pause, () => { if (game.phase === 'running') pause(); });
 pressed(hud.mute, () => {
   settings.sounds = !settings.sounds;
   store.write();
+  refresh();
+});
+
+pressed(hud.steering, () => {
+  steering = (steering + 1) % STEERING.length;
+  saveSteering(steering);
   refresh();
 });
 
@@ -172,16 +187,17 @@ async function main(): Promise<void> {
     if (lost) return;
     const gap = Math.max(0, now - last);
     last = now;
-    const dt = Math.min(0.1, gap / 1000);
+    // Screens tick a little early or late. Even that out, or some frames move twice and some not at all.
+    const dt = Math.abs(gap / 1000 - STEP) < STEP * 0.3 ? STEP : Math.min(0.1, gap / 1000);
     const was = game.phase;
     if (was === 'running') {
       sinceChoice += dt;
       hold = Math.max(0, hold - dt);
       rest -= dt;
       if (hold === 0) owed += dt * settle(sinceChoice);
-      const stick = thumb.stick ?? keyStick();
-      game.steer(stick ? { x: stick.x, y: -stick.y } : null);
-      while (owed >= STEP && game.phase === 'running') {
+      const keys = keyStick();
+      game.steer(thumb.stick ? { x: thumb.stick.x * GLIDE, y: 0 } : keys ? { x: keys.x, y: -keys.y } : null);
+      while (owed >= STEP * 0.999 && game.phase === 'running') {
         game.step();
         owed -= STEP;
       }
