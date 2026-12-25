@@ -10,8 +10,8 @@ import {
 
 /** Violet dusk: warm light low ahead, cool shadows, crimson for your ship. */
 export const PALETTE = {
-  zenith: 0x2f3a6b,
-  high: 0x6c6aa6,
+  zenith: 0x28315f,
+  high: 0x5e5f9c,
   mid: 0xc48bb4,
   glow: 0xffa68c,
   sun: 0xffe3c0,
@@ -35,22 +35,24 @@ export const PALETTE = {
 /** Points at the sun. The track mostly heads towards -z, so it sits ahead. */
 export const SUN_DIRECTION = new THREE.Vector3(0.16, 0.13, -1).normalize();
 const sunDirection = uniform(SUN_DIRECTION);
+/** Where the sun is drawn. The sky lags behind turns, so this drifts a little from the light. */
+export const skySun = uniform(SUN_DIRECTION.clone());
 
 // Three's shader types are stricter than the shaders. This is the one place
 // that loosens them.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Shader = any;
+export type Shader = any;
 
 /** The sky's base colour in any direction. Haze uses it too. */
 export const skyColour: (direction: Shader) => Shader = Fn(([direction]: Shader[]) => {
   const d = normalize(direction);
   const up = d.y;
-  const toSun = clamp(dot(d, sunDirection), 0, 1);
+  const toSun = clamp(dot(d, skySun), 0, 1);
   const warm = toSun.pow(5);
   const horizon = mix(color(PALETTE.mid), color(PALETTE.glow), warm);
   const sky = mix(
-    mix(horizon, color(PALETTE.high), smoothstep(0.02, 0.34, up)),
-    color(PALETTE.zenith), smoothstep(0.26, 0.8, up),
+    mix(horizon, color(PALETTE.high), smoothstep(0.02, 0.32, up)),
+    color(PALETTE.zenith), smoothstep(0.24, 0.68, up),
   );
   const under = mix(color(PALETTE.below), color(PALETTE.deep), smoothstep(0.1, 0.8, up.negate()));
   const base = mix(sky, mix(under, horizon, warm.mul(0.6)), smoothstep(0.02, -0.12, up));
