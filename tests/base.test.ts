@@ -402,3 +402,20 @@ describe('the buzz', () => {
     }
   });
 });
+
+it('lets a titan core reach your ship before any card appears', () => {
+  const g = run();
+  fly(g, 8);
+  g.foes = [];
+  const e = open(g).add('titan', 6, 26);
+  e.d = 74;
+  g.strike(e, e.max * 2);
+  let home = false;
+  for (let i = 0; i < 400 && g.phase === 'running'; i++) {
+    g.effects.length = 0;
+    g.safe = 9;
+    g.step();
+    home ||= g.effects.some((f) => f.kind === 'relic');
+  }
+  expect([g.phase, home]).toEqual(['choosing', true]);
+});

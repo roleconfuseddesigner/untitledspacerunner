@@ -34,6 +34,8 @@ const STEP_UP = 30;
 /** Firepower at the start. Everything you fire scales with it. */
 export const START = 100;
 /** How far ahead the ways part, once the titan is gone. */
+/** After a titan falls, its core has time to fly to you before any card appears. */
+const HAUL = 2.1;
 const PARTING = 470;
 /** How wide the way into another land is. */
 export const TURN = 12;
@@ -327,7 +329,7 @@ export class Core extends Flight {
   private drop(kind: Drop['kind'], at: Spot, way = 0): void {
     if (this.drops.length > 40) return;
     const core = kind === 'core';
-    this.drops.push({ kind, ...at, vx: way * this.rng.range(8, 20) + this.rng.range(-4, 4), vy: this.rng.range(core ? 8 : 4, 16), vd: core ? 10 : this.rng.range(-8, 14), age: 0, wait: core ? 0.9 : 0.3 });
+    this.drops.push({ kind, x: at.x, y: at.y, d: at.d, vx: way * this.rng.range(8, 20) + this.rng.range(-4, 4), vy: this.rng.range(core ? 8 : 4, 16), vd: core ? 10 : this.rng.range(-8, 14), age: 0, wait: core ? 0.9 : 0.3 });
   }
   /** Seams give when anything of yours hits them, and what comes loose finds its own way to you. */
   private mine(dt: number): void {
@@ -512,7 +514,7 @@ export class Core extends Flight {
     this.loot.cores++;
     this.drop('core', e);
     if (this.hull === 1) this.deed('stand');
-    if (!this.foes.some((o) => o !== e && o.kind === 'titan' && o.hp > 0)) this.over = 1.2;
+    if (!this.foes.some((o) => o !== e && o.kind === 'titan' && o.hp > 0)) this.over = HAUL;
   }
   /** Deep in, they come in pairs. */
   protected arrive(): void {

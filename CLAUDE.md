@@ -9,10 +9,12 @@ Mood images are in `reference/`. Match them.
 ## Current stage
 Major change of direction. Read `docs/DIRECTION.md`: it overrides older docs.
 The free flight game (open map, real turning, first finished biome "the Rift") is built, in `src/roam/`, and lives at `/roam/`.
-The new core (`src/demos/core.ts`, with `town.ts`) is at `/demos/`, above the four rough demos it grew out of. The painted look is a demo at `/demos/?canyon` (`canyon.ts`, `cliffs.ts`, `wild.ts`, `portal.ts`), waiting for the owner's feedback.
-The first slice of the base (Molt, the Liar, armour, feats, breakable titans) is built:
-`base.ts`, `village.ts`. Waiting for the owner's feedback before growing it, or
-starting more planets, a skill tree or the app.
+The game itself is at `/demos/`: the core (`src/demos/core.ts`) and the city you start from.
+The older rough demos are under "More" in the city.
+Built and waiting for the owner's feedback: calm paper screens, one rule for fusing, stone you
+can shoot, a city you land in and rebuild, its people, and ships made of mix-and-match sets.
+The people, city and ships are placeholder art until the owner's pictures arrive.
+Next, only after feedback: more worlds, a skill tree, better titan models, the app.
 
 ## Stack
 Three.js, TypeScript, Vite. WebGPU with a WebGL2 fallback, plus a URL option
@@ -26,8 +28,9 @@ to force WebGL2. Hosted on GitHub Pages.
   pacing, fairness and which weapons win. They can't judge fun
 - `npm run build`: type check and production build, into `dist/`
 - `npm run check:roam`: play free flight in headless Chrome, all versions
-- `npm run check:demos canyon-webgl2` (or `canyon-webgpu`, `offline-canyon`): the painted look
-- `npm run check:demos`: play the new core and the four rough demos (add `webgl2`, `webgpu` or `offline` to run one part)
+- `npm run check:demos`: play the game, the city and the four rough demos. To run one part, add
+  `core-webgl2`, `core-webgpu`, `city-webgl2`, `city-webgpu`, `old-webgl2`, `old-webgpu` or `offline`
+- `node scripts/look-city.mjs <folder> <steps>`: quick pictures of the city, for judging the art
 - `npm run check:browser`: play the build in headless Chrome (WebGPU, WebGL2
   and offline). Build first. Screenshots go to `artifacts/`. Playwright isn't a
   project dependency; if it's installed globally, prefix with
@@ -50,6 +53,9 @@ URL options: `?webgl2`, `?seed=7`, `?debug` (test hooks).
   palette, light and haze that everything shares. `post.ts` makes the glow: colours above
   1 shine, lit surfaces stay below 1. Sky, land, ship, walls and
   battle each have their own file.
+- `src/demos/`: the current game. Rules: `core.ts`, `town.ts`, `frames.ts` (ship sets), `people.ts`
+  (who lives in the city, and what they say), `voyage.ts` (take-off, fall and landing). Pictures:
+  `view.ts`, `canyon.ts`, `city.ts`, `figures.ts`. Screens: `main.ts`, `panels.ts`, `paper.css`.
 - `src/sim/threat.ts`: what is about to hit you. Every warning uses it.
 - `src/ui/`, `src/platform/`: screens, tuning panel, saving, offline.
 - `tests/bot.ts`: the automated player for obstacles, with human reactions.

@@ -383,3 +383,32 @@ The owner's picture showed upgrades as collectible cards: painted anime pictures
 - **Playtesters:** five kinds of automated player. They measure pacing, fairness and
   balance, not fun.
 
+## The night shift: a calmer look, a city, and stone you can shoot
+
+Replaces "Loud" and "The base, first slice" above, where they disagree.
+
+**The look**
+- **Restrained, but cool to look at.** Torn paper, Alegreya, thin lines. No slanted shouting, cut-in
+  bands, focus lines or rainbow rings.
+- **Fewer words in flight.** The ship flares when its power is back. Slow time tints the world. Prize
+  numbers stay visible through explosions.
+
+**The rules**
+- **One rule for fusing**: both weapons must be at their top level or evolved. A fused weapon is final.
+- **Secret recipes.** A card only names a pair once you have made it yourself.
+- **Ore seams and titan cores** come loose in 3D and fly to your ship.
+- **A titan's core arrives before any card appears** (2.1 s after the kill, was 1.2). At 1.2 the cards
+  always cut the moment off.
+- **A surge**: a long run of kills makes your guns break stone for 5 s and mends one shield.
+- **Titans climb over the cliffs** and into your way. No banner.
+- **Dropped: breaking titans into parts.** They die before you can aim at a part.
+- **Not built: ruins that drop dangerous stone.** Your guns fire by themselves, so it would punish you
+  for something you did not choose. Harmless rubble falls instead.
+
+**The city**
+- **No cuts.** You take off from the pad and land on it. A crash falls into cloud and comes out over home.
+- **From ashes: Outpost, Nexus, Citadel.** Each building stands in the world you fly through.
+- **People arrive as you build**, and each runs a service. Quiet silhouettes for now, drawn by code.
+- **Ships are three pieces**: hull, wings, engine. Four sets, free to mix, with a bonus for a full set.
+- **Old saves carry over.**
+- **Gone: Molt and the Liar.** The tone is far-future collapse with nature taking over.

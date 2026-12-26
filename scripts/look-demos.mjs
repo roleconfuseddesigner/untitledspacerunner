@@ -49,6 +49,8 @@ for (const shot of shots) {
       const [, wait] = extra.split('-'); go(() => g.coming > 0); go(() => g.coming === 0 || g.coming > Number(wait)); if (g.coming === 0) { const t = g.time; go(() => g.time > t + Number(wait) - 2.85); } g.safe = 9; return;
     }
     // `seam-0.6`: that long after you start shooting one. `surge`: a streak of kills has lit your guns.
+    if (extra.startsWith('set-')) { const set = extra.slice(4); g.worn = { hull: set, wings: set, engine: set }; window.__view.wear(g.worn); for (const id of ['rockets', 'laser', 'blades']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'gold', id: 'laser' }); extra = 'still'; }
+    if (extra === 'relic') { for (let i = 0; i < 9e3 && g.s < to; i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.x = 0; g.y = 20; g.step(); g.effects.length = 0; } g.foes = []; const e = g.add('titan', 6, 26); e.d = 74; g.strike(e, e.max * 2, { x: e.x, y: e.y, d: e.d }); for (let i = 0; i < 18; i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 0; g.hull = 3; g.step(); window.__view.sparks.hear(g); g.effects.length = 0; } return; }
     if (extra.startsWith('seam') || extra === 'surge') {
       const go = (stop, aim) => { for (let i = 0; i < 60 * 90 && !stop(); i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 1; const m = aim && g.seams.find((o) => o.left > 0 && o.s > g.s + 8 && o.s < g.s + 150); g.x = m ? m.x * 0.94 : 0; g.y = m ? m.y : 18; g.vx = g.vy = 0; g.step(); window.__view.sparks.hear(g); if (i % 20 === 0) window.__view.draw(g, 0.02, false); g.effects.length = 0; } };
       go(() => g.s > to);
@@ -86,7 +88,7 @@ for (const shot of shots) {
     // Hold still on the way in, to look at one thing.
     if (extra.startsWith('thing-') || extra === 'still') { if (g.phase === 'choosing') g.choose(0); g.foes = []; g.bullets = []; g.blame = null; for (let i = 0; i < 20; i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; } else document.getElementById('end').style.display = '';
   }, [Number(metres), extra]);
-  if (/^(seam|surge|armour|coming|last|pause|end|thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
+  if (/^(set|relic|seam|surge|armour|coming|last|pause|end|thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
   // A few real frames, so sparks and the camera settle.
   await page.waitForTimeout(demo === 'menu' ? 300 : 700);
   await page.screenshot({ path: `${out}/${shot.replace(/:/g, '-')}.png` });

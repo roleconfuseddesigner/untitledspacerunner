@@ -351,8 +351,9 @@ describe('The new core', () => {
     run(g, 0.5);
     const e = open(g).add('titan', 0, 26);
     e.hp = 0;
-    run(g, 1.6);
-    // A titan leaves you a card.
+    // Its core flies to you first, and then it leaves you a card.
+    run(g, 2.4);
+    expect(g.phase).toBe('choosing');
     g.choose(0);
     g.safe = 99;
     return g;
