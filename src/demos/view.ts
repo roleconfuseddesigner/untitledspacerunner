@@ -385,7 +385,7 @@ export class View {
     for (let i = 0; i < g.shown('lightning'); i++) on('lamp', Math.sin(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.9, 1.1, Math.cos(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.4, 0.24, g.tint('lightning'));
     for (let i = 0; i < g.shown('wave'); i++) for (const side of [-1, 1]) on('lamp', side * (2.1 - i * 0.34), 0.12, 0.7, 0.17, g.tint('wave'));
     for (const o of g.drones) put('mate', route.pose(pose, g.s + o.d, o.x, o.y), 0, 0, 0, 0.95, g.tint('drones'), 0.1, clamp(-g.vx * 0.012, -0.8, 0.8));
-    for (const [i, b] of g.blades.entries()) put('blade', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, g.gold('blades') ? 1.8 : 1, g.tint('blades'), 0, time * 22 + i, 0.5, 0);
+    for (const [i, b] of g.blades.entries()) put('blade', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, g.gold('blades') ? 2 : 1, g.tint('blades'), 0, time * 22 + i, 0.5, 0);
     for (const [i, w] of g.whirls.entries()) put('blade', route.pose(pose, g.s + w.d, w.x, w.y), 0, 0, 0, 1.3 * Math.min(1, w.left * 4), g.tint('blades'), 0.2, time * 26 + i, 0.5, 0);
     for (const r of g.rings) if (r.wait <= 0) {
       route.pose(pose, g.s + r.d, r.x, r.y);

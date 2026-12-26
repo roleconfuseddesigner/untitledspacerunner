@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BONUSES, type Card, MERGES, mergeName, POWERS, SLOTS, WEAPON_TOP, type WeaponId, WEAPONS } from '../src/demos/cards';
+import { BONUSES, type Card, CHARMS, COPIES, MAGNET, MERGES, mergeName, mergeText, POWERS, SECRETS, SLOTS, SLOW, TOP, type WeaponId, WEAPONS } from '../src/demos/cards';
 import { DAY, Core, MOST, short, START } from '../src/demos/core';
 import { betterGuns, build, gunsCost, newHome, plans, readHome, TOWN } from '../src/demos/town';
 import { STEP } from '../src/demos/flight';
@@ -83,7 +83,10 @@ describe('The new core', () => {
       return { x: b.x - g.x, hits: e.hp < 1e6 };
     };
     expect(shot(0)).toEqual({ x: 0, hits: false });
-    expect(shot(2).hits).toBe(true);
+    // A nudge at first. It only finds them for you at the top.
+    const [one, two, three] = [1, 2, 3].map(shot);
+    expect(one!.x).toBeLessThan(two!.x);
+    expect([one!.hits, three!.hits]).toEqual([false, true]);
   });
   it('counts a weapon up when you pick it again', () => {
     const g = quiet(new Core());
@@ -99,11 +102,11 @@ describe('The new core', () => {
     const names = (): string[] => g.deck.map((c) => c.id);
     expect(names()).not.toContain('wave');
     expect(names()).not.toContain('magnet');
-    arm(g, 'rockets', WEAPON_TOP - 1);
+    arm(g, 'rockets', TOP - 1);
     expect(names()).not.toContain('rockets');
     // Even a full, finished ship gets a hand with something in it.
-    for (const id of ['drones', 'laser', 'blades']) arm(g, id, WEAPON_TOP - 1);
-    for (const id of ['powder', 'lens', 'battery', 'seeker']) add(g, id, 1);
+    for (const id of ['drones', 'laser', 'blades']) arm(g, id, TOP - 1);
+    for (const id of ['powder', 'lens', 'battery', 'seeker']) add(g, id, 2);
     for (let i = 0; i < 30; i++) {
       open(g).levelUp();
       if (g.choice) g.choose(0);
@@ -115,6 +118,9 @@ describe('The new core', () => {
     const g = quiet(new Core());
     g.pickups = [];
     for (const id of ['rockets', 'drones', 'laser', 'blades']) arm(g, id, 2);
+    // Only once both are at the top.
+    expect(g.mergeable).toHaveLength(0);
+    for (const id of ['rockets', 'drones', 'laser', 'blades']) arm(g, id, 1);
     expect(g.mergeable).toHaveLength(6);
     open(g).gain({ sort: 'merge', id: 'rockets', with: 'drones' });
     expect(g.used).toBe(SLOTS - 1);
@@ -144,20 +150,79 @@ describe('The new core', () => {
   it('turns a weapon gold only when it and its bonus are both at the top', () => {
     for (const id of Object.keys(WEAPONS) as WeaponId[]) {
       const g = quiet(new Core()), { bonus, gold } = WEAPONS[id];
-      arm(g, id, WEAPON_TOP);
-      add(g, bonus);
+      arm(g, id, TOP);
+      add(g, bonus, 2);
       expect(g.golden).toEqual([]);
       add(g, bonus);
       expect(g.golden).toEqual([id]);
       open(g).levelUp();
-      expect(g.choice!.options[0]!.name).toBe(gold);
+      // It won't say what it is until you have made it once.
+      expect(g.choice!.options[0]).toMatchObject({ name: 'Unknown', sort: 'Evolve' });
+      expect(JSON.stringify(g.choice!.options)).not.toContain(gold);
       g.choose(0);
       expect(g.gold(id)).toBe(true);
       expect(g.golden).toEqual([]);
-      // Gold can grow without end.
-      expect(g.deck.some((c) => c.id === id)).toBe(true);
+      expect(g.found).toEqual([id]);
+      expect(g.face({ sort: 'gold', id }).name).toBe(gold);
+      expect(g.deck.some((c) => c.id === id)).toBe(false);
     }
     expect(new Set(Object.values(WEAPONS).map((w) => w.bonus)).size).toBe(Object.keys(BONUSES).length);
+  });
+  it('never evolves what is already fused, but a fused weapon keeps what it had', () => {
+    const g = quiet(new Core());
+    for (const id of ['rockets', 'blades']) arm(g, id, TOP);
+    add(g, 'magnet', TOP);
+    open(g).gain({ sort: 'gold', id: 'blades' });
+    expect(g.mergeable).toEqual([['rockets', 'blades']]);
+    open(g).gain({ sort: 'merge', id: 'rockets', with: 'blades' });
+    add(g, 'powder', TOP);
+    expect(g.golden).toEqual([]);
+    expect(g.gold('blades')).toBe(true);
+    expect(g.found).toEqual(['blades', 'blades+rockets']);
+  });
+  it('hides every combination until you have made it once, and gives no hint', () => {
+    const g = quiet(new Core());
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) expect(g.face({ sort: 'weapon', id }).pair).toBeUndefined();
+    for (const id of Object.keys(BONUSES) as (keyof typeof BONUSES)[]) expect(g.face({ sort: 'bonus', id }).pair).toBeUndefined();
+    const fuse = { sort: 'merge', id: 'laser', with: 'wave' } as const;
+    expect(g.face(fuse)).toMatchObject({ name: 'Unknown' });
+    expect(g.face(fuse).text).not.toContain(mergeText('laser', 'wave'));
+    g.known = SECRETS;
+    expect(g.face(fuse).name).toBe(mergeName('laser', 'wave'));
+    expect(g.face(fuse).text).toContain(mergeText('laser', 'wave'));
+    expect(g.face({ sort: 'weapon', id: 'laser' }).pair).toMatchObject({ id: 'lens' });
+  });
+  it('says what each level really gives you', () => {
+    const g = quiet(new Core()), words = ['', 'one', 'two', 'three', 'four', 'five'];
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      const says = [0, 1, 2].map((n) => {
+        if (n) arm(g, id);
+        else g.weapons = [];
+        if (!n && g.count(id) === 0) return g.face({ sort: 'weapon', id }).text;
+        return g.face({ sort: 'weapon', id }).text;
+      });
+      expect(new Set(says).size, id).toBe(3);
+      expect(says[2]!.toLowerCase(), id).toContain(words[COPIES[id][2]]);
+    }
+    for (const id of Object.keys(POWERS) as (keyof typeof POWERS)[]) expect(new Set(POWERS[id].adds).size).toBe(3);
+    expect(POWERS.slow.adds[0]).toContain(`${SLOW[0]} s`);
+    // Short enough to read at a glance.
+    for (const o of [...Object.values(WEAPONS), ...Object.values(BONUSES)]) for (const t of o.adds) expect(t.length, t).toBeLessThan(56);
+    for (const c of Object.values(CHARMS)) expect(c.text.length).toBeLessThan(45);
+  });
+  it('makes every bonus a slope and not a switch', () => {
+    const drawn = (n: number): number => {
+      const h = quiet(new Core()), p = h.pickups[0]!;
+      h.pickups = [p];
+      if (n) add(h, 'magnet', n);
+      Object.assign(p, { kind: 'light', x: h.x + 7, y: h.y, s: h.s + 60 });
+      run(h, 0.5);
+      return p.gone ? 7 : 7 - (p.x - h.x);
+    };
+    const pull = [0, 1, 2, 3].map(drawn);
+    for (let i = 1; i < 4; i++) expect(pull[i]).toBeGreaterThan(pull[i - 1]!);
+    expect(pull[1]).toBeLessThan(3);
+    expect(MAGNET[0].reach).toBeLessThan(10);
   });
   it('deals different cards: weapons first, then a power, then something you own every time', () => {
     const g = quiet(new Core());
@@ -210,7 +275,7 @@ describe('The new core', () => {
       expect(g.ready).toBe(1);
       g.double();
       expect(g.ready, id).toBe(0);
-      run(g, 16);
+      run(g, 20);
       expect(g.ready, id).toBeGreaterThan(0.6);
     }
   });
@@ -231,7 +296,7 @@ describe('The new core', () => {
     const rush = power('rush'), calm = open(rush).haste;
     rush.double();
     expect(open(rush).haste).toBeCloseTo(calm * 3);
-    run(rush, 5);
+    run(rush, 6);
     expect(open(rush).haste).toBe(calm);
     const slow = power('slow'), pace = slow.speed;
     slow.double();
@@ -249,15 +314,15 @@ describe('The new core', () => {
   it('has bonuses that do what they say', () => {
     const g = quiet(new Core());
     g.pickups = [];
-    add(g, 'battery', 2);
+    add(g, 'battery', 3);
     expect(open(g).haste).toBeGreaterThan(1.3);
     g.hull = 1;
-    add(g, 'plating', 2);
-    run(g, 31);
+    add(g, 'plating', 3);
+    run(g, 26);
     expect(g.hull).toBe(2);
     const h = quiet(new Core()), p = h.pickups[0]!;
     h.pickups = [p];
-    add(h, 'magnet', 2);
+    add(h, 'magnet', 3);
     Object.assign(p, { kind: 'light', x: h.x + 16, y: h.y, s: h.s + 80 });
     run(h, 1.4);
     expect(h.carried).toBeGreaterThan(0);
@@ -340,7 +405,7 @@ describe('The new core', () => {
       const g = new Core();
       g.town = TOWN.map((b) => b.id);
       g.start(seed);
-      for (const id of ['rockets', 'drones', 'laser', 'blades', 'wave']) arm(g, id, 5);
+      for (const id of ['rockets', 'drones', 'laser', 'blades', 'wave']) arm(g, id, 3);
       for (let t = 0; t < 90 / STEP && g.phase !== 'lost'; t++) {
         if (g.phase === 'choosing') g.choose(0);
         g.step();

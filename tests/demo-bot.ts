@@ -7,9 +7,9 @@ import { Tail } from '../src/demos/tail';
 import { Wake } from '../src/demos/wake';
 import { Wear } from '../src/demos/wear';
 
-/** Picks like someone with a plan: gold, then merges, then whatever completes what they have. */
+/** Picks like someone with a plan: evolve, then fuse, then whatever completes what they have. */
 const wise = (o: Option[]): number => {
-  const worth = (c: Option): number => (c.sort === 'Gold' ? 9 : c.sort === 'Merge' ? 8 : c.tag === 'Max' ? 6 : c.pair?.has && c.tag !== 'New' ? 5 : c.pair?.has ? 4 : c.tag !== 'New' ? 3 : 1);
+  const worth = (c: Option): number => (c.sort === 'Evolve' ? 9 : c.sort === 'Fuse' ? 8 : c.tag === '3' ? 6 : c.pair?.has && c.tag !== '1' ? 5 : c.pair?.has ? 4 : c.tag !== '1' ? 3 : 1);
   return o.map((c, i) => ({ i, w: worth(c) })).sort((a, b) => b.w - a.w)[0]!.i;
 };
 /** Plays like a person: looks every 0.15 s, aims for the roomiest way through, and wants what the demo rewards. */

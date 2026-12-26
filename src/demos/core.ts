@@ -4,7 +4,7 @@ import { Rng } from '../sim/rng';
 import { Flight, type Block, type Foe, type FoeKind, type LimbId, type Option, type Readout, type Spot, type Traits } from './flight';
 import { ARMOUR, type ArmourId, FEATS, type PartId, PARTS, strikesFor } from './base';
 import { type BuildingId, OPENS } from './town';
-import { BONUS_SLOTS, BONUS_TOP, BONUSES, type BonusId, type Card, type CharmId, CHARMS, GOLD, MERGE_AT, mergeName, POWER_REST, POWER_TOP, type PowerId, POWERS, SLOTS, WEAPON_TOP, type WeaponId, WEAPONS } from './cards';
+import { BATTERY, BONUS_SLOTS, BONUSES, type BonusId, type Card, type CharmId, CHARMS, COPIES, EVOLVED, GOLD, LENS, MAGNET, mergeName, mergeText, NOVA, pairKey, PLATING, POWDER, POWER_REST, type PowerId, POWERS, RAM, RUSH, SEEKER, SLOTS, SLOW, TOP, type WeaponId, WEAPONS } from './cards';
 
 // The new core. Shoot a prize to make its number go up, then grab it before it's
 // gone. What you grab is yours for the whole run. Enemies grow with the clock and
@@ -19,8 +19,6 @@ export const LAST_LIGHT = DAY - 60;
 export const TOWN_LONG = 420;
 /** The most a prize can count up to. */
 export const MOST = 5;
-/** Drawn copies of one weapon. Past this, each one simply hits harder. */
-export const SHOWN = 5;
 /** Where the titan waits, as a share of the stretch. */
 const BOSS = 0.615;
 /** A titan is seen this far off, and comes in to a drum roll. */
@@ -124,6 +122,9 @@ export class Core extends Flight {
   private plateUsed = false;
   /** New cards you can still strike out of the deck in this run. */
   strikes = 0;
+  /** Everything you have ever evolved or fused, and what is new in this run. Until then a card won't say what comes out. */
+  known: readonly string[] = [];
+  found: string[] = [];
   private struckOut = new Set<string>();
   private dealt: { title: string; hand: Card[] } = { title: '', hand: [] };
   /** Seconds since a titan was first seen, or 0. It ends when it is here. */
@@ -185,7 +186,7 @@ export class Core extends Flight {
   protected get swift(): number { return this.homeward ? 90 : this.pacing * (this.slow > 0 ? 0.55 : 1); }
   private get pacing(): number { return 78 + 128 * (this.time / DAY) ** 0.85 + (this.lastLight ? 15 : 0); }
   protected get calm(): number { return this.slow > 0 ? 0.35 : 1; }
-  protected get haste(): number { return (1 + 0.2 * this.bonus('battery')) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1); }
+  protected get haste(): number { return (1 + (BATTERY[this.bonus('battery') - 1] ?? 0)) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1); }
   /** A quick flip on the spot. */
   get loopTime(): number { return 0.42; }
   protected get swarm(): number { return (1 + this.heat * 0.42) * (this.lull > 0 ? 0.6 : 1) * (this.lastLight ? 1.4 : 1); }
@@ -266,7 +267,7 @@ export class Core extends Flight {
   protected begin(): void {
     this.hull = this.most;
     this.gun = { damage: 7, every: 0.12 };
-    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, coming: 0, loot: { claw: 0, horn: 0, heart: 0 }, proved: [], deeds: { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 }, hitBy: new Set(), prowUsed: false, plateUsed: false, strikes: strikesFor(this.feats.length), struckOut: new Set(), metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
+    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, coming: 0, loot: { claw: 0, horn: 0, heart: 0 }, proved: [], deeds: { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 }, hitBy: new Set(), prowUsed: false, plateUsed: false, strikes: strikesFor(this.feats.length), found: [], struckOut: new Set(), metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
     this.shell.clear();
     this.reload = { rockets: 0.4, drones: 0, laser: 0.6, lightning: 0.5, blades: 0, wave: 0 };
     this.harden();
@@ -332,11 +333,11 @@ export class Core extends Flight {
   get barrels(): number { return Math.min(7, 1 + Math.floor(Math.log2(this.might) / 1.6)); }
   /** Straight ahead, always. Only the Seeker bonus bends it. */
   protected fire(): boolean {
-    const p = this.lined, n = this.barrels, curve = this.bonus('seeker');
+    const p = this.lined, n = this.barrels, curve = SEEKER[this.bonus('seeker') - 1], pierce = LENS[this.bonus('lens') - 1] ?? 0;
     if (this.shots.length > 160 || (!p && !this.foes.some((e) => e.d < 150))) return false;
     for (let i = 0; i < n; i++) this.shots.push({
       x: this.x + (i - (n - 1) / 2) * 0.8, y: this.y, d: 2, vx: 0, vy: 0, vd: 270, damage: this.gun.damage / n, life: 0.62, colour: p ? PICKUPS[p.kind].colour : 0xffe6b0,
-      hit: [], homing: curve > 0 && !p, turn: [1, 0.24, 0.1][curve]!, pierce: [0, 1, 3][this.bonus('lens')]!, wide: KIND,
+      hit: [], homing: !!curve && !p, ...curve, pierce, wide: KIND,
     });
     return true;
   }
@@ -374,9 +375,9 @@ export class Core extends Flight {
         b.life = 0;
         this.feed(p, b.damage);
       }
-      const pull = this.bonus('magnet'), off = Math.hypot(p.x - this.x, p.y - this.y);
-      if (pull && d > 0 && d < 70 && off < 8 + pull * 9) {
-        const k = approach(dt, 0.5 / pull);
+      const pull = MAGNET[this.bonus('magnet') - 1], off = Math.hypot(p.x - this.x, p.y - this.y);
+      if (pull && d > 0 && d < 70 && off < pull.reach) {
+        const k = approach(dt, pull.slow) * (1 - (off / pull.reach) ** 2);
         p.x += (this.x - p.x) * k;
         p.y += (this.y - p.y) * k;
       }
@@ -404,8 +405,8 @@ export class Core extends Flight {
       this.say('Shield back', true);
     }
     this.carried += (e.kind === 'titan' ? 30 : e.kind === 'mite' ? 0.15 : 0.4) * this.rate;
-    const n = this.bonus('powder');
-    if (n && e.kind !== 'titan') this.blast(e, 6 + n * 5, 20 * n, {}, e);
+    const burst = POWDER[this.bonus('powder') - 1];
+    if (burst && e.kind !== 'titan') this.blast(e, burst.wide, burst.damage, {}, e);
     if (e.kind !== 'titan') return;
     this.titans++;
     this.loot.heart++;
@@ -444,7 +445,7 @@ export class Core extends Flight {
     this.over = 0;
     if (!beaten) return this.say('It got away');
     this.hull = Math.min(this.most, this.hull + 1);
-    this.deal('Titan down!', true);
+    this.deal('From the titan');
   }
   /** Straight on, unless you flew through one of the turns. */
   private onto(way: Turn | null): void {
@@ -500,8 +501,8 @@ export class Core extends Flight {
     this.breath = BREATH;
     this.level++;
     // The second card of a run gives your double tap something to do.
-    if (this.level === 2 && !this.special) return this.show('Double tap', this.some(POWER_IDS.map((id): Card => ({ sort: 'power', id })), this.hand));
-    this.deal('Level up!', this.level % 4 === 0);
+    if (this.level === 2 && !this.special) return this.show('Choose your double tap', this.some(POWER_IDS.map((id): Card => ({ sort: 'power', id })), this.hand));
+    this.deal('Choose an upgrade');
   }
   private get hand(): number { return this.has('observatory') ? 4 : 3; }
   private some<T>(from: T[], n: number): T[] {
@@ -509,28 +510,30 @@ export class Core extends Flight {
     while (left.length && out.length < n) out.push(...left.splice(Math.floor(this.rng.next() * left.length), 1));
     return out;
   }
-  /** Weapons that could merge now: both grown, and neither merged yet. */
+  /** Weapons that could fuse now: both at the top, and neither fused yet. */
   get mergeable(): [WeaponId, WeaponId][] {
-    const grown = this.weapons.filter((w) => w.n >= (this.has('smith') ? 1 : MERGE_AT) && !this.partner(w.id)), out: [WeaponId, WeaponId][] = [];
+    const grown = this.weapons.filter((w) => w.n >= TOP && !this.partner(w.id)), out: [WeaponId, WeaponId][] = [];
     grown.forEach((a, i) => grown.slice(i + 1).forEach((b) => out.push([a.id, b.id])));
     return out;
   }
-  /** Weapons at the top, with their bonus at the top too. */
-  get golden(): WeaponId[] { return this.weapons.filter((w) => !w.gold && w.n >= WEAPON_TOP && this.bonus(WEAPONS[w.id].bonus) >= BONUS_TOP).map((w) => w.id); }
+  /** Weapons that could evolve now: at the top, with their bonus at the top too. Fusing is final, so never after that. */
+  get golden(): WeaponId[] { return this.weapons.filter((w) => !w.gold && w.n >= TOP && !this.partner(w.id) && this.bonus(WEAPONS[w.id].bonus) >= TOP).map((w) => w.id); }
+  /** Whether you have ever made this. A weapon's name stands for its evolution. */
+  knows(what: string): boolean { return this.known.includes(what) || this.found.includes(what); }
   /** Every ordinary card that would do something for you now. A full ship is never offered more than it can hold. */
   get deck(): Card[] {
     const room = this.used < this.slots, space = this.bonuses.length < BONUS_SLOTS;
     return [
-      ...IDS.filter((id) => (this.count(id) ? this.count(id) < WEAPON_TOP || this.gold(id) : room && (id !== 'lightning' || this.has('storm')) && (id !== 'wave' || this.has('bell')))).map((id): Card => ({ sort: 'weapon', id })),
-      ...BONUS_IDS.filter((id) => (this.bonus(id) ? this.bonus(id) < BONUS_TOP : space)).map((id): Card => ({ sort: 'bonus', id })),
+      ...IDS.filter((id) => (this.count(id) ? this.count(id) < TOP : room && (id !== 'lightning' || this.has('storm')) && (id !== 'wave' || this.has('bell')))).map((id): Card => ({ sort: 'weapon', id })),
+      ...BONUS_IDS.filter((id) => (this.bonus(id) ? this.bonus(id) < TOP : space)).map((id): Card => ({ sort: 'bonus', id })),
       ...(space ? CHARM_IDS.filter((id) => !this.bonus(id) && (this.feats.includes(id) || this.proved.includes(id))).map((id): Card => ({ sort: 'charm', id })) : []),
-      ...(this.special && this.special.n < POWER_TOP ? [{ sort: 'power', id: this.special.id } as Card] : []),
+      ...(this.special && this.special.n < TOP ? [{ sort: 'power', id: this.special.id } as Card] : []),
     ].filter((c) => !this.struckOut.has(c.id));
   }
-  /** Deals a hand. Gold always shows, merges come from titans and every fourth card, and one card always builds on what you have. */
-  private deal(title: string, merges: boolean): void {
+  /** Deals a hand. What can evolve or fuse always shows, and one card always builds on what you have. */
+  private deal(title: string): void {
     const hand: Card[] = this.golden.slice(0, 2).map((id) => ({ sort: 'gold', id })), { deck, hand: size } = this;
-    if (merges) hand.push(...this.some(this.mergeable, 2).map(([a, b]): Card => ({ sort: 'merge', id: a, with: b })));
+    hand.push(...this.some(this.mergeable, Math.max(1, 2 - hand.length)).map(([a, b]): Card => ({ sort: 'merge', id: a, with: b })));
     const take = (from: Card[]): void => {
       const left = from.filter((c) => !hand.some((h) => h.sort === c.sort && h.id === c.id));
       if (hand.length < size && left.length) hand.push(left[Math.floor(this.rng.next() * left.length)]!);
@@ -570,28 +573,33 @@ export class Core extends Flight {
     return true;
   }
   face(c: Card): Option {
-    if (c.sort === 'charm') return { ...CHARMS[c.id], icon: c.id, sort: 'Tall tale', tag: 'New' };
-    const level = (n: number, top: number): string => (n === 0 ? 'New' : n + 1 === top ? 'Max' : `x${n + 1}`);
+    if (c.sort === 'charm') return { ...CHARMS[c.id], icon: c.id, sort: 'Rare', tag: '' };
+    // It says what this very level gives you, and nothing else.
+    const levels = (o: { name: string; adds: readonly [string, string, string]; colour: number }, n: number): Pick<Option, 'name' | 'text' | 'colour' | 'tag'> => ({ name: o.name, text: o.adds[n]!, colour: o.colour, tag: `${n + 1}` });
     if (c.sort === 'gold') {
-      const { gold, goldText, bonus } = WEAPONS[c.id];
-      return { name: gold, text: goldText, colour: GOLD, icon: c.id, sort: 'Gold', gold: true, pair: { id: bonus, has: true } };
+      const w = WEAPONS[c.id], { bonus } = w, known = this.knows(c.id);
+      return { name: known ? w.gold : 'Unknown', text: known ? `${w.goldText}. Hits twice as hard` : `${w.name} and ${BONUSES[bonus].name} are both full. Something new comes of it`, colour: GOLD, icon: c.id, sort: 'Evolve', gold: known, pair: { id: bonus, has: true } };
     }
-    if (c.sort === 'merge') return { name: mergeName(c.id, c.with), text: 'They set each other off. Frees a slot', colour: 0xffffff, icon: c.id, sort: 'Merge', pair: { id: c.with, has: true } };
-    if (c.sort === 'extra') return c.id === 'guns' ? { name: 'Firepower', text: 'Stronger guns', colour: PICKUPS.guns.colour, icon: 'guns', tag: `+${short(this.notch * 4)}`, sort: 'Extra' } : { name: 'Repair', text: 'One shield back', colour: PICKUPS.shield.colour, icon: 'shield', tag: '+1', sort: 'Extra' };
-    if (c.sort === 'power') return { ...POWERS[c.id], icon: c.id, sort: 'Double tap', tag: this.special ? level(this.special.n, POWER_TOP) : '' };
+    if (c.sort === 'merge') {
+      const known = this.knows(pairKey(c.id, c.with));
+      return { name: known ? mergeName(c.id, c.with) : 'Unknown', text: known ? `${mergeText(c.id, c.with)}. Final, and frees a slot` : `${WEAPONS[c.id].name} and ${WEAPONS[c.with].name} become one. Final, and frees a slot`, colour: 0xffffff, icon: c.id, sort: 'Fuse', pair: { id: c.with, has: true } };
+    }
+    if (c.sort === 'extra') return c.id === 'guns' ? { name: 'Firepower', text: `Adds ${short(this.notch * 4)} to your guns`, colour: PICKUPS.guns.colour, icon: 'guns', sort: 'Extra' } : { name: 'Repair', text: 'Mends one shield', colour: PICKUPS.shield.colour, icon: 'shield', sort: 'Extra' };
+    if (c.sort === 'power') return { ...levels(POWERS[c.id], this.special?.n ?? 0), icon: c.id, sort: 'Double tap' };
     if (c.sort === 'bonus') {
+      // Which weapon it belongs to is yours to find out.
       const for_ = IDS.find((id) => WEAPONS[id].bonus === c.id)!;
-      return { ...BONUSES[c.id], icon: c.id, sort: 'Bonus', tag: level(this.bonus(c.id), BONUS_TOP), pair: { id: for_, has: this.count(for_) > 0 } };
+      return { ...levels(BONUSES[c.id], this.bonus(c.id)), icon: c.id, sort: 'Passive', ...(this.knows(for_) ? { pair: { id: for_, has: this.count(for_) > 0 } } : {}) };
     }
-    const { name, text, bonus, gold } = WEAPONS[c.id], on = this.gold(c.id);
-    return { name: on ? gold : name, text, colour: this.tint(c.id), icon: c.id, sort: 'Weapon', tag: on ? `x${this.count(c.id) + 1}` : level(this.count(c.id), WEAPON_TOP), ...(on ? { gold: true } : { pair: { id: bonus, has: this.bonus(bonus) > 0 } }) };
+    const { bonus } = WEAPONS[c.id];
+    return { ...levels(WEAPONS[c.id], this.count(c.id)), icon: c.id, sort: 'Weapon', ...(this.knows(c.id) ? { pair: { id: bonus, has: this.bonus(bonus) > 0 } } : {}) };
   }
   /** Something named hit something. Anything linked to it goes off there. */
   protected landed(by: string, e: Spot): void {
     if (by === 'rockets' && this.gold('rockets')) for (let i = 0; i < 2; i++) this.shoot({ x: e.x, y: e.y, d: e.d }, 9, { bomb: true }, GOLD, true, 30, 'spark');
     for (const l of this.links) {
       if (l.from !== by || l.rest > 0) continue;
-      l.rest = LINK_REST;
+      l.rest = LINK_REST * (this.has('smith') ? 0.5 : 1);
       this.setOff(l.to, { x: e.x, y: e.y, d: e.d });
     }
   }
@@ -636,9 +644,10 @@ export class Core extends Flight {
     }
   }
 
-  /** How many of a weapon you see, and how much harder each hits past that. */
-  shown(id: WeaponId): number { return Math.min(SHOWN, this.count(id)); }
-  private heft(id: WeaponId): number { return this.count(id) ? (this.count(id) / this.shown(id)) * (this.gold(id) ? 1.7 : 1) : 1; }
+  /** How many of a weapon you have, and how hard each one hits. */
+  shown(id: WeaponId): number { return COPIES[id][this.count(id) - 1] ?? 0; }
+  private heft(id: WeaponId): number { return this.gold(id) ? EVOLVED : 1; }
+  private find(what: string): void { if (!this.knows(what)) this.found.push(what); }
 
   private gain(c: Card): void {
     let colour = 0xffffff, big = 1;
@@ -661,17 +670,18 @@ export class Core extends Flight {
       if (this.special) this.special.n++;
       else {
         this.special = { id: c.id, n: 1 };
-        this.say(`Double tap: ${POWERS[c.id].name}`, true);
       }
       this.ready = 1;
       ({ colour } = POWERS[c.id]);
     } else if (c.sort === 'gold') {
       this.weapons.find((w) => w.id === c.id)!.gold = true;
-      this.say(`${WEAPONS[c.id].gold}!`, true);
+      this.find(c.id);
+      this.say(WEAPONS[c.id].gold, true);
       [colour, big] = [GOLD, 4];
     } else if (c.sort === 'merge') {
       this.links.push({ from: c.id, to: c.with, rest: 0 }, { from: c.with, to: c.id, rest: 0 });
-      this.say(`${mergeName(c.id, c.with)}! One slot free`, true);
+      this.find(pairKey(c.id, c.with));
+      this.say(mergeName(c.id, c.with), true);
       big = 4;
     } else if (c.id === 'guns') this.strengthen(this.firepower + this.notch * 4);
     else this.hull = Math.min(this.most, this.hull + 1);
@@ -713,12 +723,12 @@ export class Core extends Flight {
     const { id, n } = special, { colour } = POWERS[id];
     this.fx('power', this.me, n, colour);
     if (id === 'ram') {
-      this.boost = 1.1 + n * 0.4;
+      this.boost = RAM[n - 1]!;
       this.safe = Math.max(this.safe, this.boost + 0.2);
     } else if (id === 'nova') {
-      this.sweep(70 + 60 * n, colour);
-    } else if (id === 'rush') this.rush = 3 + n;
-    else this.slow = 2.5 + n;
+      this.sweep(NOVA[n - 1]!, colour);
+    } else if (id === 'rush') this.rush = RUSH[n - 1]!;
+    else this.slow = SLOW[n - 1]!;
     return true;
   }
   /** Clears every shot and hits everything in sight. */
@@ -755,7 +765,7 @@ export class Core extends Flight {
 
   private ripple(wait: number): void { this.rings.push({ ...this.me, d: 3, wait, hit: [], wide: this.gold('wave') ? 22 : 15 }); }
   /** Armour that mends, if you go a while without a scratch. */
-  get mending(): number { return [Infinity, 50, 30][this.bonus('plating')]!; }
+  get mending(): number { return PLATING[this.bonus('plating') - 1] ?? Infinity; }
 
   protected tick(dt: number): void {
     this.lull = Math.max(0, this.lull - dt);
@@ -819,7 +829,7 @@ export class Core extends Flight {
       o.y += (this.y + to.y - o.y) * k;
       o.d = 1;
     });
-    if (due('drones', this.gold('drones') ? 0.17 : 0.3)) for (const o of this.drones) this.shoot(o, 5.5 * this.heft('drones'), {}, this.tint('drones'), this.gold('drones'), 0, 'drones');
+    if (due('drones', this.gold('drones') ? 0.15 : 0.3)) for (const o of this.drones) this.shoot(o, 5.5 * this.heft('drones'), {}, this.tint('drones'), this.gold('drones'), 0, 'drones');
 
     // The beam lasts a moment, so you can sweep it across things.
     if (due('laser', 2.1)) {
@@ -840,19 +850,19 @@ export class Core extends Flight {
         for (const p of this.pickups) if (!p.gone && p.s > this.s && p.s < this.s + 130 && Math.hypot(p.x - x, p.y - this.y) < 4) this.feed(p, 60 * dt);
       }
     }
-    if (due('lightning', 1)) for (let i = 0; i < (this.gold('lightning') ? 2 : 1); i++) this.jump({ ...me, d: 2 + i * 45 }, this.shown('lightning') + 1);
-    if (this.gold('wave') && due('wave', 1.1)) this.ripple(0);
+    if (due('lightning', 1)) for (let i = 0; i < (this.gold('lightning') ? 2 : 1); i++) this.jump({ ...me, d: 2 + i * 45 }, this.shown('lightning'));
+    if (this.gold('wave') && due('wave', 1)) this.ripple(0);
     for (const w of this.whirls) w.left -= dt;
     this.whirls = this.whirls.filter((w) => w.left > 0);
     for (const b of [...this.blades, ...this.whirls]) {
-      for (const e of this.foes) if (Math.hypot(e.x - b.x, e.y - b.y, e.d - b.d) < e.r + (this.gold('blades') ? 4.6 : 2.6)) {
+      for (const e of this.foes) if (Math.hypot(e.x - b.x, e.y - b.y, e.d - b.d) < e.r + (this.gold('blades') ? 5.2 : 2.6)) {
         e.hp -= 95 * this.heft('blades') * dt;
         if (e.kind === 'titan') this.chip(e, 95 * this.heft('blades') * dt, b);
         e.flash = 1;
         if (this.rng.next() < dt * 24) this.fx('hit', e, 1);
         this.landed('blades', e);
       }
-      for (const o of this.bullets) if (o.life > 0 && Math.hypot(o.x - b.x, o.y - b.y, o.d - b.d) < (this.gold('blades') ? 5 : 3)) {
+      for (const o of this.bullets) if (o.life > 0 && Math.hypot(o.x - b.x, o.y - b.y, o.d - b.d) < (this.gold('blades') ? 6 : 3)) {
         o.life = 0;
         this.fx('hit', o, 1);
       }

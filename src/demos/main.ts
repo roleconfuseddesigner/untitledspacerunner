@@ -105,6 +105,10 @@ const keep = (g: Core): void => {
     home.feats.push(id);
     more = true;
   }
+  for (const what of g.found) if (!home.found.includes(what)) {
+    home.found.push(what);
+    more = true;
+  }
   if (!more) return;
   had = { ...g.loot };
   saveHome();
@@ -214,6 +218,7 @@ function begin(i: number): void {
     game.town = home.built;
     game.armour = [...home.armour];
     game.feats = [...home.feats];
+    game.known = [...home.found];
     had = { claw: 0, horn: 0, heart: 0 };
     endCut($('cut'));
     game.fresh = fresh;
@@ -283,8 +288,8 @@ const pick = (i: number): void => {
     thumb.reset();
     screens();
     // Gold and merges are the big moments of a run, so the world waits and watches.
-    if (o.gold || o.sort === 'Merge') {
-      cutIn($('cut'), { text: o.name, small: o.gold ? 'Gold' : 'Merged', colour: o.gold ? 0xffa31a : 0xff3a7a, art: o.sort === 'Merge' ? [o.icon!, o.pair!.id] : [`${o.icon}-gold`] });
+    if (o.sort === 'Evolve' || o.sort === 'Fuse') {
+      cutIn($('cut'), { text: o.name, small: o.gold ? 'Gold' : 'Merged', colour: o.gold ? 0xffa31a : 0xff3a7a, art: o.sort === 'Fuse' ? [o.icon!, o.pair!.id] : [`${o.icon}-gold`] });
       hold = (CUT_MS.full - 180) / 1000;
     }
   };

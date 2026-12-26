@@ -29,8 +29,8 @@ export function sheet(f: Face, attrs: string, turn: number, i: number): string {
 export const lean = (i: number, n: number): number => (n === 3 ? [-3.5, 0.4, 3.5][i]! : i % 2 ? 2 : -2.2);
 
 export function pickCard(o: Option, i: number, n: number): string {
-  const merge = o.sort === 'Merge', icon = o.icon ?? '';
-  const crest = o.sort === 'Gold' ? '★' : o.tag ? o.tag.replace(/^x/, '') : drawing(merge ? 'merge' : icon);
+  const merge = o.sort === 'Fuse', icon = o.icon ?? '';
+  const crest = o.sort === 'Evolve' ? '★' : o.tag ? o.tag : drawing(merge ? 'merge' : icon);
   return sheet({
     name: o.name, text: o.text, colour: o.colour, gold: o.gold, ribbon: o.sort ?? '', crest,
     art: merge ? [icon, o.pair!.id] : [o.gold ? `${icon}-gold` : icon],

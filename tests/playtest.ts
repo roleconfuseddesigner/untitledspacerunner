@@ -1,5 +1,5 @@
 import { TOWN } from '../src/demos/town';
-import { WEAPONS, type WeaponId } from '../src/demos/cards';
+import { SECRETS, WEAPONS, type WeaponId } from '../src/demos/cards';
 import { STEP } from '../src/demos/flight';
 import { play, wildCore } from './demo-bot';
 
@@ -23,6 +23,8 @@ export interface Report {
 export function session(player: Player, seed: number): Report {
   const g = wildCore(), p = PLAYERS[player];
   g.town = TOWN.slice(0, p.town).map((b) => b.id);
+  // People with a plan have found the combinations already.
+  if (p.plan) g.known = SECRETS;
   const r: Report = { player, seed, time: 0, home: false, cards: [], gold: null, merge: null, golds: 0, merges: 0, hits: [], prizes: 0, taken: 0, titans: 0, peakShots: 0, peakFoes: 0, quiet: 0, extras: 0, powers: 0, ready: 0, weapons: [], might: [], idle: 0 };
   let hull = 0, calm = 0, wasReady = true;
   const seen = new Set<object>();
@@ -71,8 +73,8 @@ export function sum(all: Report[]): string {
     out.push(`\n${player} (${a.length} runs)`,
       `  length  worst tenth ${clock(mid(a.map((r) => r.time), 0.1))}, middle ${clock(mid(a.map((r) => r.time)))}, best tenth ${clock(mid(a.map((r) => r.time), 0.9))}, home by sunset ${pc(a.filter((r) => r.home).length / a.length)}`,
       `  cards   first at ${clock(mid(a.map((r) => r.cards[0]!)))}, then every ${mid(gaps).toFixed(0)} s (slowest tenth ${mid(gaps, 0.9).toFixed(0)} s), ${(a.reduce((n, r) => n + r.cards.length, 0) / a.length).toFixed(1)} a run, filler ${(a.reduce((n, r) => n + r.extras, 0) / a.length).toFixed(1)}`,
-      `  gold    ${pc(a.filter((r) => r.gold !== null).length / a.length)} of runs, first at ${clock(mid(a.flatMap((r) => r.gold ?? [])))}, ${(a.reduce((n, r) => n + r.golds, 0) / a.length).toFixed(1)} a run`,
-      `  merges  ${pc(a.filter((r) => r.merge !== null).length / a.length)} of runs, first at ${clock(mid(a.flatMap((r) => r.merge ?? [])))}, ${(a.reduce((n, r) => n + r.merges, 0) / a.length).toFixed(1)} a run`,
+      `  evolved ${pc(a.filter((r) => r.gold !== null).length / a.length)} of runs, first at ${clock(mid(a.flatMap((r) => r.gold ?? [])))}, ${(a.reduce((n, r) => n + r.golds, 0) / a.length).toFixed(1)} a run`,
+      `  fused   ${pc(a.filter((r) => r.merge !== null).length / a.length)} of runs, first at ${clock(mid(a.flatMap((r) => r.merge ?? [])))}, ${(a.reduce((n, r) => n + r.merges, 0) / a.length).toFixed(1)} a run`,
       `  power   used ${(a.reduce((n, r) => n + r.powers, 0) / (a.reduce((n, r) => n + r.time, 0) / 60)).toFixed(1)} times a minute`,
       `  prizes  ${pc(a.reduce((n, r) => n + r.taken, 0) / a.reduce((n, r) => n + r.prizes, 0))} caught. Titans beaten ${(a.reduce((n, r) => n + r.titans, 0) / a.length).toFixed(1)} a run`,
       `  hits    ${Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${pc(n / hits.length)}`).join(', ')}. Straight after another: ${pc(twice / Math.max(1, hits.length))}`,

@@ -54,6 +54,8 @@ export interface Shot extends Traits { x: number; y: number; d: number; vx: numb
   pierce?: number;
   /** How sharply it curves, in seconds. Only if it is homing. */
   turn?: number;
+  /** How far off its line it may look, in radians. It curves less the further off they are. */
+  cone?: number;
   /** A little extra width, to be kind to your aim. */
   wide?: number }
 export interface Spot { x: number; y: number; d: number }
@@ -581,7 +583,8 @@ export abstract class Flight {
       if (p.homing) {
         const t = this.nearest(p, 120);
         if (t) {
-          const dx = t.x - p.x, dy = t.y - p.y, dd = t.d - p.d, n = Math.hypot(dx, dy, dd) || 1, v = Math.hypot(p.vx, p.vy, p.vd), k = approach(dt, p.turn ?? 0.1);
+          const dx = t.x - p.x, dy = t.y - p.y, dd = t.d - p.d, n = Math.hypot(dx, dy, dd) || 1, v = Math.hypot(p.vx, p.vy, p.vd) || 1;
+          const off = p.cone ? Math.acos(clamp((dx * p.vx + dy * p.vy + dd * p.vd) / (n * v), -1, 1)) / p.cone : 0, k = off < 1 ? approach(dt, p.turn ?? 0.1) * (1 - off * off) : 0;
           p.vx += ((dx / n) * v - p.vx) * k;
           p.vy += ((dy / n) * v - p.vy) * k;
           p.vd += ((dd / n) * v - p.vd) * k;
