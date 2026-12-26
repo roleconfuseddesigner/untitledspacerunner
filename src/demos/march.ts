@@ -440,6 +440,8 @@ export class Bellwether implements Boss {
       this.exit = this.stage === 'inside' ? g.s + g.speed * 0.42 : AWAY;
       if (this.stage !== 'inside') this.mouth = AWAY;
       this.go('out');
+      const word = g.words.find((w) => w.text === 'Titan down');
+      if (word) word.text = `${this.name} falls`;
       g.safe = Math.max(g.safe, 2);
       for (const w of this.works) Object.assign(w.block!, { s0: AWAY, s1: AWAY });
       for (const k of [0, 1] as const) g.fx('slam', { x: k ? 9 : -9, y: 18, d: 40 }, 8, 0xffb14a);

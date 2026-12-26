@@ -53,11 +53,13 @@ describe('the machines', () => {
   it('always leave the middle open', () => {
     for (const seed of SEEDS) {
       const { g, m } = begin(seed);
+      let least = Infinity;
       expect(m.walkers.length).toBeGreaterThan(1);
       for (const w of m.walkers) for (let t = 0; t < 40; t += 0.35) for (let s = w.s0 - 40; s < w.s0 + 420; s += 9) for (const y of [4, 20, 40]) {
         const mine = { ...w, since: 0 };
-        for (const k of [0, 1] as const) expect(legGap(legAt(mine, k, t), w.x, y, s)).toBeGreaterThan(4);
+        for (const k of [0, 1] as const) least = Math.min(least, legGap(legAt(mine, k, t), w.x, y, s));
       }
+      expect(least).toBeGreaterThan(4);
       expect(g.phase).toBe('running');
     }
   });

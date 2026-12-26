@@ -244,7 +244,7 @@ export class MarchView implements RealmView {
       return { x: c * 15, y: GALLERY.middle + n * 13, d: 34 + Math.random() * 30, vx: c * (26 + 20 * Math.random()), vy: n * 24 + 9, vd: 30 + 40 * Math.random(), turn: turn, spin: any() * 9, w: 2 + Math.random() * 5, h: 0.8 + Math.random() * 1.8 };
     });
     this.at.sparks.shake = 1.3;
-    this.at.sparks.flash = Math.max(this.at.sparks.flash, 0.7);
+    this.at.sparks.flash = Math.max(this.at.sparks.flash, 0.5);
   }
   private debris(g: Core, dt: number): void {
     for (const o of this.wrecks) {
