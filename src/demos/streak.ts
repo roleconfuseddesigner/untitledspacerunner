@@ -28,7 +28,7 @@ export const CARDS: Record<string, { name: string; text: string; colour: number 
 export class Streak extends Flight {
   readonly length = 7600;
   readonly hints = ['Fly close to things. Risk builds the streak', 'Double tap to cash in', 'Hit something and the streak is gone', 'Beat the score before the line'];
-  protected titanAt = 0.8;
+  titanAt = 0.8;
   points = 0;
   times = 1;
   score = 0;

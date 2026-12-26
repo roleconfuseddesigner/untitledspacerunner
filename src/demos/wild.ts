@@ -5,10 +5,11 @@ import type { Block } from './flight';
 // each one is something that belongs there, and each asks for a different move.
 // Everything here is rules only. The drawing follows these shapes.
 
-export type Thing = 'rock' | 'tree' | 'geyser' | 'fall' | 'bridge' | 'worm' | 'log' | 'island' | 'gate';
+export type Thing = 'rock' | 'tree' | 'geyser' | 'fall' | 'bridge' | 'worm' | 'log' | 'island' | 'gate' | 'coil' | 'drum' | 'pylon' | 'strut';
 export const THINGS: Record<Thing, { name: string; /** Water and worms stay where they are when you hit them. */ breaks: boolean }> = {
   rock: { name: 'Rock', breaks: true }, tree: { name: 'A giant tree', breaks: true }, geyser: { name: 'A geyser', breaks: false }, fall: { name: 'A waterfall', breaks: false },
   bridge: { name: 'A bridge', breaks: true }, worm: { name: 'A void worm', breaks: false }, log: { name: 'A fallen tree', breaks: true }, island: { name: 'A floating rock', breaks: true }, gate: { name: 'An old gate', breaks: true },
+  coil: { name: 'A copper coil', breaks: false }, drum: { name: 'A copper coil', breaks: false }, pylon: { name: 'An iron mast', breaks: false }, strut: { name: 'An iron leg', breaks: false },
 };
 
 /** A worm leaps out of the cloud on one side and dives back in on the other. */
@@ -25,6 +26,11 @@ export function wormAt(w: Worm, d: number, i: number): { x: number; y: number; p
   };
 }
 
+/** Upright round things, and one that lies along the way. Exactly as round as they look. */
+const UPRIGHT = new Set<Thing | undefined>(['coil', 'pylon', 'strut']);
+/** Things the Standing Storm draws itself. */
+export const METAL = new Set<Thing | undefined>(['coil', 'drum', 'pylon', 'strut']);
+
 /** Room between a point and one thing. Below 0 is inside it. */
 export function gapTo(b: Block, x: number, y: number, s: number): number {
   const along = Math.max(b.s0 - s, s - b.s1, 0);
@@ -38,10 +44,13 @@ export function gapTo(b: Block, x: number, y: number, s: number): number {
     return gap;
   }
   if (b.log) return Math.hypot((y - b.log.y - b.log.lean * x) * Math.cos(Math.atan(b.log.lean)), s - (b.s0 + b.s1) / 2) - b.log.r;
+  const cx = (b.x0 + b.x1) / 2, r = (b.x1 - b.x0) / 2;
+  if (UPRIGHT.has(b.kind)) return Math.hypot(Math.max(0, Math.hypot(x - cx, s - (b.s0 + b.s1) / 2) - r), Math.max(b.y0 - y, y - b.y1, 0));
+  if (b.kind === 'drum') return Math.hypot(Math.max(0, Math.hypot(x - cx, y - (b.y0 + b.y1) / 2) - r), along);
   return Math.hypot(Math.max(b.x0 - x, x - b.x1, 0), Math.max(b.y0 - y, y - b.y1, 0), along);
 }
 
-type Scene = 'bridge' | 'worm' | 'geysers' | 'fall' | 'trees' | 'log' | 'islands' | 'gate' | 'headland' | 'ridge' | 'teeth';
+type Scene = 'bridge' | 'worm' | 'geysers' | 'fall' | 'trees' | 'log' | 'islands' | 'gate' | 'headland' | 'ridge' | 'teeth' | 'coils' | 'drum' | 'pylons';
 /** What each land deals. Every one comes up before any comes back. */
 const DEALS: Scene[][] = [
   ['bridge', 'worm', 'geysers', 'fall', 'trees', 'log', 'islands', 'gate', 'headland', 'ridge'],
@@ -50,8 +59,10 @@ const DEALS: Scene[][] = [
   ['islands', 'gate', 'worm', 'bridge', 'islands', 'headland', 'log', 'geysers'],
   // The Drowned City, then the Standing Storm.
   ['bridge', 'gate', 'fall', 'headland', 'islands', 'log', 'gate'],
-  ['bridge', 'islands', 'gate', 'ridge', 'headland', 'log'],
+  ['drum', 'coils', 'pylons', 'drum', 'gate', 'coils', 'pylons', 'bridge', 'coils', 'drum', 'ridge'],
 ];
+/** The copper of the Standing Storm, in metres. */
+export const COIL = { r: 5.6, low: 24, high: 34 } as const, DRUM = { r: 5.2, long: 62 } as const;
 const CAVE: Scene[] = ['headland', 'ridge', 'teeth'];
 
 export type Add = (kind: Thing, x0: number, x1: number, y0: number, y1: number, s: number, long: number, more?: Partial<Block>) => void;
@@ -110,6 +121,23 @@ export class Wild {
       add('gate', x - r - 8, x + r + 8, y + r, y + r + 5.6, s - 0.4, long + 0.8);
       add('gate', x - r, x + r, 0, y - r, s + 0.6, long - 1.2);
       hole(x, y, s + long / 2, r);
+    } else if (scene === 'coils') {
+      // Two copper columns. Skim one, thread between, or go over.
+      for (const k of [-1, 1]) {
+        const x = k * w * rng.range(0.38, 0.5), r = COIL.r;
+        add('coil', x - r, x + r, 0, rng.next() < 0.5 ? COIL.high : COIL.low, s + (k > 0 ? rng.range(0, 34) : 0), r * 2);
+      }
+    } else if (scene === 'drum') {
+      // One long coil lying along the way, on two legs: the longest skim there is.
+      const x = side * w * rng.range(0.18, 0.55), y = rng.range(16, 27), { r, long } = DRUM;
+      add('drum', x - r, x + r, y - r, y + r, s, long);
+      for (const at of [0.2, 0.8]) add('strut', x - 1.5, x + 1.5, 0, y - r + 0.4, s + long * at - 1.5, 3);
+    } else if (scene === 'pylons') {
+      const flip = rng.next() < 0.5 ? -1 : 1;
+      for (const [i, k] of [-0.62, 0.04, 0.66].entries()) {
+        const x = flip * k * w + rng.range(-2, 2);
+        add('pylon', x - 1.9, x + 1.9, 0, 66, s + i * 26, 3.8);
+      }
     } else if (scene === 'headland') {
       const [x0, x1] = across(rng.range(-4, 6), w + 16);
       add('rock', x0, x1, 0, cave ? roof + 4 : TALL, s, rng.range(7, 13));

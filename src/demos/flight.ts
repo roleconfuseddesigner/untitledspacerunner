@@ -42,6 +42,8 @@ export interface Foe {
   holds: string;
   /** Nothing can hurt it while this is set. */
   shut?: boolean;
+  /** It can't fall below this share of its health yet. */
+  least?: number;
 }
 const FOES: Record<FoeKind, { hp: number; r: number; name: string }> = {
   mite: { hp: 14, r: 1.7, name: 'A dart' }, gunner: { hp: 46, r: 2.4, name: 'A gunner' }, ram: { hp: 56, r: 2.5, name: 'A charger' },
@@ -144,7 +146,7 @@ export abstract class Flight {
   protected get haste(): number { return 1; }
   protected get calm(): number { return 1; }
   /** Where the big one waits. */
-  protected titanAt = 0.8;
+  titanAt = 0.8;
 
   start(seed: number): void {
     this.rng = new Rng(seed);
@@ -345,6 +347,7 @@ export abstract class Flight {
     this.fight(dt);
     this.tick(dt);
     for (const [e, hp] of shut) e.hp = Math.max(e.hp, hp);
+    for (const e of this.foes) if (e.least) e.hp = Math.max(e.hp, e.max * e.least);
     for (const e of this.foes) if (e.hp <= 0) this.kill(e);
     this.foes = this.foes.filter((e) => e.hp > 0 && e.d > -14);
     if (this.phase === 'running' && this.length > 0 && this.s >= this.length) this.phase = 'won';

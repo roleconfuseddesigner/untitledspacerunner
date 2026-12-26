@@ -21,6 +21,8 @@ export interface Boss {
 }
 
 export interface Realm {
+  /** Where its caves start, as shares of a stretch. Unset, the usual two. */
+  caves?: readonly number[];
   /** A fresh stretch lies ahead. `g.blocks` are laid, `g.s` is 0. */
   lay?(g: Core): void;
   /** Once a step, after the ship and the fight. */

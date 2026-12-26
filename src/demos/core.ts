@@ -24,6 +24,7 @@ export const TOWN_LONG = 420;
 export const MOST = 5;
 /** Where the titan waits, as a share of the stretch. */
 const BOSS = 0.615;
+const CAVES: readonly number[] = [0.17, 0.42];
 /** When the drums beat, in seconds. On the last one it is here. */
 export const DRUMS: readonly number[] = [0, 0.7, 1.4, 1.85, 2.2, 2.45, 2.85];
 const CHARM_IDS = Object.keys(CHARMS) as CharmId[], STONES = new Set(Object.values(THINGS).map((t) => t.name));
@@ -90,8 +91,8 @@ export interface Ring { x: number; y: number; d: number; wait: number; hit: numb
 export class Core extends Flight {
   length = FIRST;
   readonly hints = ['Shoot a number to make it grow', 'Then fly into it', 'Flick sideways to roll through shots', 'When the ship flares, double tap'];
-  protected titanAt = BOSS;
-  protected caveAt = [0.17, 0.42];
+  titanAt = BOSS;
+  protected caveAt = CAVES;
   protected giant = 0.72;
   protected tough = 0;
   /** Stretches flown. */
@@ -283,10 +284,15 @@ export class Core extends Flight {
     this.clear = OPENING;
     this.length = FIRST;
     this.land = 0;
-    this.realm = this.wild ? realmOf(0) : null;
+    this.enter(0);
     this.opening = true;
     super.start(seed);
     this.opening = false;
+  }
+  private enter(land: number): void {
+    this.realm = this.wild ? realmOf(land) : null;
+    this.caveAt = this.realm?.caves ?? CAVES;
+    this.titanAt = BOSS;
   }
   protected begin(): void {
     this.hull = this.most;
@@ -595,11 +601,12 @@ export class Core extends Flight {
       this.deep = 1;
       this.turns++;
       this.land = way.land;
-      this.realm = this.wild ? realmOf(way.land) : null;
+      this.enter(way.land);
       this.lull = 16;
     } else {
       this.deep++;
     }
+    this.titanAt = BOSS;
     this.ploughed = false;
     this.surge = 0;
     this.parting = null;

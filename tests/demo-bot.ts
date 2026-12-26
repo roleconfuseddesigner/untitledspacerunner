@@ -2,6 +2,7 @@ import { STEP, type Flight, type Option } from '../src/demos/flight';
 import { gapTo } from '../src/demos/wild';
 import { Core } from '../src/demos/core';
 import { Rng } from '../src/sim/rng';
+import { Storm, STRIKE } from '../src/demos/storm';
 import { Streak } from '../src/demos/streak';
 import { Tail } from '../src/demos/tail';
 import { Wake } from '../src/demos/wake';
@@ -50,6 +51,7 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
           const s = -b.d / b.vd, gap = Math.hypot(b.x + b.vx * s - p.x, b.y + b.vy * s - p.y);
           if (gap < extra + 2) c += 60 * skill;
         }
+        if (g instanceof Core && g.realm instanceof Storm) for (const o of g.realm.strikes) if (!o.done && o.brew > 0 && Math.abs(o.x - p.x) < STRIKE.red + 1.5) c += 130 * skill;
         for (const e of g.foes) if (e.mode === 'charge' && Math.hypot(e.aim.x - p.x, e.aim.y - p.y) < e.r + extra + 2) c += 80 * skill;
         for (const w of want) c += Math.min(30, Math.hypot(w.x - p.x, w.y - p.y)) * w.pull;
         if (g instanceof Streak) {
