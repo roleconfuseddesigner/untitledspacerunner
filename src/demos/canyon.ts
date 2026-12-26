@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, cameraPosition, clamp, dot, float, Fn, fract, length, max, mix, normalize, normalView, normalWorld, positionLocal, positionView, positionWorld, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, attribute, cameraPosition, clamp, dot, float, Fn, fract, length, max, mix, normalGeometry, normalize, normalView, normalWorld, positionGeometry, positionLocal, positionView, positionWorld, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { band } from '../render/ink';
 import type { Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
@@ -11,7 +11,7 @@ import type { Flight } from './flight';
 import { leaves, mist, skyline } from './paint';
 import { Mason, roll } from './mason';
 import type { Mood } from './route';
-import { STRIDE, walker } from './walker';
+import type { Realm } from './realm';
 
 // The painted look. The same route, dressed: dark rock up close, three layers
 // of haze, no ground, old arches overhead and leaves on every ledge. Nothing
@@ -215,8 +215,6 @@ export class Canyon {
   private readonly shelf: Crowd;
   private readonly spire: Crowd;
   private readonly arch: Crowd;
-  /** The machines of the march, in the drawn look only. */
-  private readonly walker: Crowd | null;
   private readonly boulder: Crowd;
   private readonly trunk: Crowd;
   private readonly terrace: Crowd;
@@ -240,7 +238,6 @@ export class Canyon {
     this.shelf = new Crowd(scene, shelf(), this.rock, 30, 560);
     this.spire = new Crowd(scene, spire(), this.rock, 30, 900);
     this.arch = new Crowd(scene, arch(), this.rock, 8, 1000);
-    this.walker = this.drawn ? new Crowd(scene, walker(), this.ironLook(), 7, 1300) : null;
     this.boulder = new Crowd(scene, boulder(), this.rock, 60, 480);
     this.trunk = new Crowd(scene, trunk(), this.rock, 60, 380);
     this.terrace = new Crowd(scene, new Mason(new Rng(41)).column(0, 0, 13.5, [[-34, 0.7], [-9, 0.92], [-3, 0.9], [-2.4, 1.04], [0, 1]], { sides: 8, rough: 0.1 }).geometry(), this.rock, 190, 460);
@@ -315,12 +312,13 @@ export class Canyon {
       const grown = smoothstep(0.5, 0.74, n.y.mul(mark.y).add(tone.sub(0.5).mul(0.35))) as Shader;
       return mix(paint, mix(leaf, bloom, smoothstep(0.3, 0.75, fine.a.mul(0.6).add(tone.mul(0.5)))).mul(0.8), grown) as Shader;
   }
-  /** Worn machines: pale plate, dark iron, lamps, cloth and brass. The second mark says which. */
-  private ironLook(): THREE.Material {
+  /** Worn machines: pale plate, dark iron, lamps, cloth and brass. The second mark says which. Drawn with `Parts`, whose extra number turns one red when it stands on your line. */
+  ironLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false });
     m.colorNode = Fn(() => {
-      const { dark, haze, carved, edge, bloom, leaf, sun } = this.tint, mark: Shader = attribute('mark', 'vec2'), n = normalize(normalWorld) as Shader, p = positionWorld as Shader, away = length(p.sub(cameraPosition)) as Shader;
-      const is = (k: number): Shader => step(abs(mark.y.sub(k)), 0.5) as Shader, side = normalize(vec2(n.z, n.x.negate()).add(vec2(1e-4, 0))) as Shader, flat = step(0.72, abs(n.y)) as Shader;
+      const { dark, haze, carved, edge, bloom, leaf, sun } = this.tint, mark: Shader = attribute('mark', 'vec2'), n = normalize(normalWorld) as Shader, p = positionGeometry as Shader, own = normalGeometry as Shader, away = length((positionWorld as Shader).sub(cameraPosition)) as Shader;
+      // Painted on in the machine's own metres, so nothing slides when it moves.
+      const is = (k: number): Shader => step(abs(mark.y.sub(k)), 0.5) as Shader, side = normalize(vec2(own.z, own.x.negate()).add(vec2(1e-4, 0))) as Shader, flat = step(0.72, abs(own.y)) as Shader;
       const at = mix(vec2(dot(p.xz, side), p.y), p.xz, flat) as Shader, big: Shader = texture(stoneTexture(), at.div(34)), fine: Shader = texture(stoneTexture(), at.div(13).add(0.4)), run: Shader = texture(stoneTexture(), vec2(at.x.div(11), at.y.div(120)));
       const facing = dot(n, this.key).add(big.r.sub(0.5).mul(0.34)) as Shader, seen = smoothstep(520, 90, away) as Shader;
       // Riveted sheets, laid like brick.
@@ -332,7 +330,8 @@ export class Canyon {
       const cloth = band(leaf, bloom, facing.add(big.a.sub(0.5).mul(0.5)), 0.08) as Shader, brass = band(band(vec3(0.02, 0.011, 0.012), vec3(0.085, 0.043, 0.026), facing.add(fine.a.sub(0.5).mul(0.3)), 0.02), vec3(0.27, 0.13, 0.055), facing.add(fine.a.sub(0.5).mul(0.4)), 0.5).add(edge.mul(smoothstep(0.6, 0.7, facing)).mul(0.4)) as Shader;
       const worn = mix(mix(mix(plate, iron, is(1)), cloth, is(3)), brass, is(4)).mul(mix(mark.x, float(1), is(3))) as Shader;
       const lamps = mix(edge, sun, 0.12).mul(1.25) as Shader;
-      return mix(this.hazed(worn, 70, 1150), lamps, is(2).mul(smoothstep(1100, 200, away).mul(0.8).add(0.2)));
+      const hot = (attribute('tint', 'vec4') as Shader).w, shown = mix(worn, worn.mul(vec3(0.8, 0.16, 0.13)).add(vec3(0.34, 0.03, 0.02)), hot) as Shader;
+      return mix(this.hazed(shown, 70, 1150), lamps, is(2).mul(smoothstep(1100, 200, away).mul(0.8).add(0.2)));
     })();
     return m;
   }
@@ -455,7 +454,7 @@ export class Canyon {
   // ---- Planting ----
 
   build(g: Flight, pose: (s: number, x: number, y: number) => Pose): void {
-    const all = [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], end = g.length + 950;
+    const all = [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], end = g.length + 950;
     // Each layer has its own dice. By the city they always fall the same way, so you come home to the place you left.
     const town = g.verge(0) > 0, seed = town ? 5 : g.leg * 77 + 5;
     let layer = 0, rng = new Rng(seed);
@@ -472,15 +471,8 @@ export class Canyon {
       this.trunk.add(s, pose(s, x, y), [0, 0, 0], way > 0 ? 0 : Math.PI, [k, k, k]);
       for (const [dx, dy, w, h] of [[-3.4, 4.2, 11, 6.4], [0.4, 5.2, 13, 8], [3, 6, 9, 5.6]] as const) sprig(s, [x + dx * k * way, y + dy * k - h * k * 0.25, rng.range(-1.4, 1.4) * k], w * k * rng.range(0.9, 1.25), h * k, rng.next() < 0.5 ? 'a' : 'b', rng.range(-0.3, 0.3));
     };
-    // The machines go first, as the cliffs stand back for them. They walk in a line, evenly spaced.
-    const march: number[] = [];
-    if (this.walker) for (let s = town ? 640 : 210; s < end; s += 300) {
-      if ([-70, -35, 0, 35, 70].some((d) => g.inCave(s + d) > 0) || g.verge(s) > 4) continue;
-      const k = (edge(s) + 2) / STRIDE;
-      march.push(s);
-      this.walker.add(s, pose(s, 0, SEA), [0, 0, 0], march.length % 2 ? 0 : Math.PI, [k, k, k]);
-    }
-    const open = (s: number, by = 62): boolean => march.some((o) => Math.abs(o - s) < by);
+    // Where the land's own giants walk, the cliffs stand back.
+    const room = (g as { realm?: Realm | null }).realm?.open ?? [], open = (s: number, by: number): boolean => room.some((o) => s > o.from - by + 40 && s < o.to + by - 40);
     for (const side of [-1, 1]) {
       const turn = side > 0 ? 0 : Math.PI;
       // The near cliffs: dark, broken, and never quite touching where you fly.
@@ -588,7 +580,7 @@ export class Canyon {
     if (Math.abs(s - this.shown) < 12 && gone.size === this.gone) return;
     this.shown = s;
     this.gone = gone.size;
-    for (const c of [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain]) c.show(s, gone);
+    for (const c of [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain]) c.show(s, gone);
   }
   /**
    * What you can hit. It is the land's own rock, a little paler, with one thing

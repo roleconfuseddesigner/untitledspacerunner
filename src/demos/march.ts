@@ -71,12 +71,14 @@ export class March implements Realm {
   walkers: Walker[] = [];
   /** Where the cliffs stand back, so there is room for them. */
   open: { from: number; to: number }[] = [];
-  readonly boss = new Bellwether();
+  /** A fresh one each stretch, as you may fly straight on through the same land. */
+  boss = new Bellwether();
   private lastBeat = -1;
 
   lay(g: Core): void {
     const rng = new Rng(Math.floor(g.rng.next() * 2 ** 32)), first = g.stage === 1, end = g.length * g.bossShare;
     this.walkers = [];
+    this.boss = new Bellwether();
     this.open = [];
     let s = first ? 1290 : 620;
     while (s < end - 330) {
@@ -115,13 +117,22 @@ export class March implements Realm {
     g.blocks = kept.map((b, id) => ({ ...b, id }));
     g.holes = g.holes.filter((h) => h.s < boss + 60 && !this.open.some((o) => h.s > o.from - 30 && h.s < o.to + 30));
     // What is worth having hangs between the legs.
-    for (const p of g.pickups) {
-      const o = this.open.find((q) => p.s > q.from && p.s < q.to);
-      if (!o) continue;
-      const w = this.walkers.reduce((a, b) => (Math.abs(b.s0 + 40 - p.s) < Math.abs(a.s0 + 40 - p.s) ? b : a));
-      p.x = w.x + clamp(p.x, -3.5, 3.5);
-      p.y = clamp(p.y, 9, 30);
-    }
+    const xs = Array.from({ length: 25 }, (_, i) => i - 12);
+    g.pickups = g.pickups.filter((p) => {
+      const o = this.open.find((q) => p.s > q.from - 90 && p.s < q.to + 90);
+      if (!o) return true;
+      const y = clamp(p.y, 9, 30), tight = (x: number, s: number): number => Math.min(g.lane(x, y, s), ...this.walkers.filter((w) => w.s0 > s - 230 && w.s0 < s + 94).flatMap((w) => [0, 1].map((k) => legGap(legAt(w, k as 0 | 1, 0), x, y, w.s0))));
+      // Where it was, or else a little before or after them.
+      for (const s of [p.s, o.from - 60, o.from - 100, o.to + 100, o.to + 140]) {
+        if (s !== p.s && g.pickups.some((q) => q !== p && Math.abs(q.s - s) < 90)) continue;
+        const x = xs.reduce((a, b) => (tight(b, s) > tight(a, s) ? b : a));
+        if (tight(x, s) < 4) continue;
+        Object.assign(p, { x, y, s });
+        return true;
+      }
+      return false;
+    });
+    g.pickups.sort((a, b) => a.s - b.s);
     g.seams = g.seams.filter((m) => !this.open.some((o) => m.s > o.from && m.s < o.to));
   }
   private leg(g: Core, w: Walker, k: 0 | 1): number {
@@ -140,7 +151,7 @@ export class March implements Realm {
       b.s1 = s + 15;
     }
   }
-  tick(g: Core): void {
+  tick(g: Core, dt: number): void {
     const beat = Math.floor(g.time / BEAT), fell = beat !== this.lastBeat;
     for (const w of this.walkers) {
       if (w.since === NEVER) {
@@ -151,6 +162,14 @@ export class March implements Realm {
       }
     }
     this.lastBeat = beat;
+    // Small foes step round a leg.
+    for (const w of this.walkers) {
+      const s = bodyAt(w, g.time), near = g.foes.filter((e) => e.kind !== 'titan' && Math.abs(g.s + e.d - s) < 46);
+      if (near.length) for (const k of [0, 1] as const) {
+        const l = legAt(w, k, g.time);
+        for (const e of near) if (legGap(l, e.x, e.y, g.s + e.d) < e.r + 3) e.x += (e.x < l.ankle[0] ? -1 : 1) * 46 * dt;
+      }
+    }
     this.place(g);
     this.boss.after(g);
   }
@@ -203,7 +222,7 @@ export class Bellwether implements Boss {
   /** 0 is shut, 1 is open. */
   hatch = 0;
   works: Works[] = [];
-  private ids: [number, number] = [-1, -1];
+  ids: [number, number] = [-1, -1];
   private seed = 1;
   private feet = 0;
   private spat = 0;
@@ -238,6 +257,7 @@ export class Bellwether implements Boss {
   private readonly cross = (r: Rng): Bar[] => [this.bar(r.range(-3, 3), 18.5, 26, 1.8, r.range(0.6, 0.95)), this.bar(r.range(-3, 3), 18.5, 26, 1.8, -r.range(0.6, 0.95))];
 
   arrive(g: Core): void {
+    if (!this.works.length) this.lay(g, new Rng(Math.floor(g.rng.next() * 2 ** 32)));
     const e = g.add('titan', 0, 30, this.id);
     e.max = e.hp *= 1.25;
     e.shut = true;
@@ -268,10 +288,12 @@ export class Bellwether implements Boss {
     const v = u - 1, down = (n + 2) * STRIDE;
     return { x: lerp(x(n), x(n + 2), across(v)), s: body + REACH * (2 * across(v) - 1), lift: RIG.lift * heave(v), swing: v, to: this.lead(down) + REACH };
   }
+  /** How far to the side a foot in the air comes down. */
+  lands(k: 0 | 1): number { return this.footfall(k, (Math.floor((this.t / STRIDE - k) / 2) * 2 + k + 2.01) * STRIDE).x; }
   /** Both legs now, in metres ahead of you. */
   legs(): [Leg, Leg] {
     return [0, 1].map((n) => {
-      const k = n as 0 | 1, side = k ? 1 : -1, hip = (d = this.d): P3 => [this.x + side * 11.5, RIG.hip + this.y, d], face = 1 - 2 * this.turned;
+      const k = n as 0 | 1, side = k ? 1 : -1, hip = (out = 0): P3 => [this.x + side * lerp(11.5, 27.5, out), RIG.hip + this.y, this.d], face = 1 - 2 * this.turned;
       if (this.stage === 'pass') return bend(hip(), this.footfall(k, this.t).x, this.footfall(k, this.t).s, this.footfall(k, this.t).lift, face);
       if (this.stage === 'vault') {
         // Tucked in the air, reaching as it lands.
@@ -279,7 +301,7 @@ export class Bellwether implements Boss {
         return bend(hip(), side * 18, this.d + (this.broken >= LAMPS ? 0 : (k ? 1 : -1) * 16 * u), this.y + 26 * tuck, face);
       }
       const fold = this.stage === 'kneel' || this.stage === 'inside' ? smoothstep(0.1, 1, this.t + (this.stage === 'inside' ? 9 : 0)) : 0;
-      return bend(hip(), side * lerp(18, 25.5, fold), this.d, 0, face);
+      return bend(hip(fold), side * lerp(18, 27, fold), this.d, 0, face);
     }) as [Leg, Leg];
   }
   private legRoom(g: Core, k: 0 | 1, x: number, y: number, s: number): number {

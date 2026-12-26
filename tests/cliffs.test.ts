@@ -53,7 +53,7 @@ describe('rock that grows round the rules', () => {
     }
   });
   it('deals every kind of thing, the easy ones first', () => {
-    expect(new Set(g.blocks.map((b) => b.kind))).toEqual(new Set(Object.keys(THINGS)));
+    expect(new Set(g.blocks.map((b) => b.kind))).toEqual(new Set(Object.keys(THINGS).filter((k) => k !== 'works')));
     expect(['fall', 'bridge']).toContain(g.blocks[0]!.kind);
   });
   it('lets you duck under a leaping worm, and hits you if you fly into it', () => {

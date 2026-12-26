@@ -1,18 +1,18 @@
 import type * as THREE from 'three/webgpu';
 import { Rng } from '../sim/rng';
 import type { Vec3 } from '../sim/track';
+import { GALLERY, RIG } from './march';
 import { Mason } from './mason';
 
-// One machine of the Long March: a bell tower on two legs, high enough to fly
-// under. Built in metres, with the water at nought and the way through along z.
-// It is only something to look at for now. The legs will walk later.
+// The pieces of a machine of the Long March: a bell tower on two legs, high enough
+// to fly under. Each piece is built round the joint it hangs from, in metres, with
+// the way you fly along -z. `march.ts` says where the joints are, and nothing here
+// is wider than what can hit you.
 
 /** What a face is made of. The painter reads it from the second mark. */
 const PLATE = 0, IRON = 1, LAMP = 2, CLOTH = 3, BRASS = 4;
-/** From the middle to the inside of a foot. */
-export const STRIDE = 36;
 
-class Smith extends Mason {
+export class Smith extends Mason {
   /** A many-sided bar from one point to another, a different thickness at each end. */
   bar(a: Vec3, b: Vec3, ra: number, rb: number, stuff: number, { sides = 8, deep = 1, tone = 1, ends = true } = {}): this {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const, l = Math.hypot(...d) || 1, n = d.map((k) => k / l) as unknown as Vec3;
@@ -71,60 +71,164 @@ class Smith extends Mason {
   }
 }
 
-export function walker(): THREE.BufferGeometry {
-  const m = new Smith(new Rng(61)), { rng } = m;
-  for (const side of [-1, 1]) {
-    // One foot a step ahead of the other.
-    const z0 = side * 13, X = (x: number): number => side * x, foot = STRIDE + 13;
-    for (const toe of [-1, 1]) {
-      m.box([X(foot) + toe * 6.4, 3, z0 - 5], [6, 5, 17], IRON, 0.9, 0.96);
-      m.box([X(foot) + toe * 6.4, 11, z0 - 3], [6.2, 4, 14.5], PLATE, rng.range(0.9, 1.05), 0.74);
-    }
-    m.box([X(foot), 6, z0 + 15], [10, 7, 6], IRON, 1, 0.8);
-    m.bar([X(foot) - 13, 17, z0 + 1], [X(foot) + 13, 17, z0 + 1], 5.6, 5.6, IRON, { sides: 10 });
-    for (const e of [-1, 1]) m.bar([X(foot) + e * 13, 17, z0 + 1], [X(foot) + e * 14.4, 17, z0 + 1], 4.2, 3.6, PLATE, { sides: 10 });
-    const hip: Vec3 = [X(24), 92, side * 2], ankle: Vec3 = [X(foot), 14, z0 + 1];
-    const on = (t: number, out = 0, along = 0): Vec3 => [ankle[0] + (hip[0] - ankle[0]) * t + X(out), ankle[1] + (hip[1] - ankle[1]) * t, ankle[2] + (hip[2] - ankle[2]) * t + along];
-    m.bar(on(0), on(1), 6.4, 7.4, IRON, { sides: 8 });
-    // Armour in overlapping sleeves, each a little wider at the foot than the one above.
-    for (const [a, b, ra, rb] of [[0.08, 0.27, 13.4, 10.6], [0.25, 0.43, 12.2, 10.4], [0.5, 0.66, 11.8, 9.6], [0.64, 0.8, 11, 9.4], [0.78, 0.93, 11.6, 10.6]] as const) {
-      m.bar(on(a), on(b), ra, rb, PLATE, { sides: 10, deep: 1.16, tone: rng.range(0.88, 1.06) });
-      m.bar(on(b - 0.012), on(b + 0.012), rb + 0.7, rb + 0.7, IRON, { sides: 10, deep: 1.16 });
-    }
-    // The knee, and the pistons that lift it.
-    m.bar(on(0.465, -12), on(0.465, 12), 6.2, 6.2, IRON, { sides: 10 });
-    for (const e of [-1, 1]) {
-      m.bar(on(0.2, 0, e * 15), on(0.62, 0, e * 14), 2.6, 2.6, IRON, { sides: 7, tone: 1.5 });
-      m.bar(on(0.55, 0, e * 14.2), on(0.95, 0, e * 13), 3.6, 3.6, IRON, { sides: 7 });
-      m.box(on(0.35, e * 9, -12.5), [0.7, 2.4, 0.5], LAMP);
-    }
-    m.bar([X(12), 92, 0], [X(37), 92, 0], 11, 9, IRON, { sides: 10 });
+const TAU = Math.PI * 2;
+/** Foot: the sole at nought. */
+export function foot(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(61)), { w, l } = RIG.foot;
+  for (const toe of [-1, 1]) {
+    m.box([toe * w * 0.5, 3.4, -2], [w * 0.47, 3.4, l - 2], IRON, 0.9, 0.96);
+    m.box([toe * w * 0.5, 9.4, -3], [w * 0.49, 3.4, l - 4], PLATE, toe > 0 ? 1.03 : 0.94, 0.76);
   }
-  // The belly you fly under: dark iron, beams and hanging things, with a few lamps.
-  m.bar([0, 88, 0], [0, 102, 0], 22, 38, IRON, { sides: 14, deep: 1.1 });
-  for (let i = 0; i < 9; i++) m.box([rng.range(-22, 22), rng.range(82, 90), rng.range(-24, 24)], [rng.range(1.5, 5), rng.range(2, 6), rng.range(2, 9)], IRON, rng.range(0.7, 1.4));
-  for (let i = 0; i < 10; i++) m.box([rng.range(-25, 25), 87.4, rng.range(-22, 22)], [rng.range(0.5, 1.6), 0.4, 0.3], LAMP);
-  m.bell(-13, 60, -20, 1.5).bell(6, 69, -8, 1);
-  for (const [x, z, l] of [[-19, -18, 26], [17, -22, 20], [20, 12, 30], [-15, 16, 18]] as const) m.bar([x, 92, z], [x, 92 - l, z], 0.55, 0.55, IRON, { sides: 4 });
-  // The tower: galleries of worn plate with dark floors between, and lamps behind them.
-  m.turned(0, 0, [[100, 38, 0], [103, 42, PLATE], [110, 41, PLATE], [111, 37, IRON], [121, 36, IRON], [122, 41, PLATE], [128, 40, PLATE], [129, 34, IRON], [138, 33, IRON], [139, 37, PLATE], [144, 36, PLATE], [145, 28, IRON], [151, 27, IRON], [152, 30, PLATE], [156, 29, PLATE], [157, 14, IRON]], 16);
-  for (const [y, r, n] of [[116, 37.5, 22], [133.5, 34.5, 18], [148, 28.4, 14]] as const) for (let i = 0; i < n; i++) {
-    const a = ((i + rng.range(-0.2, 0.2)) / n) * Math.PI * 2, at = (k: number, h: number): Vec3 => [Math.cos(a) * r * k, y + h, Math.sin(a) * r * k];
-    if (rng.next() < 0.34) m.bar(at(1, -1.8), at(1, 1.8), 1.1, 1.1, LAMP, { sides: 4 });
+  m.box([0, 5, l - 3], [w * 0.8, 5, 3], IRON, 1, 0.8);
+  m.bar([-w, RIG.ankle, 0], [w, RIG.ankle, 0], 4.4, 4.4, IRON, { sides: 9 });
+  for (const e of [-1, 1]) m.bar([e * w * 0.96, RIG.ankle, 0], [e * w * 1.06, RIG.ankle, 0], 3.2, 2.6, PLATE, { sides: 9 });
+  return m.geometry();
+}
+/** Lower leg: from the ankle up to the knee. The mark of the house is on it. */
+export function shin(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(62)), h = RIG.shin, r = RIG.r.shin;
+  m.bar([0, 0, 0], [0, h, 0], 4, 4.4, IRON, { sides: 8 });
+  for (const [a, b, ra, rb] of [[0.1, 0.42, 1.04, 0.86], [0.4, 0.68, 0.98, 0.84], [0.74, 0.92, 0.9, 0.8]] as const) {
+    m.bar([0, h * a, 0], [0, h * b, 0], r * ra, r * rb, PLATE, { sides: 10, tone: m.rng.range(0.9, 1.06) });
+    m.bar([0, h * b - 0.5, 0], [0, h * b + 0.5, 0], r * rb + 0.5, r * rb + 0.5, IRON, { sides: 10 });
+  }
+  for (const e of [-1, 1]) {
+    m.bar([e * 3.4, h * 0.3, 6.6], [e * 2.4, h * 0.96, 5], 1.2, 1.2, IRON, { sides: 6, tone: 1.6 });
+    m.box([e * 4.6, h * 0.71, 4.8], [0.5, 1.5, 0.5], LAMP);
+    m.box([e * 6.6, h * 0.71, 0], [0.4, 1.3, 0.9], LAMP);
+  }
+  // The knee itself.
+  m.bar([-7.4, h, 0], [7.4, h, 0], 5, 5, IRON, { sides: 10 });
+  for (const e of [-1, 1]) m.bar([e * 7.2, h, 0], [e * 8.4, h, 0], 3.6, 3, BRASS, { sides: 10 });
+  // A red wedge on the plate, on both sides you can see.
+  for (const z of [-1, 1]) for (const e of [-1, 1]) m.face([e * 0.2, h * 0.17, z * r * 1.06], [e * 0.5, h * 0.36, z * r * 1.0], [e * 3.4, h * 0.36, z * r * 0.98], [0, h * 0.3, 0], 1, CLOTH);
+  return m.geometry();
+}
+/** Upper leg: from the knee up to the hip. */
+export function thigh(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(63)), h = RIG.thigh, r = RIG.r.thigh;
+  m.bar([0, 0, 0], [0, h, 0], 4.6, 5.4, IRON, { sides: 8 });
+  for (const [a, b, ra, rb] of [[0.14, 0.4, 0.94, 0.86], [0.38, 0.66, 0.98, 0.9], [0.64, 0.92, 1, 1.04]] as const) {
+    m.bar([0, h * a, 0], [0, h * b, 0], r * ra, r * rb, PLATE, { sides: 10, tone: m.rng.range(0.88, 1.06) });
+    m.bar([0, h * b - 0.5, 0], [0, h * b + 0.5, 0], r * rb + 0.4, r * rb + 0.4, IRON, { sides: 10 });
+  }
+  for (const e of [-1, 1]) m.bar([e * 5.4, h * 0.05, 6], [e * 5, h * 0.95, 6], 1.9, 2.4, IRON, { sides: 7, tone: 1.5 });
+  return m.geometry();
+}
+
+/** Floors of the tower, by height over the hip and width. `gap` leaves out the front, for the bay. */
+function tower(m: Smith, floors: readonly (readonly [y: number, r: number, stuff: number])[], K: number): void {
+  const { rng } = m;
+  m.turned(0, 0, floors.map(([y, r, stuff]) => [y, r * K, stuff] as const), 16);
+  for (const [y, r, n] of [[24, 37.5, 20], [41.5, 34.5, 16], [56, 28.4, 12]] as const) for (let i = 0; i < n; i++) {
+    const a = ((i + rng.range(-0.2, 0.2)) / n) * TAU, at = (k: number, h: number): Vec3 => [Math.cos(a) * r * K * k, y + h, Math.sin(a) * r * K * k];
+    if (rng.next() < 0.36) m.bar(at(1.01, -1.8), at(1.01, 1.8), 1.1, 1.1, LAMP, { sides: 4 });
     else m.bar(at(1.03, -6), at(1.03, 6), 0.9, 0.9, rng.next() < 0.5 ? PLATE : IRON, { sides: 4, tone: 0.9 });
   }
   // Railings, masts and walkways, thin enough to say how big the rest is.
-  for (const [y, r] of [[110, 44], [128, 43], [144, 39]] as const) {
-    const n = 18, p = (i: number, h: number): Vec3 => [Math.cos((i / n) * Math.PI * 2) * r, y + h, Math.sin((i / n) * Math.PI * 2) * r];
+  for (const [y, r] of [[18, 44], [36, 43], [52, 39]] as const) {
+    const n = 16, p = (i: number, h: number): Vec3 => [Math.cos((i / n) * TAU) * r * K, y + h, Math.sin((i / n) * TAU) * r * K];
     for (let i = 0; i < n; i++) {
       m.bar(p(i, 3.4), p(i + 1, 3.4), 0.28, 0.28, IRON, { sides: 3, ends: false });
       m.bar(p(i, -1), p(i, 3.4), 0.24, 0.24, IRON, { sides: 3, ends: false });
     }
   }
-  for (const [x, z, y] of [[-14, -8, 176], [6, 4, 186], [17, 9, 170], [-4, 15, 168]] as const) m.bar([x, 150, z], [x, y, z], 0.9, 0.3, IRON, { sides: 4 });
+  for (const [x, z, y] of [[-12, -6, 84], [5, 3, 94], [13, 7, 78], [-4, 11, 76]] as const) m.bar([x, 58, z], [x, y, z], 0.9, 0.3, IRON, { sides: 4 });
   for (const side of [-1, 1]) {
-    m.box([side * 46, 108, -6], [12, 0.8, 5], IRON);
-    m.bar([side * 36, 98, -6], [side * 56, 107, -6], 0.8, 0.8, IRON, { sides: 4 });
+    m.box([side * 38, 16, -6], [10, 0.8, 5], IRON);
+    m.bar([side * 28, 6, -6], [side * 46, 15, -6], 0.8, 0.8, IRON, { sides: 4 });
   }
-  return m.banner(-26, 124, -39, 15, 46).banner(25, 106, -36, 9, 34).banner(0, 142, 38, 16, 40).geometry();
 }
+const FLOORS = [[8, 38, 0], [11, 42, PLATE], [18, 41, PLATE], [19, 37, IRON], [29, 36, IRON], [30, 41, PLATE], [36, 40, PLATE], [37, 34, IRON], [46, 33, IRON], [47, 37, PLATE], [52, 36, PLATE], [53, 28, IRON], [59, 27, IRON], [60, 30, PLATE], [64, 27, PLATE], [65, 14, IRON]] as const;
+
+/** The tower and the belly you fly under. Nought is the height of the hips. */
+export function body(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(64)), { rng } = m, K = 0.8;
+  for (const e of [-1, 1]) m.bar([e * 4, 0, 0], [e * 21, 0, 0], 8.4, 8, IRON, { sides: 10 });
+  m.bar([0, -3, 0], [0, 10, 0], 17, 31, IRON, { sides: 14 });
+  // Under it: beams, walkways and hanging things, with a few lamps.
+  for (let i = 0; i < 12; i++) m.box([rng.range(-19, 19), rng.range(-8, 0), rng.range(-20, 20)], [rng.range(1.2, 4), rng.range(1.5, 5), rng.range(2, 8)], IRON, rng.range(0.7, 1.5));
+  for (const z of [-15, 4, 17]) m.box([0, -9, z], [22, 1.1, 1.3], IRON, 1.3);
+  for (let i = 0; i < 14; i++) m.box([rng.range(-21, 21), -8 - rng.next() * 2.5, rng.range(-20, 20)], [rng.range(0.4, 1.3), 0.4, 0.3], LAMP);
+  m.bell(-8, -23, -14, 1.05).bell(5, -20, -2, 0.8).bell(-3, -19, 12, 0.7);
+  for (const [x, z, l] of [[-15, -13, 19], [13, -16, 15], [15, 9, 20], [-12, 12, 14]] as const) {
+    // Chains: small links are enough to say how big it all is.
+    for (let i = 0; i * 2.2 < l; i++) m.box([x, -5 - i * 2.2, z], i % 2 ? [0.7, 1.3, 0.22] : [0.22, 1.3, 0.7], IRON, 1.5);
+  }
+  tower(m, FLOORS, K);
+  return m.banner(-19, 26, 32, 11, 38).banner(18, 14, 31, 7, 26).banner(0, 46, -31, 12, 34).geometry();
+}
+
+/** The leader: the same tower, but with a bay through its belly. The bay looks along -z. */
+export function leader(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(65)), { rng } = m, { half, roof } = GALLERY, low = -9, top = low + roof, Z = -33;
+  // Two great blocks either side of the bay, stepped back like the floors above.
+  for (const e of [-1, 1]) {
+    for (const [y0, y1, w, z] of [[low - 3, low + 8, 8, 30], [low + 8, low + 20, 9.5, 32], [low + 20, top + 3, 8.4, 31]] as const) {
+      m.box([e * (half + 1 + w), (y0 + y1) / 2, 0], [w, (y1 - y0) / 2 - 0.6, z], PLATE, rng.range(0.9, 1.06), 0.96);
+      m.box([e * (half + 0.4 + w), y1, 0], [w * 0.92, 0.9, z * 0.96], IRON);
+    }
+    for (let i = 0; i < 5; i++) m.box([e * (half + 6), low + 3 + i * 7, Z + 0.6], [0.6, 1.5, 0.6], LAMP);
+    // Jambs, bent in at the top like the mouth of a forge.
+    m.box([e * (half + 1.2), low + roof / 2 - 3, Z - 1], [1.6, roof / 2 - 3, 2.6], IRON, 1.5);
+    m.bar([e * (half + 1.6), top - 7, Z - 1], [e * (half - 7), top + 1, Z - 1], 1.7, 1.7, IRON, { sides: 6, tone: 1.5 });
+    m.bar([e * half, 0, 0], [e * (half + 7), 0, 0], 8.4, 8.4, IRON, { sides: 10 });
+  }
+  m.box([0, top + 2.4, 0], [half + 14, 2.4, 33], IRON, 1.3);
+  m.box([0, low - 1.8, 0], [half + 3, 1.2, 33], IRON, 1.2);
+  for (let i = -3; i <= 3; i++) m.box([i * 4.6, top + 0.2, Z - 0.6], [1.2, 0.5, 0.5], LAMP);
+  m.box([0, top + 7, Z + 3], [half + 9, 2.2, 3.5], PLATE);
+  tower(m, FLOORS.map(([y, r, stuff]) => [y + 24, r, stuff] as const), 0.8);
+  // The horns it is known by, and a tall banner down its back.
+  for (const e of [-1, 1]) {
+    const N = 9, at = (i: number): Vec3 => { const a = -0.5 + (i / N) * 4.4, r = 19 - i * 0.9; return [e * (36 + 1.9 * i), 46 + Math.sin(a + 1.4) * r, -8 + Math.cos(a + 1.4) * r]; };
+    for (let i = 0; i < N; i++) m.bar(at(i), at(i + 1), 5.4 - i * 0.54, 4.9 - i * 0.54, i % 2 ? PLATE : IRON, { sides: 7, tone: i % 2 ? 1.05 : 1.6 });
+    for (let i = 0; i < 4; i++) m.box([e * (14 + (i % 2) * 12), 4 + i * 7, 32.4], [1.1, 1.9, 0.5], LAMP);
+  }
+  m.banner(-27, top + 6, 34, 12, 40).banner(27, top + 6, 34, 12, 32);
+  return m.banner(-29, top + 10, -32, 9, 40).banner(29, top + 10, -32, 9, 34).geometry();
+}
+/** The heart: a wheel that burns. One metre across the middle of the rim. */
+export function wheel(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(66)), N = 20, at = (i: number, r: number, z: number): Vec3 => [Math.cos((i / N) * TAU) * r, Math.sin((i / N) * TAU) * r, z];
+  for (let i = 0; i < N; i++) for (const [p, q, r, s] of [[[0.84, 0.1], [1.06, 0.1], [1.06, 0.1], [0.84, 0.1]], [[1.06, 0.1], [1.06, -0.1], [1.06, -0.1], [1.06, 0.1]], [[0.84, -0.1], [0.84, 0.1], [0.84, 0.1], [0.84, -0.1]], [[1.06, -0.1], [0.84, -0.1], [0.84, -0.1], [1.06, -0.1]]] as [[number, number], [number, number], [number, number], [number, number]][]) {
+    const heart = at(i + 0.5, 0.95, 0), a = at(i, ...p), b = at(i, ...q), c = at(i + 1, ...r), d = at(i + 1, ...s);
+    m.face(a, b, c, heart, 1, 0);
+    m.face(a, c, d, heart, 1, 0);
+  }
+  for (let i = 0; i < 8; i++) m.bar(at(i * N / 8, 0.16, 0), at(i * N / 8, 0.88, 0), 0.055, 0.045, 0, { sides: 4, ends: false });
+  return m.bar([0, 0, -0.18], [0, 0, 0.18], 0.24, 0.24, 0, { sides: 10 }).geometry();
+}
+/** Metres of the way through that one piece of it covers. */
+export const BAY = 26;
+/** One length of the works inside, from the floor up, closed all round. */
+export function bay(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(67)), { rng } = m, { half, roof } = GALLERY, W = half + 4.4, z = BAY / 2;
+  for (const e of [-1, 1]) {
+    m.box([e * (W + 1), roof / 2, 0], [1, roof / 2 + 5, z], IRON, 0.8);
+    // Ribs, pipes, plates and lamps, all behind the line you can fly to.
+    m.box([e * (half + 2.4), roof / 2, -z + 1.6], [2, roof / 2 + 3, 1.6], IRON, 1.7);
+    m.box([e * (half + 3), roof / 2, 3], [1.2, roof / 2 + 3, 0.8], IRON, 1.3);
+    for (const y of [7, 11, 27]) m.bar([e * (W - 1.4), y, -z], [e * (W - 1.4), y, z], 0.9, 0.9, y === 11 ? BRASS : IRON, { sides: 6, tone: 1.4, ends: false });
+    for (let i = 0; i < 2; i++) m.box([e * (W - 0.6), rng.range(14, 24), -4 + i * 12], [0.6, rng.range(3, 5), rng.range(2.4, 4)], PLATE, 0.8);
+    for (const y of [4, 18, 31]) m.box([e * (half + 0.6), y, -z + 3.4], [0.4, 1.3, 0.25], LAMP);
+    m.bar([e * (half + 3), roof - 5, -z + 1.6], [e * (half - 6), roof + 1.6, -z + 1.6], 1.4, 1.4, IRON, { sides: 6, tone: 1.6 });
+  }
+  m.box([0, roof + 6, 0], [W + 2, 1, z], IRON, 0.7);
+  m.box([0, roof + 2.4, -z + 1.6], [half + 4, 1.8, 1.6], IRON, 1.7);
+  m.box([0, -3.4, 0], [W + 2, 1, z], IRON, 0.7);
+  for (let i = -2; i <= 2; i++) {
+    m.box([i * 7, -1.6, 0], [0.7, 0.8, z], IRON, 1.5);
+    m.box([i * 7 + 2.4, roof + 4.6, 5], [1.6, 0.4, 0.5], LAMP);
+  }
+  m.box([0, -1.4, -z + 1.6], [half + 4, 1, 1.4], IRON, 1.6);
+  return m.geometry();
+}
+/** One bar of the works, a metre each way from its middle. A ridge and lamps along it, so you see its edge in the dark. */
+export function beam(): THREE.BufferGeometry {
+  const m = new Smith(new Rng(68)).box([0, 0, 0], [1, 0.8, 1], IRON, 1.7).box([0, 0.86, 0], [1, 0.14, 1.06], PLATE).box([0, -0.86, 0], [1, 0.14, 1.06], PLATE, 0.8);
+  for (const e of [-1, 1]) for (const x of [-0.72, -0.24, 0.24, 0.72]) m.box([x, 0, e * 1.03], [0.026, 0.4, 0.04], LAMP);
+  return m.geometry();
+}
+/** The bell under the leader. Its clapper burns. */
+export function clapper(): THREE.BufferGeometry { return new Smith(new Rng(69)).bell(0, 0, 0, 0.75).geometry(); }

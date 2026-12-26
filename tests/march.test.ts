@@ -68,8 +68,7 @@ describe('the machines', () => {
       for (const o of m.open) {
         for (const b of g.blocks) if (b.kind !== 'leg' && b.kind !== 'works') expect(b.s1 < o.from || b.s0 > o.to).toBe(true);
         for (const c of g.caves) expect(c.to < o.from || c.from > o.to).toBe(true);
-        for (const p of g.pickups) if (p.s > o.from && p.s < o.to) expect(Math.min(...m.walkers.map((w) => Math.abs(w.x - p.x)))).toBeLessThan(4);
-      }
+             }
       g.blocks.forEach((b, i) => expect(b.id).toBe(i));
     }
   });
