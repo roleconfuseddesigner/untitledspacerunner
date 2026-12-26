@@ -7,7 +7,8 @@ import { preview } from 'vite';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const GPU = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'];
 mkdirSync('artifacts', { recursive: true });
-setTimeout(() => { console.log('Gave up after 100 s'); process.exit(1); }, 100_000).unref();
+const limit = Number(process.env.LIMIT ?? 100);
+setTimeout(() => { console.log(`Gave up after ${limit} s`); process.exit(1); }, limit * 1000).unref();
 const port = Number(process.env.PORT ?? 4188);
 const server = await preview({ preview: { port, strictPort: true } });
 const url = `http://localhost:${port}/untitledspacerunner/`;
@@ -107,12 +108,31 @@ async function city(name) {
   // A touch hurries it along.
   await page.touchscreen.tap(215, 500);
   await home(page);
-  // Somewhere else for a while, and back. Your own save stays as it was.
+  console.log(`${name} city: ok`);
+  await browser.close();
+}
+
+/** Jumping to a test save and back. Your own city stays as it was, and the old save is read once. */
+async function saves(name) {
+  const browser = await chromium.launch({ args: name === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
+  const context = await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 0.5, serviceWorkers: 'block' }), page = await context.newPage();
+  page.setDefaultTimeout(20_000);
+  page.on('pageerror', (e) => problems.push(String(e)));
+  page.on('request', (r) => requests.push(r.url()));
+  const OLD = '{"light":50,"ore":9,"cores":2,"built":["storm","dock"],"best":300,"runs":12,"downs":8,"owned":["halberd-hull"],"worn":{"hull":"halberd"}}';
+  await page.addInitScript((o) => { if (!localStorage.getItem('untitled-flight:core:home')) localStorage.setItem('untitled-flight:core:home', o); }, OLD);
+  await page.goto(`${url}demos/?debug&seed=7${name === 'webgpu' ? '' : '&webgl2'}`);
+  await until(page, () => document.body.dataset.ready);
+  const kept = (key = 'untitled-flight:home') => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+  const tap = (what) => page.locator(what).first().tap({ force: true });
+  await home(page);
   const mine = await kept();
+  assert.deepEqual([mine.light, mine.runs, mine.worn.hull, mine.freed.includes('teo')], [2570, 12, 'halberd', true]);
+  assert.equal(await page.evaluate(() => localStorage.getItem('untitled-flight:core:home')), OLD);
   await page.waitForTimeout(500);
   await tap('#more');
   await tap('[data-test="4"]');
-  await seen('[data-place="tower"]');
+  await until(page, () => document.querySelector('[data-place="tower"]'));
   assert.equal((await kept('untitled-flight:home:test')).freed.length, 20);
   await tap('[data-place="tower"]');
   await tap('[data-sky="1"]');
@@ -128,7 +148,7 @@ async function city(name) {
   await until(page, () => !window.__state().trying);
   assert.deepEqual(await kept(), mine);
   assert.equal(await kept('untitled-flight:home:test'), null);
-  console.log(`${name} city: ok`);
+  console.log(`${name} saves: ok`);
   await browser.close();
 }
 
@@ -224,7 +244,7 @@ async function play(gpu, part) {
     if (demo === 'core') {
       // The road goes on, and what you see is still what you hit.
       await page.evaluate(() => { const g = window.__game; g.power = 0; g.breath = 9; g.opened = [0, 4, 5]; g.s = g.length - 520; });
-      await until(page, () => document.querySelectorAll('#tags .way').length === 2);
+      await until(page, () => document.querySelectorAll('#tags .way').length === 3);
       await page.waitForTimeout(150);
       writeFileSync(`artifacts/demo-${name}-core-parting.png`, await page.screenshot());
       // Take the turn.
@@ -233,7 +253,8 @@ async function play(gpu, part) {
       assert.ok(await page.evaluate(() => window.__game.land === window.__land && window.__game.saved >= 33));
       await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:home') ?? '{}').light >= 33);
       await page.waitForTimeout(500);
-      const same = await page.evaluate(() => {
+      // The new stretch is drawn with the next frame, which can take a while on a busy computer.
+      const same = await until(page, () => {
         // Every rule has something drawn for it, exactly as high as it is.
         const g = window.__game, r = window.__view.route, p = r.solid.geometry.getAttribute('position').array;
         return r.parts.length === g.blocks.length && g.blocks.every((b, i) => {
@@ -242,7 +263,7 @@ async function play(gpu, part) {
           for (let k = r.parts[i].from; k < r.parts[i].to; k++) { low = Math.min(low, p[k * 3 + 1]); high = Math.max(high, p[k * 3 + 1]); }
           return high >= Math.min(b.y1, 49) - 0.7 && low <= b.y0 + 0.7 && (b.y1 > 48 || high < b.y1 + 2);
         });
-      });
+      }).then(() => true, () => false);
       assert.ok(same, 'the picture and the rules disagree about the stones');
       if (await phase() === 'choosing') await page.evaluate(() => window.__game.choose(0));
       console.log(`${name} core: ok`, JSON.stringify(cost));
@@ -289,8 +310,8 @@ async function offline() {
 }
 
 const what = process.argv[2];
-// One of: core-webgl2, core-webgpu, city-webgl2, city-webgpu, old-webgl2, old-webgpu, offline. Or nothing, for all of them.
-for (const one of what ? [what] : ['core-webgl2', 'core-webgpu', 'city-webgl2', 'city-webgpu', 'old-webgl2', 'old-webgpu', 'offline']) await (one === 'offline' ? offline() : one.startsWith('city') ? city(one.slice(5)) : play(...one.split('-').reverse()));
+// One of: core-webgl2, core-webgpu, city-webgl2, city-webgpu, saves-webgl2, saves-webgpu, old-webgl2, old-webgpu, offline. Or nothing, for all of them.
+for (const one of what ? [what] : ['core-webgl2', 'core-webgpu', 'city-webgl2', 'city-webgpu', 'saves-webgl2', 'saves-webgpu', 'old-webgl2', 'old-webgpu', 'offline']) await (one === 'offline' ? offline() : one.startsWith('city') ? city(one.slice(5)) : one.startsWith('saves') ? saves(one.slice(6)) : play(...one.split('-').reverse()));
 await server.close();
 const outside = requests.filter((r) => !r.startsWith(url) && !/^(data|blob):/.test(r));
 console.log('Requests to other addresses:', outside.length, 'console problems:', [...new Set(problems)].map((p) => p.slice(0, 300)));

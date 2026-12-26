@@ -149,10 +149,14 @@ export function board(h: Home, g: Core, seed: number): void {
 }
 
 /** What the run has already handed over, so nothing is counted twice. */
-export interface Tally { light: number; cores: number; titans: number }
-export const newTally = (): Tally => ({ light: 0, cores: 0, titans: 0 });
+export interface Tally { light: number; cores: number; titans: number; /** How many things were already looked through. */ seen: number }
+export const newTally = (): Tally => ({ light: 0, cores: 0, titans: 0, seen: 0 });
 /** Everything that is yours the moment it happens, even if you crash. Says whether there was anything. */
 export function keep(h: Home, g: Core, t: Tally): boolean {
+  // Asked every frame, and nearly always nothing happened.
+  const seen = g.rescued.length + g.felled.length + g.finds.length + g.proved.length + g.found.length + (g.gated ? 1 : 0);
+  if (seen === t.seen && Math.floor(g.saved) <= t.light && g.loot.cores <= t.cores && g.titans <= t.titans) return false;
+  t.seen = seen;
   const before = JSON.stringify([h.freed, h.bosses, h.gates, h.feats, h.found, h.done, h.owned]), add = <T>(to: T[], from: readonly T[]): void => { for (const o of from) if (!to.includes(o)) to.push(o); };
   let more = false;
   const finish = (id: string): void => {
@@ -167,7 +171,7 @@ export function keep(h: Home, g: Core, t: Tally): boolean {
     t[key] = now;
     more = true;
   }
-  if (g.saved > t.light) {
+  if (Math.floor(g.saved) > t.light) {
     h.light += Math.floor(g.saved) - t.light;
     t.light = Math.floor(g.saved);
     more = true;

@@ -185,7 +185,7 @@ export class Core extends Flight {
   metres = 0;
   /** What is different about the world you are in. */
   realm: Realm | null = null;
-  /** Worlds you can turn off to. Kept by whoever owns the game. Unset, the old town decides. */
+  /** Worlds you can turn off to. Kept by whoever owns the game. Unset, all three. */
   opened: readonly number[] | null = null;
   /** Who has come home. Kept by whoever owns the game. Unset, everything is unlocked. */
   freed: readonly FolkId[] | null = null;
@@ -605,7 +605,7 @@ export class Core extends Flight {
   }
   private carry(): void {
     if (this.cage && this.s > this.cage.s && this.coming === 0 && !this.boss && this.inCave(this.s + 200) === 0) {
-      const { holds } = this.cage, e = this.add('jailer', this.rng.range(-9, 9), this.rng.range(17, 24), holds);
+      const { holds } = this.cage, at = this.s + 58, e = this.add('jailer', this.rng.range(-9, 9), clamp(this.rng.range(17, 24), this.floor(at) + 7, this.roof(at) - 7), holds);
       // About a second of your own guns, whenever you meet it.
       e.hp = e.max = 62 * clamp(this.heat * 0.5 + 1, 1, 4) / Math.sqrt(this.might);
       e.r = 4.6;
@@ -1200,6 +1200,6 @@ export class Core extends Flight {
   readout(): Readout { return { lives: this.hull, most: this.most, big: '', small: '', timer: 0, target: 0 }; }
   ending(): string {
     const n = this.titans, t = `${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`;
-    return `${this.homeward && !this.wrecked ? 'Home with the sun' : `${t} in the air`}${n ? `, ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}`;
+    return `${this.homeward && !this.wrecked ? (this.early ? 'Home early' : 'Home with the sun') : `${t} in the air`}${n ? `, ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}`;
   }
 }
