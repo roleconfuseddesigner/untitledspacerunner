@@ -32,7 +32,7 @@ export function talk(id: PersonId, line: string, more: boolean): string {
 
 /** One set at a time, on your real ship, with what each piece does. */
 export function forge(home: Home, set: Frame): string {
-  const open = framesOpen(home), f = FRAMES[set], shut = !open.includes(set), whole = wholeSet(home.worn) === set, have = PLACES.filter((p) => home.owned.includes(`${set}-${p}`)).length;
+  const open = framesOpen(home), f = FRAMES[set], shut = !open.includes(set), whole = wholeSet(home.worn) === set, have = PLACES.filter((p) => home.worn[p] === set).length;
   const tabs = SETS.map((s) => `<button type="button" data-set="${s}" class="${s === set ? 'on' : ''}" style="--c:${hex(FRAMES[s].colour)}">${open.includes(s) ? FRAMES[s].name : `${drawing('lock')}<span class="sr">${FRAMES[s].name}, locked</span>`}</button>`).join('');
   const rows = PLACES.map((place) => {
     const id: PieceId = `${set}-${place}`, own = home.owned.includes(id), on = home.worn[place] === set, cost = costOf(id), can = !shut && (own || affords(home, cost));
