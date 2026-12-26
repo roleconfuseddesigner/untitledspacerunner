@@ -69,7 +69,7 @@ describe('the first runs', () => {
     expect(again.rescued).toEqual(['ines']);
   });
   it('free one person at a time, and two once you know your way', () => {
-    expect([1, 9, 10, 30].map((runs) => mostFreed(with_({ runs })))).toEqual([1, 1, 2, 2]);
+    expect([1, 11, 12, 30].map((runs) => mostFreed(with_({ runs })))).toEqual([1, 1, 2, 2]);
   });
 });
 

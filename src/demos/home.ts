@@ -51,10 +51,10 @@ const next = (h: Home, land: number, open: readonly number[]): FolkId | undefine
 const STIRS: Record<number, number> = { [DUSK]: 4, [DROWNED]: 2, [STORM]: 2 };
 export const stirs = (h: Home, land: number): boolean => h.freed.filter((id) => folk(id)!.land === land).length >= STIRS[land]!;
 /** People stay one at a time until you know your way about. */
-export const mostFreed = (h: Home): number => (h.runs < 10 ? 1 : 2);
+export const mostFreed = (h: Home): number => (h.runs < 12 ? 1 : 2);
 
 /** How awake the city is. Most of it is light, and the rest is the three bosses. The first light shows the most. */
-export const wakeOf = (light: number, bosses: number): number => Math.min(1, 0.7 * Math.min(1, (light / 24000) ** 0.6) + 0.1 * bosses);
+export const wakeOf = (light: number, bosses: number): number => Math.min(1, 0.7 * Math.min(1, (light / 45000) ** 0.55) + 0.1 * bosses);
 export function cityState(h: Home): CityState {
   return { wake: wakeOf(h.light, h.bosses.length), parts: BOSS_LANDS.map((l) => h.bosses.includes(l)) as unknown as CityState['parts'], people: [...h.freed], workshop: lives(h, 'ines'), observatory: lives(h, 'odile'), tower: towerLit(h) };
 }
@@ -280,12 +280,12 @@ export function fromOld(text: string | null): Home | null {
 }
 
 /** Places to jump to, for trying things out. Your own save is never touched. */
-export const TESTS: readonly { name: string; text: string; make: () => Home }[] = [
-  { name: 'First run', text: 'Alone, and dark', make: newHome },
-  { name: 'After the first titan', text: 'Four people home', make: () => some(5, 4200, { downs: 1, cores: 1 }) },
-  { name: 'Drowned City open', text: 'Nine home, one boss down', make: () => some(12, 14000, { downs: 7, cores: 1, bosses: [DUSK], owned: ['kestrel-wings', 'bastion-engine'], worn: { ...PLAIN, wings: 'kestrel' } }) },
-  { name: 'All worlds', text: 'Fifteen home, two bosses down', make: () => some(20, 30000, { downs: 19, cores: 1, bosses: [DUSK, DROWNED], owned: ['kestrel-hull', 'kestrel-wings', 'bastion-engine', 'reliquary-hull'], worn: { hull: 'kestrel', wings: 'kestrel', engine: 'bastion' } }) },
-  { name: 'Everything', text: 'The whole city, every part', make: () => some(40, 90000, { downs: 60, cores: 0, bosses: [...WORLDS], owned: [...PIECES], worn: { hull: 'kestrel', wings: 'kestrel', engine: 'kestrel' }, feats: VOWS.map((v) => v.id), found: [...SECRETS], done: ['tower'], gates: [STORM] }) },
+export const TESTS: readonly { name: string; make: () => Home }[] = [
+  { name: 'First run', make: newHome },
+  { name: 'After the first titan', make: () => some(5, 4200, { downs: 1, cores: 1 }) },
+  { name: 'Drowned City open', make: () => some(12, 14000, { downs: 7, cores: 1, bosses: [DUSK], owned: ['kestrel-wings', 'bastion-engine'], worn: { ...PLAIN, wings: 'kestrel' } }) },
+  { name: 'All worlds', make: () => some(20, 30000, { downs: 19, cores: 1, bosses: [DUSK, DROWNED], owned: ['kestrel-hull', 'kestrel-wings', 'bastion-engine', 'reliquary-hull'], worn: { hull: 'kestrel', wings: 'kestrel', engine: 'bastion' } }) },
+  { name: 'Everything', make: () => some(40, 90000, { downs: 60, cores: 0, bosses: [...WORLDS], owned: [...PIECES], worn: { hull: 'kestrel', wings: 'kestrel', engine: 'kestrel' }, feats: VOWS.map((v) => v.id), found: [...SECRETS], done: ['tower'], gates: [STORM] }) },
 ];
 function some(runs: number, light: number, over: Partial<Home>): Home {
   const n = runs === 5 ? 4 : runs === 12 ? 9 : runs === 20 ? 15 : FOLK.length;

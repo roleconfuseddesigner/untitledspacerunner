@@ -254,7 +254,7 @@ function screens(): void {
   $('end').hidden = current < 0 || !(p === 'paused' || (!mine && (p === 'won' || p === 'lost')));
   $('met').hidden = true;
   $('swap').textContent = mine ? 'Fly home' : 'Back to the city';
-  html($('tests'), `<p>Test saves</p>${TESTS.map((t, i) => `<button type="button" data-test="${i}">${t.name}<small>${t.text}</small></button>`).join('')}${trying ? '<button type="button" class="mine" data-test="-1">Back to my own city</button>' : ''}`);
+  html($('tests'), `<p>Test saves</p>${TESTS.map((t, i) => `<button type="button" data-test="${i}">${t.name}</button>`).join('')}${trying ? '<button type="button" class="mine" data-test="-1">Back to my own city</button>' : ''}`);
   $('look').textContent = drawn ? 'Look: drawn' : 'Look: painted';
   $('mute').textContent = $('hush').textContent = store.data.sounds ? 'Sound: on' : 'Sound: off';
   city();

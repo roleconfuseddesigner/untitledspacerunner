@@ -225,7 +225,8 @@
 .demos .rumour.on { background: linear-gradient(#ffe9b4, #f1c97c); }
 .demos .rumour:active { transform: scale(0.98); }
 
-.demos .page { padding: 27px 24px 32px; }
+.demos .page { padding: 32px 24px 34px; }
+.demos .tower .page, .demos .records .page { padding: 38px 24px 42px; }
 .demos .tabs { display: flex; gap: 4px; margin: 0 0 11px; }
 .demos .tabs button { flex: 1; min-height: 44px; margin: 0; padding: 4px 2px 7px; color: rgb(43 23 48 / 66%); background: none; border: 0; border-bottom: 2px solid rgb(74 42 58 / 22%); font: 600 19px/1 Tale, Georgia, serif; text-align: center; }
 .demos .tabs button.on { color: var(--inkwell); border-bottom: 3px solid #8a3a34; }
@@ -266,8 +267,11 @@
 .demos #tests { display: flex; flex-direction: column; align-items: center; }
 .demos #tests p { margin: 4px 0 2px; padding: 0 12px 5px; border-bottom: 1px solid rgb(255 244 236 / 40%); color: rgb(255 244 236 / 88%); font: 500 17px/1 Plain, sans-serif; }
 .demos #tests button { width: auto; min-height: 44px; margin: 0; padding: 4px 16px; color: #fff3dc; background: none; border: 0; font: 600 19px/1.1 Tale, Georgia, serif; text-align: center; text-shadow: 0 1px 3px rgb(30 10 38 / 90%); }
-.demos #tests small { display: block; color: rgb(255 243 220 / 80%); font: 500 16px/1.1 Plain, sans-serif; }
 .demos #tests .mine { color: #ffd27a; }
-.demos #menu { overflow-y: auto; }
-@media (max-height: 740px) { .demos .page .row { min-height: 46px; } .demos .page { padding: 15px 20px 21px; } .demos #title { top: calc(var(--top) + 11vh); } .demos .rumour img { width: 92px; height: 92px; } .demos #city footer { min-height: 172px; } .demos #go { width: 106px; height: 172px; } .demos .pair .tag { min-height: 128px; } }
+/* Two to a row, so it all fits on a small phone. */
+.demos #tests, .demos #demos { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; width: 100%; max-width: 350px; align-self: center; }
+.demos #tests p, .demos #demos p { grid-column: 1 / -1; }
+.demos #tests .mine { grid-column: 1 / -1; }
+.demos #menu .pairs { display: flex; justify-content: center; gap: 8px; }
+@media (max-height: 740px) { .demos .page .row { min-height: 46px; } .demos .page { padding: 24px 22px 28px; } .demos .tower .page, .demos .records .page { padding: 30px 22px 36px; } .demos #title { top: calc(var(--top) + 11vh); } .demos .rumour img { width: 92px; height: 92px; } .demos #city footer { min-height: 172px; } .demos #go { width: 106px; height: 172px; } .demos .pair .tag { min-height: 128px; } }
 @media (prefers-reduced-motion: reduce) { .demos *, .demos *::before { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; } .demos #met { animation: none; } }
