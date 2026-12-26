@@ -18,6 +18,9 @@ export const HOMEWARD = -1040;
 export const NEAR = -230;
 export const LIMP = { s: -300, y: 60 } as const;
 
+/** When the painted city gives way to the canyon on the way out, and back again on the way in. The haze is thickest then. */
+export const TURN = { out: 1.95, home: 0.62 } as const;
+
 const ease = (t: number): number => {
   const k = clamp(t, 0, 1);
   return k * k * (3 - 2 * k);
@@ -109,6 +112,11 @@ export class Voyage {
     }
   }
 
+  /** Whether you see the painted city, or fly. */
+  get painted(): boolean {
+    const { stage, t } = this;
+    return stage === 'city' || (stage === 'launch' && t < TURN.out) || (stage === 'land' && (this.veiled || t >= TURN.home));
+  }
   /** 0 looks at the city from the pad, 1 follows the ship. */
   get chase(): number {
     const { stage, t } = this;
@@ -125,10 +133,13 @@ export class Voyage {
     if (stage === 'fall') return this.hurt ? t * t * 3.4 : 0;
     return stage === 'land' && this.hurt ? Math.sin(t * 5.2) * 0.26 * Math.exp(-t * 0.6) : 0;
   }
-  /** White cloud over the glass. The world changes behind it. */
+  /** Cloud over the glass. The world changes behind it. */
   get cloud(): number {
     const { stage, t } = this;
-    return stage === 'fall' ? ease((t - 0.55) / (TIMES.fall - 0.65)) : stage === 'land' && this.veiled ? 1 - ease(t / 1.1) : 0;
+    if (stage === 'fall') return ease((t - 0.55) / (TIMES.fall - 0.65));
+    if (stage === 'launch') return t < TURN.out ? ease((t - 1.35) / 0.55) : 1 - ease((t - TURN.out - 0.05) / 0.88);
+    if (stage === 'land') return this.veiled ? 1 - ease(t / 1.1) : t < TURN.home ? ease(t / 0.56) : 1 - ease((t - TURN.home - 0.04) / 0.8);
+    return 0;
   }
   /** Hot air on the stone, as it lifts and as it lands. */
   get wash(): number {

@@ -248,8 +248,8 @@ export class Canyon {
     this.arch = new Crowd(scene, arch(), this.rock, 8, 1000);
     this.boulder = new Crowd(scene, boulder(), this.rock, 60, 480);
     this.trunk = new Crowd(scene, trunk(), this.rock, 60, 380);
-    this.terrace = new Crowd(scene, new Mason(new Rng(41)).column(0, 0, 13.5, [[-34, 0.7], [-9, 0.92], [-3, 0.9], [-2.4, 1.04], [0, 1]], { sides: 8, rough: 0.1 }).geometry(), this.rock, 190, 460);
     // Bare and dark: a red top would say danger, and you can't reach these.
+    this.terrace = new Crowd(scene, new Mason(new Rng(41)).column(0, 0, 13.5, [[-34, 0.7], [-9, 0.92], [-3, 0.9], [-2.4, 1.04], [0, 1]], { sides: 8, rough: 0.1 }).geometry(), this.rock, 60, 460);
     this.sunk = new Crowd(scene, new Mason(new Rng(43)).column(0, 0, 13.5, [[-24, 0.8], [-6, 1], [-1.6, 0.86], [0, 0.5]], { sides: 7, rough: 0.2, grow: 0 }).geometry(), this.rock, 60, 380);
     this.leaf = new Crowd(scene, card(), this.leafLook(), 620, 520);
     this.fall = new Crowd(scene, card(), this.fallLook(), 14, 520, 1);
@@ -602,14 +602,6 @@ export class Canyon {
       if (this.drawn || sunken || g.inCave(s) > 0.02 || g.verge(s) > 4) continue;
       const w = g.half(s), x = rng.range(-w - 4, w + 4), out = Math.abs(x) / w, top = rng.range(-14, -8.5) + out * rng.range(1, 4), k = rng.range(0.25, 0.8);
       this.sunk.add(s, pose(s, x, 0), [0, top, 0], rng.range(0, 6), [k, 1, k * rng.range(0.8, 1.4)]);
-    }
-    // The town stands on terraces, high over the cloud.
-    from(0);
-    if (town) for (let s = -212; g.verge(s) > 4; s += 17) for (const side of [-1, 1]) for (const k of [0, 1, 2]) {
-      const w = g.half(s) + 3 + k * 22, r = rng.range(0.95, 1.1);
-      this.terrace.add(s + k * 4, pose(s + k * 4, side * (w + 11), 0), [0, k * -0.05 - 0.3, 0], rng.range(0, 6), [r, 1, r]);
-      if (rng.next() < 0.5) sprig(s, [side * (w + rng.range(2, 14)), -0.4, rng.range(-6, 6)], rng.range(5, 8), rng.range(2, 3.4), 'bush');
-      if (k && rng.next() < 0.3) tree(s, side * (w + rng.range(4, 14)), -0.4, rng.range(0.8, 1.5));
     }
     // The old arches. You fly under every one.
     from(700);

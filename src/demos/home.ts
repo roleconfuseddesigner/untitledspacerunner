@@ -8,7 +8,6 @@ import { type Core, DAY, type FindId, type Lead } from './core';
 import { BOSS_LANDS, type CityState, FOLK, folk, type FolkId } from './folk';
 import { PIECES, type PieceId, PLACES, PLAIN, SETS, setOf, type SetId, slotOf, type Slot, VOWS, type Worn } from './frames';
 import { DROWNED, DUSK, STORM } from './realm';
-import { type BuildingId, TOWN } from './town';
 
 export interface Home {
   /** All the light you ever brought home. */
@@ -59,10 +58,6 @@ export function cityState(h: Home): CityState {
   return { wake: wakeOf(h.light, h.bosses.length), parts: BOSS_LANDS.map((l) => h.bosses.includes(l)) as unknown as CityState['parts'], people: [...h.freed], workshop: lives(h, 'ines'), observatory: lives(h, 'odile'), tower: towerLit(h) };
 }
 
-/** Whoever draws the city hears here how it changed, the moment you are back on the pad. */
-export const onWake: ((from: CityState, to: CityState) => void)[] = [];
-/** For the old 3D city only: how many of its buildings stand. Goes when nothing draws it. */
-export const stand = (h: Home): BuildingId[] => TOWN.slice(0, Math.floor(cityState(h).wake * TOWN.length + 0.6)).map((b) => b.id);
 
 // ---- The workshop ----
 

@@ -3,7 +3,6 @@ import { approach, clamp } from '../sim/maths';
 import { Rng } from '../sim/rng';
 import { Flight, type Block, type Foe, type FoeKind, type Option, type Readout, type Spot } from './flight';
 import { PLAIN, strikesFor, VOWS, wholeSet, type Slot, type SetId, type Worn } from './frames';
-import type { BuildingId } from './town';
 import type { FolkId } from './folk';
 import { DROWNED, type Realm, realmOf, STORM } from './realm';
 import { HOMEWARD, LIMP, NEAR } from './voyage';
@@ -195,8 +194,6 @@ export class Core extends Flight {
   links: Link[] = [];
   /** Blades left spinning where something was hit. */
   whirls: (Spot & { left: number })[] = [];
-  /** Only for the picture of the city: which of its old buildings stand. The rules never look at it. */
-  town: readonly BuildingId[] = [];
   weapons: { id: WeaponId; n: number; gold?: boolean }[] = [];
   bonuses: { id: BonusId | CharmId; n: number }[] = [];
   /** What a double tap does, once you have picked one. */

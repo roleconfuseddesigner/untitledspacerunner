@@ -19,10 +19,9 @@ import { STEP, TRAITS, type Flight } from './flight';
 import { hex, pickCard, warm } from './cardface';
 import { folk, type FolkId } from './folk';
 import { type PieceId, setOf, slotOf, type Slot } from './frames';
-import { type Back, before, type Before, bench, board, cityState, finish, fit as fitPart, FLAMES, follow, fromOld, type Home, keep, newTally, news, OLD, onWake, readHome, SAVE, skies, stand, swap, TEST, TESTS } from './home';
+import { type Back, before, type Before, bench, board, cityState, finish, fit as fitPart, FLAMES, follow, fromOld, type Home, keep, newTally, news, OLD, readHome, SAVE, skies, swap, TEST, TESTS } from './home';
 import { drawing } from './icons';
 import { bound, card, type Leaf, LEVER, observatory, type Place, plates, records, slip, slot, tower, workshop } from './panels';
-import type { PersonId } from './people';
 import { Streak } from './streak';
 import { Tail } from './tail';
 import { View } from './view';
@@ -120,15 +119,12 @@ function moor(): void {
   view.reset(g);
   view.flame = FLAMES[home.flame]!;
   voyage.park(g);
-  view.here = home.freed.filter((id): id is PersonId => HERE.includes(id as PersonId));
-  view.focus = 'wide';
+  view.home?.set(cityState(home));
+  if (view.home) view.home.focus = 'wide';
   screens();
 }
-/** The ones the 3D city can show. */
-const HERE: readonly PersonId[] = ['ines', 'brask', 'seven', 'odile', 'hollis'];
 /** Everything you own goes with you. */
 function ready(g: Core): void {
-  g.town = stand(home);
   tally = newTally();
   was = before(home);
   board(home, g, seed);
@@ -158,8 +154,8 @@ const away = (): void => {
 };
 const closeAll = (): void => {
   sheet = about = part = shown = null;
-  if (view) {
-    view.focus = 'wide';
+  if (view?.home) {
+    view.home.focus = 'wide';
     view.wear(home.worn);
   }
   city();
@@ -168,7 +164,7 @@ const open = (p: Place | 'records'): void => {
   sheet = p;
   about = shown = null;
   back = null;
-  if (view) view.focus = p === 'workshop' ? 'ship' : 'wide';
+  if (view?.home) view.home.focus = p === 'records' ? 'wide' : p;
   part = p === 'workshop' ? bench(home)[0] ?? null : null;
   tryOn();
   tick('newCards');
@@ -186,7 +182,7 @@ function city(): void {
   html($('where'), trying ? 'Test save' : '');
   $('where').hidden = !trying;
   html($('places'), sheet || who ? '' : plates(home, state));
-  html($('folk'), sheet || who ? '' : (view?.here ?? []).map((id) => `<button type="button" data-who="${id}">${folk(id).name}</button>`).join(''));
+  html($('folk'), sheet || who ? '' : (view?.home?.spots().people ?? []).filter((p) => p.near).map(({ id }) => `<button type="button" data-who="${id}">${folk(id).name}</button>`).join(''));
   html($('slot'), slot(home));
   html($('bound').firstElementChild as HTMLElement, bound(home));
   html($('go'), LEVER);
@@ -199,12 +195,13 @@ function city(): void {
   panel.className = sheet ?? 'who';
   html(panel, sheet === 'workshop' ? workshop(home, part) : sheet === 'observatory' ? observatory(home) : sheet === 'tower' ? tower(home) : sheet === 'records' ? records(home, leaf, shown) : who ? card(who, !about) : '');
 }
-/** Names stay over heads. */
+/** Names stay over heads, and signs on their houses. */
 function names(): void {
-  for (const el of $('folk').children) {
-    const at = view?.face((el as HTMLElement).dataset.who as PersonId);
-    (el as HTMLElement).style.transform = at ? `translate(${Math.min(app.clientWidth - 42, Math.max(42, at.x)).toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -100%)` : 'translateX(-999px)';
-  }
+  const spots = view?.home?.spots(), wide = app.clientWidth, put = (el: HTMLElement, at: { x: number; y: number } | undefined, by: string, edge: number): void => {
+    el.style.transform = at ? `translate(${Math.min(wide - edge, Math.max(edge, at.x)).toFixed(1)}px, ${at.y.toFixed(1)}px) ${by}` : 'translateX(-999px)';
+  };
+  for (const el of $('folk').children) put(el as HTMLElement, spots?.people.find((p) => p.id === (el as HTMLElement).dataset.who), 'translate(-50%, -100%)', 42);
+  for (const el of $('places').children) put(el as HTMLElement, spots?.[(el as HTMLElement).dataset.place as Place], 'translate(-50%, -50%)', 66);
 }
 /** One step of coming or going. */
 function travel(g: Core, dt: number): void {
@@ -223,7 +220,7 @@ function travel(g: Core, dt: number): void {
     g.effects.push({ kind: 'slam', x: 0, y: PARK.y - 1, d: 0, size: 2 });
     const from = was.city, to = cityState(home);
     moor();
-    for (const f of onWake) f(from, to);
+    view?.home?.wakeUp(from, to);
   }
   screens();
 }
@@ -499,11 +496,11 @@ const placed = (e: Event): void => {
 pressed($('places'), placed);
 pressed($('slot'), placed);
 pressed($('folk'), (e) => {
-  const id = (e.target as Element).closest<HTMLElement>('[data-who]')?.dataset.who as PersonId | undefined;
+  const id = (e.target as Element).closest<HTMLElement>('[data-who]')?.dataset.who as FolkId | undefined;
   if (id) {
     about = id;
     back = null;
-    if (view) view.focus = id;
+    if (view?.home) view.home.focus = id;
     tick('newCards');
     city();
   }
@@ -524,7 +521,7 @@ pressed($('sheet'), (e) => {
     const id = news(home)[0];
     if (!about && id) home.told.push(id);
     about = null;
-    if (view) view.focus = 'wide';
+    if (view?.home) view.home.focus = 'wide';
     noted();
   } else if (d.part) {
     part = d.part as PieceId;
@@ -820,7 +817,7 @@ async function main(): Promise<void> {
       rest = 0.4;
     }
     for (const e of g.effects) if (g instanceof Core && (e.kind === 'drum' || e.kind === 'titan' || e.kind === 'stage' || (e.kind === 'hurt' && e.size === 1))) buzz.play(e.kind === 'drum' ? 'drum' : e.kind === 'titan' ? 'arrive' : e.kind === 'stage' ? 'win' : g.last ? 'last' : 'hurt');
-    sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running' || (away && voyage.stage !== 'city'), music: g.phase === 'running' || g.phase === 'choosing', deep: g instanceof Core ? g.realm?.muffled?.(g) ?? 0 : 0 }, dt);
+    sound.feed([...cues.hear(g, now / 1000), ...(view.home?.hear() ?? []), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running' || (away && voyage.stage !== 'city'), music: g.phase === 'running' || g.phase === 'choosing', deep: g instanceof Core ? g.realm?.muffled?.(g) ?? 0 : 0 }, dt);
     if (g.phase !== 'paused') view.draw(g, g.phase === 'choosing' ? dt * 0.1 : dt, g.phase === 'running' || (away && voyage.stage !== 'city'));
     if (inCity()) names();
     // After drawing, so the numbers sit exactly on their prizes.

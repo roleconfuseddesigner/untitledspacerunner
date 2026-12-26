@@ -140,11 +140,8 @@
 
 /* Names hung over the places. */
 .demos #places { position: absolute; inset: 0; pointer-events: none; }
-.demos #places button { position: absolute; left: var(--x); top: var(--y); display: flex; flex-direction: column; align-items: center; gap: 0; width: auto; min-height: 60px; margin: 0; padding: 6px 8px 14px; background: none; border: 0; translate: -50% -50%; pointer-events: auto; animation: hang 0.7s backwards ease-out; }
-@keyframes hang { from { opacity: 0; transform: translateY(-9px); } }
-.demos #places [data-place='workshop'] { --x: 25%; --y: 47%; }
-.demos #places [data-place='observatory'] { --x: 80%; --y: 41%; }
-.demos #places [data-place='tower'] { --x: 60%; --y: 27%; }
+.demos #places button { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 0; width: auto; min-height: 60px; margin: 0; padding: 6px 8px 14px; background: none; border: 0; pointer-events: auto; animation: hang 0.7s backwards ease-out; }
+@keyframes hang { from { opacity: 0; translate: 0 -9px; } }
 .demos #places span { display: block; margin: 0; padding: 9px 17px 11px; color: var(--pale); background: linear-gradient(var(--plum), var(--plum)) center / calc(100% - 4px) calc(100% - 4px) no-repeat, linear-gradient(#e0b767, #8a6230); clip-path: var(--tag); font: 600 19px/1 Tale, Georgia, serif; }
 .demos #places .gem { z-index: 1; width: 9px; height: 9px; margin: 0 0 -5px; background: #8a6230; outline: 1.5px solid #2c1a35; }
 .demos #places .use .gem { width: 12px; height: 12px; background: #ffd27a; box-shadow: 0 0 11px 3px rgb(255 196 96 / 75%); animation: call 1.8s infinite ease-in-out; }
