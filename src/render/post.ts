@@ -190,7 +190,7 @@ export class Post {
     const stroke = smoothstep(0.6, 0.72, ray.a.add(far.sub(0.6).mul(0.7))).mul(smoothstep(0.34, 0.7, far)).mul(this.lines).mul(this.rush.mul(0.3)) as Shader;
     const heat = smoothstep(0.12, 0.4, lined.r.sub(max(lined.g, lined.b))) as Shader, cold = vec3(grey).mul(vec3(0.62, 0.8, 1.16)).add(vec3(0.03, 0.05, 0.11)).mul(pen.mul(-0.8).add(1)) as Shader;
     const slowed = mix(lined, mix(cold, lined.mul(1.12), heat), this.still.mul(0.86)) as Shader;
-    const cloudy = mix(slowed, vec3(0.93, 0.74, 0.74), this.cloud) as Shader, streaked = mix(cloudy, vec3(1, 0.93, 0.8), stroke.mul(0.42)) as Shader;
+    const cloudy = mix(slowed, vec3(0.52, 0.34, 0.43), this.cloud) as Shader, streaked = mix(cloudy, vec3(1, 0.93, 0.8), stroke.mul(0.42)) as Shader;
     const comic = mix(streaked, mix(vec3(0.004, 0, 0.012), vec3(1, 0.97, 0.94), smoothstep(0.2, 0.24, dot(streaked, vec3(0.3, 0.5, 0.2)))), step(0.45, this.ink)) as Shader;
     const srgb = mix(comic.mul(12.92), comic.pow(1 / 2.4).mul(1.055).sub(0.055), smoothstep(0.003, 0.0032, comic)) as Shader;
     return vec4((mix(comic, srgb, this.encode) as Shader).clamp(0, 1), 1);

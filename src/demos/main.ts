@@ -20,10 +20,11 @@ import { hex, pickCard, warm } from './cardface';
 import { forge as make, type PieceId, setOf, slotOf, wear } from './frames';
 import { drawing } from './icons';
 import { type Back, forge, type Frame, purse, records, slip, talk, useful, vows, works } from './panels';
+import type { CityState } from './folk';
 import { living, news, person, type PersonId, type Work } from './people';
 import { Streak } from './streak';
 import { Tail } from './tail';
-import { betterGuns, build, type BuildingId, GUNS_ADD, plans, rankOf, readHome } from './town';
+import { betterGuns, build, type BuildingId, GUNS_ADD, rankOf, readHome } from './town';
 import { View } from './view';
 import { PARK, Voyage } from './voyage';
 import { Wake } from './wake';
@@ -143,6 +144,8 @@ let seed = 0, back: Back | null = null, aside = false;
 let who: PersonId | null = null, lines: readonly string[] = [], spoke = 0, work: Work = null, tab: Frame = 'kestrel', shown: string | null = null, idle = Math.floor(Math.random() * 4), rising = 0;
 const inCity = (): boolean => game instanceof Core && voyage.stage === 'city' && !aside;
 
+/** For now, from what you have built. */
+const cityNow = (): CityState => ({ wake: Math.min(1, home.built.length / 9), parts: [home.built.length > 2, home.built.length > 5, home.built.length > 8], people: living(home).map((p) => p.id), workshop: living(home).some((p) => p.id === 'ines'), observatory: living(home).some((p) => p.id === 'odile'), tower: home.built.length > 7 });
 /** The next run is laid out while you stand on the pad, so leaving is only leaving. */
 function moor(): void {
   const g = game;
@@ -151,8 +154,8 @@ function moor(): void {
   board(g);
   view.reset(g);
   voyage.park(g);
-  view.here = living(home).map((p) => p.id);
-  view.focus = 'wide';
+  view.home?.set(cityNow());
+  if (view.home) view.home.focus = 'wide';
   screens();
 }
 /** Everything you own goes with you. */
@@ -196,23 +199,22 @@ const greet = (id: PersonId): void => {
     saveHome();
   }
   back = null;
-  if (view) view.focus = id;
+  if (view?.home) view.home.focus = id;
   tick('newCards');
   city();
 };
 const leaveThem = (): void => {
   who = work = shown = null;
-  if (view) {
-    view.focus = 'wide';
+  if (view?.home) {
+    view.home.focus = 'wide';
     view.wear(home.worn);
   }
   city();
 };
 const open = (w: Work): void => {
   work = w;
-  if (view) view.focus = w === 'forge' ? 'ship' : w === 'build' ? 'works' : who ?? 'wide';
+  if (view?.home) view.home.focus = w === 'forge' ? 'ship' : w === 'build' ? 'wide' : who ?? 'wide';
   if (w === 'forge') tryOn();
-  if (w === 'build' && view) view.site = plans(home, 1)[0]?.id ?? 'dock';
   tick('newCards');
   city();
 };
@@ -246,7 +248,6 @@ function names(): void {
 /** One step of coming or going. */
 function travel(g: Core, dt: number): void {
   if (rising > 0 && (rising -= dt) <= 0) {
-    if (view) Object.assign(view, { here: living(home).map((p) => p.id), site: plans(home, 1)[0]?.id ?? 'dock' });
     city();
   }
   const { stage } = voyage;
@@ -530,7 +531,9 @@ pressed($('sheet'), (e) => {
     // The paper goes away, and you watch it go up.
     rising = 3.4;
     if (game instanceof Core) game.town = home.built;
-    view?.settle([...home.built], d.build as BuildingId);
+    const was = { ...cityNow() };
+    was.wake = Math.max(0, was.wake - 1 / 9);
+    view?.home?.wakeUp(was, cityNow());
     extra.push({ kind: 'drum', size: 2, pan: 0, step: 0, delay: 0.1 }, { kind: 'drum', size: 3, pan: 0, step: 0, delay: 0.9 }, { kind: 'bossDown', size: 1, pan: 0, step: 0, delay: 1.8 });
     spent();
   }
@@ -757,7 +760,7 @@ async function main(): Promise<void> {
       rest = 0.4;
     }
     for (const e of g.effects) if (g instanceof Core && (e.kind === 'drum' || e.kind === 'titan' || e.kind === 'stage' || (e.kind === 'hurt' && e.size === 1))) buzz.play(e.kind === 'drum' ? 'drum' : e.kind === 'titan' ? 'arrive' : e.kind === 'stage' ? 'win' : g.last ? 'last' : 'hurt');
-    sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running' || (away && voyage.stage !== 'city'), music: g.phase === 'running' || g.phase === 'choosing' }, dt);
+    sound.feed([...cues.hear(g, now / 1000), ...(view.home?.hear() ?? []), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running' || (away && voyage.stage !== 'city'), music: g.phase === 'running' || g.phase === 'choosing' }, dt);
     if (g.phase !== 'paused') view.draw(g, g.phase === 'choosing' ? dt * 0.1 : dt, g.phase === 'running' || (away && voyage.stage !== 'city'));
     if (inCity()) names();
     // After drawing, so the numbers sit exactly on their prizes.

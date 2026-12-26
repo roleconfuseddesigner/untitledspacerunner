@@ -219,7 +219,6 @@ export class Canyon {
   private readonly walker: Crowd | null;
   private readonly boulder: Crowd;
   private readonly trunk: Crowd;
-  private readonly terrace: Crowd;
   private readonly sunk: Crowd;
   private readonly leaf: Crowd;
   private readonly fall: Crowd;
@@ -243,7 +242,6 @@ export class Canyon {
     this.walker = this.drawn ? new Crowd(scene, walker(), this.ironLook(), 7, 1300) : null;
     this.boulder = new Crowd(scene, boulder(), this.rock, 60, 480);
     this.trunk = new Crowd(scene, trunk(), this.rock, 60, 380);
-    this.terrace = new Crowd(scene, new Mason(new Rng(41)).column(0, 0, 13.5, [[-34, 0.7], [-9, 0.92], [-3, 0.9], [-2.4, 1.04], [0, 1]], { sides: 8, rough: 0.1 }).geometry(), this.rock, 190, 460);
     // Bare and dark: a red top would say danger, and you can't reach these.
     this.sunk = new Crowd(scene, new Mason(new Rng(43)).column(0, 0, 13.5, [[-24, 0.8], [-6, 1], [-1.6, 0.86], [0, 0.5]], { sides: 7, rough: 0.2, grow: 0 }).geometry(), this.rock, 60, 380);
     this.leaf = new Crowd(scene, card(), this.leafLook(), 620, 520);
@@ -455,7 +453,7 @@ export class Canyon {
   // ---- Planting ----
 
   build(g: Flight, pose: (s: number, x: number, y: number) => Pose): void {
-    const all = [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], end = g.length + 950;
+    const all = [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.sunk, this.geyser, this.curtain], end = g.length + 950;
     // Each layer has its own dice. By the city they always fall the same way, so you come home to the place you left.
     const town = g.verge(0) > 0, seed = town ? 5 : g.leg * 77 + 5;
     let layer = 0, rng = new Rng(seed);
@@ -558,14 +556,6 @@ export class Canyon {
       const w = g.half(s), x = rng.range(-w - 4, w + 4), out = Math.abs(x) / w, top = rng.range(-14, -8.5) + out * rng.range(1, 4), k = rng.range(0.25, 0.8);
       this.sunk.add(s, pose(s, x, 0), [0, top, 0], rng.range(0, 6), [k, 1, k * rng.range(0.8, 1.4)]);
     }
-    // The town stands on terraces, high over the cloud.
-    from(0);
-    if (town) for (let s = -212; g.verge(s) > 4; s += 17) for (const side of [-1, 1]) for (const k of [0, 1, 2]) {
-      const w = g.half(s) + 3 + k * 22, r = rng.range(0.95, 1.1);
-      this.terrace.add(s + k * 4, pose(s + k * 4, side * (w + 11), 0), [0, k * -0.05 - 0.3, 0], rng.range(0, 6), [r, 1, r]);
-      if (rng.next() < 0.5) sprig(s, [side * (w + rng.range(2, 14)), -0.4, rng.range(-6, 6)], rng.range(5, 8), rng.range(2, 3.4), 'bush');
-      if (k && rng.next() < 0.3) tree(s, side * (w + rng.range(4, 14)), -0.4, rng.range(0.8, 1.5));
-    }
     // The old arches. You fly under every one.
     from(700);
     for (let s = town ? -860 : 700; s < end; s += rng.range(520, 860)) {
@@ -588,7 +578,7 @@ export class Canyon {
     if (Math.abs(s - this.shown) < 12 && gone.size === this.gone) return;
     this.shown = s;
     this.gone = gone.size;
-    for (const c of [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain]) c.show(s, gone);
+    for (const c of [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.sunk, this.geyser, this.curtain]) c.show(s, gone);
   }
   /**
    * What you can hit. It is the land's own rock, a little paler, with one thing

@@ -11,30 +11,22 @@ import type { Vec3 } from '../sim/track';
 import { DRAWN, PALETTES } from './canyon';
 import { POWERS } from './cards';
 import { type RealmView, realmView } from './realmview';
-import { Core, LANDS, PICKUPS, TOWN_LONG } from './core';
+import { Core, LANDS, PICKUPS } from './core';
 import { Flight, TRAITS } from './flight';
 import { Portals } from './portal';
 import { WORM, wormAt } from './wild';
 import { Route, type Mood } from './route';
 import { Sparks } from './sparks';
 import { Streak } from './streak';
-import { BEACON, buildCity, HEIGHT, partOf } from './city';
-import { CELL as FIGURE, figures, ORDER } from './figures';
+import type { FolkId } from './folk';
+import { HomeView } from './home-view';
 import type { Worn } from './frames';
-import type { PersonId } from './people';
 import { Tail } from './tail';
-import { type BuildingId, TOWN } from './town';
+import { TOWN } from './town';
 import { PAD, PARK, type Voyage } from './voyage';
 import { SLEEPERS, Wake, type SleeperKind } from './wake';
 import { CELL, KINDS, Wear } from './wear';
 
-/** Where people stand on the pad, how tall they are, and which way they face. */
-export const STAND: Record<PersonId, { x: number; s: number; tall: number; flip?: boolean }> = {
-  ines: { x: -3.9, s: 0.4, tall: 2.5 }, brask: { x: 4.6, s: 4.6, tall: 2.7 }, seven: { x: 2.7, s: -3.6, tall: 2.3, flip: true }, odile: { x: -2.6, s: 7.6, tall: 2.6 }, hollis: { x: 1.6, s: 8.2, tall: 2.6 },
-};
-/** What the camera looks at while you are home. */
-export type Focus = 'wide' | 'ship' | 'works' | PersonId;
-type Shot = { eye: Vec3; to: Vec3; fov: number };
 const ZERO: Vec3 = [0, 0, 0];
 const PALE = 0xffffff;
 
@@ -178,19 +170,11 @@ export class View {
   private size = { w: 1, h: 1 };
   /** Where you are between two runs, if anywhere. */
   voyage: Voyage | null = null;
-  focus: Focus = 'wide';
-  /** The plot you look at with Brask. */
-  site: BuildingId = 'storm';
-  /** Who has come to live here, and who has something new to say. */
-  here: readonly PersonId[] = [];
+  /** The painted city, made once. Only the game itself has one. */
+  readonly home: HomeView | null;
   /** What only one world shows. Each is made the first time you go there. */
   private readonly realms = new Map<number, RealmView | null>();
   private realm: RealmView | null = null;
-  private readonly shot: Shot = { eye: [0, 12, -17], to: [0, 20, 150], fov: 54 };
-  private city: THREE.Mesh | null = null;
-  private stands = '';
-  private crowd: THREE.InstancedMesh | null = null;
-  private rise: { high: number; to: number } | null = null;
   private hour = 0.62;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string, private readonly painted = false, private readonly drawn = false) {
@@ -211,6 +195,7 @@ export class View {
     this.water.frustumCulled = false;
     this.scene.add(this.water, this.ship.group, ...this.trails.map((t) => t.group));
     if (drawn) ink(this.scene);
+    this.home = painted ? new HomeView(this.ship, this.trails) : null;
   }
 
   resize(w: number, h: number): void {
@@ -219,8 +204,11 @@ export class View {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.home?.resize(w, h);
   }
   private leg = 0;
+  /** The route has been drawn at least once. */
+  private laid = false;
   reset(g: Flight): void {
     if (g instanceof Core) {
       this.ship.wear(g.worn);
@@ -230,8 +218,8 @@ export class View {
     this.route.build(g);
     if (this.painted && g instanceof Core) this.enter(g);
     if (this.drawn) ink(this.scene);
-    if (g instanceof Core && g.verge(0) > 0) this.settle(g.town);
     this.leg = g.leg;
+    this.laid = false;
     this.sparks.reset();
     this.past = [];
     this.rubble = [];
@@ -249,71 +237,16 @@ export class View {
   }
   /** Puts pieces on the ship as it stands, to keep or only to see. */
   wear(w: Worn): void { this.ship.wear(w); }
-  /** Builds the city as it is now. A new building rises out of the ground. */
-  settle(built: readonly BuildingId[], fresh?: BuildingId): void {
-    const { painter } = this.route, now = built.join();
-    if (!painter || (now === this.stands && this.city)) return;
-    this.stands = now;
-    const made = buildCity(built, (s, x, y) => this.route.spot(s, x, y));
-    if (this.city) {
-      this.city.geometry.dispose();
-      this.city.geometry = made;
-    } else {
-      this.city = new THREE.Mesh(made, painter.cityLook());
-      this.city.frustumCulled = false;
-      this.scene.add(this.city);
-      if (this.drawn) ink(this.city);
-    }
-    if (!fresh) return;
-    painter.rising.part.value = partOf(fresh);
-    this.rise = { high: -6, to: HEIGHT[fresh] + 12 };
-  }
-  /** People always turn to you. */
-  private people(on: boolean): void {
-    const { painter } = this.route;
-    if (!painter) return;
-    if (!this.crowd) {
-      const card = new THREE.PlaneGeometry(FIGURE.w / FIGURE.h, 1).translate(0, 0.5 - 24 / FIGURE.h, 0);
-      card.setAttribute('own', new THREE.InstancedBufferAttribute(new Float32Array(ORDER.length * 4), 4));
-      this.crowd = new THREE.InstancedMesh(card, painter.personLook(figures()), ORDER.length);
-      this.crowd.frustumCulled = false;
-      this.scene.add(this.crowd);
-      if (this.drawn) ink(this.crowd);
-    }
-    this.crowd.visible = on && this.here.length > 0;
-    if (!this.crowd.visible) return;
-    const own = this.crowd.geometry.getAttribute('own') as THREE.InstancedBufferAttribute, m = new THREE.Matrix4(), turn = new THREE.Matrix4();
-    this.crowd.count = this.here.length;
-    // Far ones first, as they are see-through at the edges.
-    [...this.here].sort((a, b) => STAND[b].s - STAND[a].s).forEach((id, i) => {
-      const { x, s, tall, flip } = STAND[id], at = this.route.spot(s, x, PAD.y + 0.05), sway = Math.sin(this.time * 0.8 + s) * 0.006;
-      m.makeRotationY(Math.atan2(this.camera.position.x - at[0], this.camera.position.z - at[2])).multiply(turn.makeRotationZ(sway)).scale(new THREE.Vector3(tall, tall, tall)).setPosition(...at);
-      this.crowd!.setMatrixAt(i, m);
-      const cell = ORDER.indexOf(id);
-      own.setXYZW(i, (cell + (flip ? 1 : 0)) / ORDER.length, (flip ? -1 : 1) / ORDER.length, 0, 0);
-    });
-    own.needsUpdate = this.crowd.instanceMatrix.needsUpdate = true;
-  }
   /** Where a person's head is on the glass. */
-  face(id: PersonId): { x: number; y: number; away: number } | null {
-    const { x, s, tall } = STAND[id];
-    return this.glass(s, x, PAD.y + tall + 0.25);
-  }
-  /** Where the camera wants to be while you are home. Sideways, up, and along the route. */
-  private view(): Shot {
-    const t = this.time, drift = this.still.matches ? 0 : 1, sx = Math.sin(t * 0.21) * 0.35 * drift, sy = Math.sin(t * 0.17 + 1) * 0.16 * drift;
-    if (this.focus === 'wide') return { eye: [-3.4 + sx, PAD.y + 6.6 + sy, -18.2], to: [1.1 + sx * 0.4, PAD.y + 5.2, 12], fov: 56 };
-    if (this.focus === 'works') {
-      const [s, x] = BEACON[this.site], y = HEIGHT[this.site];
-      return { eye: [-x * 0.12 + sx * 3, PAD.y + 23 + sy * 3, Math.min(20, s - 190)], to: [x * 0.72, y * 0.34, s], fov: 58 };
-    }
-    if (this.focus === 'ship') {
-      const a = -0.55 + Math.sin(t * 0.13) * 0.5 * drift;
-      return { eye: [Math.sin(a) * 8.4, PAD.y + 4.2, -Math.cos(a) * 8.4], to: [0, PAD.y - 1.15 - clamp(this.camera.aspect - 0.47, 0, 0.12) * 9, 0], fov: 46 };
-    }
-    const { x, s, tall } = STAND[this.focus], side = x > 0 ? -1 : 1;
-    // A little to one side, so the city stands behind them, and low enough that their words fit under.
-    return { eye: [x + side * 0.9 + sx * 0.4, PAD.y + tall * 0.7 + sy * 0.3, s - 4.6], to: [x + side * 0.05, PAD.y + tall * 0.5, s], fov: 50 };
+  face(id: FolkId): { x: number; y: number } | null { return this.home?.spots().people.find((p) => p.id === id) ?? null; }
+
+  /** The city, or the canyon. Your ship and its flame go with you from one to the other. */
+  private there(home: HomeView | null): void {
+    const to = home?.scene ?? this.scene;
+    if (this.ship.group.parent === to) return;
+    to.add(this.ship.group, ...this.trails.map((t) => t.group));
+    this.ship.group.scale.setScalar(1);
+    this.past = [];
   }
 
   draw(g: Flight, dt: number, moving: boolean): void {
@@ -321,6 +254,16 @@ export class View {
     if (g.leg !== this.leg) this.reset(g);
     if (this.quality.frame(moving ? dt * 1000 : 0)) this.resize(this.size.w, this.size.h), this.route.thin(this.quality.scale < 0.8);
     this.time += dt;
+    const { home } = this, atHome = home && g instanceof Core && this.voyage?.painted ? home : null;
+    // Once for each new route, the canyon is drawn unseen behind the city, so leaving never stutters.
+    if (atHome && (this.laid || this.voyage!.stage !== 'city')) {
+      this.there(atHome);
+      return this.atHome(atHome, dt);
+    }
+    this.there(null);
+    this.laid = true;
+    const step = dt;
+    if (atHome) dt = 0;
     if (g.effects.some((e) => e.kind === 'hurt')) this.hurt = 1;
     this.hurt = Math.max(0, this.hurt - dt * 1.7);
     const { cam, camera, look } = this;
@@ -341,20 +284,7 @@ export class View {
     camera.lookAt(...to);
     camera.rotateZ(cam.roll + Math.sin(this.time * 59) * shake * 0.016);
     camera.fov = 76 + (g.boost > 0 ? 8 : 0) + Math.min(20, (g.speed - 68) * 0.2);
-    const { voyage } = this, chase = voyage?.chase ?? 1;
-    if (voyage && g instanceof Core) {
-      const want = this.view(), k = dt > 0 ? approach(dt, 0.26) : voyage.t === 0 ? 1 : 0, { shot } = this, near = (a: Vec3, b: Vec3, n: number): Vec3 => a.map((v, i) => v + (b[i]! - v) * n) as Vec3;
-      shot.eye = near(shot.eye, want.eye, k);
-      shot.to = near(shot.to, want.to, k);
-      shot.fov = lerp(shot.fov, want.fov, k);
-      if (chase < 1) {
-        const from = this.route.spot(shot.eye[2], shot.eye[0], shot.eye[1]), look = this.route.spot(shot.to[2], shot.to[0], shot.to[1]), now = camera.position.toArray() as Vec3;
-        camera.position.set(...near(from, now, chase));
-        camera.lookAt(...near(look, to, chase));
-        camera.rotateZ(cam.roll * chase);
-        camera.fov = lerp(shot.fov, camera.fov, chase);
-      }
-    }
+    const { voyage } = this;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
 
@@ -364,17 +294,6 @@ export class View {
       const { stage } = voyage ?? { stage: 'run' as const }, to = stage === 'city' ? 0.62 : stage === 'land' ? Math.max(0.62, this.hour) : g.day;
       this.hour = lerp(this.hour, to, dt > 0 ? approach(dt, stage === 'run' ? 0.5 : 0.75) : 0);
       this.route.day(Math.abs(this.hour - to) < 0.002 ? to : this.hour);
-      if (this.city) this.city.visible = g.verge(0) > 0 && g.s < 640;
-      this.people(!!voyage && g.verge(0) > 0 && g.s > -200 && g.s < 30);
-      const { painter } = this.route;
-      if (this.rise && painter) {
-        this.rise.high += (this.rise.to + 8 - this.rise.high) * approach(dt, 0.85) + dt * 3;
-        painter.rising.high.value = this.rise.high;
-        if (this.rise.high >= this.rise.to) {
-          this.rise = null;
-          painter.rising.part.value = -1;
-        }
-      }
       if (voyage && dt > 0) this.fumes(g, voyage);
     }
     if (g instanceof Core) this.realm?.update(g, dt, this.time);
@@ -406,9 +325,18 @@ export class View {
     this.danger = Math.max(0, this.danger - dt * 3.6);
     mood.danger = Math.max(edge, this.danger);
     mood.cloud = voyage?.cloud ?? 0;
-    if (chase < 1) for (const k of ['lines', 'danger', 'rush'] as const) mood[k] *= chase;
     this.post.drawn = this.drawn;
     this.post.render(this.scene, camera);
+    if (!atHome) return;
+    this.there(atHome);
+    this.atHome(atHome, step);
+  }
+  private atHome(home: HomeView, dt: number): void {
+    const { mood } = this.post;
+    home.update(dt, this.voyage);
+    Object.assign(mood, { flash: 0, ink: 0, hurt: 0, rush: 0, lines: 0, still: 0, danger: 0, cloud: this.voyage?.cloud ?? 0 });
+    this.post.drawn = true;
+    this.post.render(home.scene, home.camera);
   }
   /** Dust off the stone as you come and go, and smoke when you come back hurt. */
   private fumes(g: Core, v: Voyage): void {
@@ -523,7 +451,7 @@ export class View {
       for (const c of this.rubble) put('chunk', route.pose(pose, c.s, c.x, c.y), 0, 0, 0, c.size, PALE, -clamp((c.s - g.s - 90) / 200, 0, 0.7), time * 3 + c.spin, time * 4 + c.spin);
       this.kit(g, put);
       this.worms(g, put);
-      this.home(g, put);
+      this.lanterns(g, put);
     }
     for (const p of all) p.end();
   }
@@ -616,8 +544,8 @@ export class View {
     }
   }
 
-  /** What you build, in the world: your town at both ends of the day, and its lanterns through every land. */
-  private home(g: Core, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
+  /** A wink from home in every land. */
+  private lanterns(g: Core, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
     const { pose, route, time } = this, { town } = g, dim = 0x4a3f78;
     const here = (s: number, x: number, y = 0): Pose => route.pose(pose, s, x, y), fade = (s: number): number => -clamp((s - g.s - 200) / 300, 0, 0.6);
     // A wink from home: once in each stretch, every building you have shows you its two lanterns.
@@ -629,32 +557,6 @@ export class View {
         // Over the cloud there is no ground for a post, so they float.
         if (!this.painted) put('tower', pose, 0, 0, 0, 0.42, dim, fade(s));
         put('lamp', pose, 0, (this.painted ? 20 : 10.4) + Math.sin(time * 1.6 + side) * 0.5, 0, 1.5 + 0.12 * Math.sin(time * 4), b.colour);
-      }
-    }
-    if (g.verge(0) <= 0 || g.s > TOWN_LONG + 20) return;
-    // Street lamps, brighter as the sun goes, so coming home is the warmest sight there is.
-    const bright = 0.7 + this.hour * 0.9;
-    for (let s = Math.max(36, Math.floor((g.s - 10) / 36) * 36); s < Math.min(TOWN_LONG, g.s + 420); s += 36) for (const side of [-1, 1]) put('lamp', here(s, side * (g.half(s) + 1.5)), 0, 3.4, 0, bright * 0.8, 0xffc070);
-    for (const id of town) {
-      const [s, x, y] = BEACON[id], b = TOWN.find((o) => o.id === id)!;
-      if (s < g.s - 20 || id === 'dock' || id === 'wall' || (this.rise && partOf(id) === this.route.painter?.rising.part.value)) continue;
-      const beat = id === 'storm' ? 1 + 0.5 * Math.sin(time * 23) * Math.sin(time * 7) : id === 'smith' ? 1 + 0.2 * Math.sin(time * 17) : 1 + 0.08 * Math.sin(time * 2);
-      if (id === 'storm') put('lamp', here(s, x), 0, y, 0, 2.6 * beat, b.colour);
-      else if (id === 'bell') put('lamp', here(s, x), Math.sin(time * 1.4) * 0.8, 33, 0, 1.1 * beat, b.colour);
-      else if (id === 'smith') put('lamp', here(s, x - Math.sign(x) * 12), 0, 6, 0, 2.6 * beat, b.colour);
-    }
-    // Small ships come and go once there is somewhere to berth.
-    if (town.includes('dock')) for (let k = 0; k < 4; k++) {
-      const a = time * 0.3 + k * 1.57;
-      put('mate', here(306, Math.cos(a) * 62, 118 + Math.sin(a * 2) * 5), 0, 0, Math.sin(a) * 40, 2.4, PALE, 0.1, 0, 0, -a);
-    }
-    // The ship stands on three legs.
-    const v = this.voyage, down = !v ? 0 : v.stage === 'city' ? 1 : v.stage === 'launch' ? clamp(1 - v.t / 0.5, 0, 1) : v.stage === 'land' ? clamp((v.t - 3) / 0.8, 0, 1) : 0;
-    if (down > 0) {
-      route.pose(pose, g.s, g.x, g.y);
-      for (const [x, z] of [[0, -1.3], [-0.9, 0.7], [0.9, 0.7]] as const) {
-        const c = Math.cos(PARK.yaw), n = Math.sin(PARK.yaw);
-        put('barrel', pose, x * c - z * n, -0.1 - 0.42 * down, z * c + x * n, 0.3 * down, 0x4a3f50, 0, 0, Math.PI / 2);
       }
     }
   }
