@@ -20,6 +20,8 @@ export interface Block { x0: number; x1: number; y0: number; y1: number; s0: num
   worm?: Worm;
   /** A trunk lying across the way: its height in the middle, its slope and its radius. */
   log?: { y: number; lean: number; r: number };
+  /** It moves, and knows how much room it leaves at this place by the time you get there. */
+  own?: (x: number, y: number, s: number) => number;
   /** Taken away by the game, not by a crash. */
   cleared?: boolean;
 }

@@ -198,6 +198,17 @@ export class Core extends Flight {
   get theirs(): boolean { return !!this.realm?.boss && (this.hunt === this.land || this.deep % 2 === 0); }
   floor(s: number): number { return this.homeward ? 0 : this.realm?.floor?.(this, s) ?? 0; }
   roof(s: number): number { return (this.homeward ? null : this.realm?.roof?.(this, s)) ?? super.roof(s); }
+  half(s: number): number { const w = super.half(s); return (this.homeward ? null : this.realm?.half?.(this, s, w)) ?? w; }
+  /** Where the titan waits, as a share of this stretch. */
+  get bossShare(): number { return this.titanAt; }
+  /** How long this stretch is. A world's own boss gets the room it needs. */
+  private measure(metres: number): void {
+    const at = metres * BOSS, needs = this.theirs ? this.realm!.boss!.needs ?? 0 : 0;
+    this.length = needs ? Math.max(metres, Math.round(at + needs * this.pacing * (this.time < 60 ? 1.35 : 1.12) + PARTING + 60)) : metres;
+    const k = metres / this.length;
+    this.titanAt = BOSS * k;
+    this.caveAt = (this.realm?.caves ?? CAVES).map((c) => c * k);
+  }
   protected steered(e: Foe, dt: number): boolean {
     const boss = this.realm?.boss;
     if (!boss || e.holds !== boss.id) return false;
@@ -264,7 +275,7 @@ export class Core extends Flight {
       e.max *= k;
     }
   }
-  get done(): number { return clamp(this.s / (this.length * BOSS), 0, 1); }
+  get done(): number { return clamp(this.s / (this.length * this.titanAt), 0, 1); }
   get need(): number { return 4 + this.level * 3.4; }
   /** Light you bring home: all you saved, and half of what was still on board. Home by sunset, and it's all of it, twice. */
   get haul(): number { return Math.floor(this.homeward && !this.wrecked ? (this.saved + this.carried) * 2 : this.saved + this.carried / 2); }
@@ -284,15 +295,16 @@ export class Core extends Flight {
     this.clear = OPENING;
     this.length = FIRST;
     this.land = 0;
+    this.time = 0;
+    this.deep = 1;
     this.enter(0);
+    this.measure(FIRST);
     this.opening = true;
     super.start(seed);
     this.opening = false;
   }
   private enter(land: number): void {
     this.realm = this.wild ? realmOf(land) : null;
-    this.caveAt = this.realm?.caves ?? CAVES;
-    this.titanAt = BOSS;
   }
   protected begin(): void {
     this.hull = this.most;
@@ -325,12 +337,12 @@ export class Core extends Flight {
       const p = this.prize(i, kind, at.x, at.y, at.s);
       if (hole) p.count = 2;
       // Once a stretch, through a gap late on: the big one.
-      if (hole && s > this.length * BOSS * 0.45 && s < this.length * BOSS && !this.pickups.some((o) => o.kind === 'double')) Object.assign(p, { kind: 'double', count: 1 });
+      if (hole && s > this.length * this.titanAt * 0.45 && s < this.length * this.titanAt && !this.pickups.some((o) => o.kind === 'double')) Object.assign(p, { kind: 'double', count: 1 });
       this.pickups.push(p);
       if (hole) s = Math.max(s, hole.s);
     }
     this.seams = [];
-    for (let s = this.stage === 1 ? TOWN_LONG + 260 : 420, n = 0; s < this.length * BOSS; n++) {
+    for (let s = this.stage === 1 ? TOWN_LONG + 260 : 420, n = 0; s < this.length * this.titanAt; n++) {
       // Always out by the wall, and never where a stone would hide it or catch you on the way in.
       const side = rng.next() < 0.5 ? -1 : 1, x = side * (this.half(s) - 1), y = rng.range(9, 32);
       if (this.inCave(s) > 0 || this.lane(x - side * 3, y, s, 90, 40) < 1.8) {
@@ -606,7 +618,6 @@ export class Core extends Flight {
     } else {
       this.deep++;
     }
-    this.titanAt = BOSS;
     this.ploughed = false;
     this.surge = 0;
     this.parting = null;
@@ -614,7 +625,7 @@ export class Core extends Flight {
     this.whirls = [];
     this.s = 0;
     this.clear = 300;
-    this.length = Math.round(10400 * Math.sqrt(this.pacing / 100));
+    this.measure(Math.round(10400 * Math.sqrt(this.pacing / 100)));
     this.harden();
     this.onward();
     this.stock();

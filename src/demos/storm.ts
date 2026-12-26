@@ -54,8 +54,6 @@ export class Storm implements Realm {
     this.copper = g.blocks.filter(isCopper);
     this.strikes = [];
     for (const b of g.blocks) if (b.kind === 'pylon') this.mark((b.s0 + b.s1) / 2, (b.x0 + b.x1) / 2, true);
-    // Its own boss needs a longer road than a titan does.
-    if (g.theirs) g.titanAt = 0.27;
   }
   mark(s: number, x: number, mast = false): void { this.strikes.push({ id: this.nextId++, s, x, brew: 0, done: false, mast }); }
 
@@ -173,6 +171,7 @@ export class Thunderhead implements Boss {
   private roundFor = 0;
   private dark = 0;
   private attack = 0;
+  readonly needs = 62;
   constructor(private readonly storm: Storm) {}
 
   arrive(g: Core): void {

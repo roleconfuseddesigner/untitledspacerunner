@@ -254,7 +254,7 @@ export class Route {
       const all = b.log ? layLog(b, rng) : kind === 'bridge' || kind === 'gate' ? layStone(b, near, half, rng)
         // A fall needs a ledge to pour from, high over your head.
         : kind === 'fall' ? growRock({ ...b, x0: b.x0 - 3, x1: b.x1 + 3, y0: 57, y1: 64, s0: b.s0 - 3, s1: b.s1 + 9, id: -9 }, [], half, rng)
-        : kind === 'geyser' || b.worm || METAL.has(kind) ? [] : growRock(b, near, half, rng);
+        : kind === 'geyser' || b.worm || b.own || METAL.has(kind) ? [] : growRock(b, near, half, rng);
       for (const [x, y, s, tone, grow, rim] of all) {
         position.push(...this.path.spot(s, x, y));
         mark.push(tone, grow);

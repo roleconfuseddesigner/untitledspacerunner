@@ -53,7 +53,7 @@ describe('rock that grows round the rules', () => {
     }
   });
   it('deals every kind of thing, the easy ones first', () => {
-    expect(new Set(g.blocks.map((b) => b.kind))).toEqual(new Set((Object.keys(THINGS) as Thing[]).filter((k) => !METAL.has(k)))); // Metal stands only in the storm.
+    expect(new Set(g.blocks.map((b) => b.kind))).toEqual(new Set((Object.keys(THINGS) as Thing[]).filter((k) => !METAL.has(k) && k !== 'works'))); // Metal stands only in the storm, machinery only in a boss.
     expect(['fall', 'bridge']).toContain(g.blocks[0]!.kind);
   });
   it('lets you duck under a leaping worm, and hits you if you fly into it', () => {

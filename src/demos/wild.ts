@@ -5,11 +5,12 @@ import type { Block } from './flight';
 // each one is something that belongs there, and each asks for a different move.
 // Everything here is rules only. The drawing follows these shapes.
 
-export type Thing = 'rock' | 'tree' | 'geyser' | 'fall' | 'bridge' | 'worm' | 'log' | 'island' | 'gate' | 'coil' | 'drum' | 'pylon' | 'strut';
+export type Thing = 'rock' | 'tree' | 'geyser' | 'fall' | 'bridge' | 'worm' | 'log' | 'island' | 'gate' | 'coil' | 'drum' | 'pylon' | 'strut' | 'leg' | 'works';
 export const THINGS: Record<Thing, { name: string; /** Water and worms stay where they are when you hit them. */ breaks: boolean }> = {
   rock: { name: 'Rock', breaks: true }, tree: { name: 'A giant tree', breaks: true }, geyser: { name: 'A geyser', breaks: false }, fall: { name: 'A waterfall', breaks: false },
   bridge: { name: 'A bridge', breaks: true }, worm: { name: 'A void worm', breaks: false }, log: { name: 'A fallen tree', breaks: true }, island: { name: 'A floating rock', breaks: true }, gate: { name: 'An old gate', breaks: true },
   coil: { name: 'A copper coil', breaks: false }, drum: { name: 'A copper coil', breaks: false }, pylon: { name: 'An iron mast', breaks: false }, strut: { name: 'An iron leg', breaks: false },
+  leg: { name: 'A giant’s foot', breaks: false }, works: { name: 'Its machinery', breaks: false },
 };
 
 /** A worm leaps out of the cloud on one side and dives back in on the other. */
@@ -33,6 +34,7 @@ export const METAL = new Set<Thing | undefined>(['coil', 'drum', 'pylon', 'strut
 
 /** Room between a point and one thing. Below 0 is inside it. */
 export function gapTo(b: Block, x: number, y: number, s: number): number {
+  if (b.own) return b.own(x, y, s);
   const along = Math.max(b.s0 - s, s - b.s1, 0);
   if (b.worm) {
     let gap = Infinity;

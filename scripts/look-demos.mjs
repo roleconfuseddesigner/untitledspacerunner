@@ -49,7 +49,10 @@ for (const shot of shots) {
       if (extra.startsWith('boss')) {
         const wait = Number(extra.split('-')[1] ?? 4); g.s = g.length * 0.615 + 5;
         for (let i = 0; i < 1200 && !(g.coming > 0); i++) step();
-        for (let t = g.time; g.time < t + wait;) { step(); if (Math.round(g.time * 60) % 12 === 0) window.__view.draw(g, 0.2, true); }
+        for (let t = g.time; g.time < t + (extra.split('-')[2] ? 0 : wait);) { step(); if (Math.round(g.time * 60) % 12 === 0) window.__view.draw(g, 0.2, true); }
+        // `boss0-1.2-inside`: that long into one part of the fight.
+        const part = extra.split('-')[2];
+        if (part) { for (let i = 0; i < 9000 && g.realm.boss.stage !== part; i++) { step(); const e = g.boss; if (e && !e.shut) e.hp -= e.max * 0.002; } for (let t = g.time; g.time < t + wait;) { step(); if (Math.round(g.time * 60) % 6 === 0) window.__view.draw(g, 0.1, true); } }
         g.safe = 0; return;
       }
       window.__view.reset(g);

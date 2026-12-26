@@ -12,6 +12,8 @@ import { Storm } from './storm';
 export interface Boss {
   id: string;
   name: string;
+  /** Seconds of flight it needs. The stretch grows to make room. */
+  needs?: number;
   /** Adds the foe, already in its place for `come(g, e, 0)`. */
   arrive(g: Core): void;
   /** While the drums beat, `t` runs from 0 to 1. Nothing can hurt it yet. */
@@ -32,6 +34,10 @@ export interface Realm {
   /** Metres between the lowest you can fly and the usual ground. Below 0 is deeper. */
   floor?(g: Core, s: number): number;
   roof?(g: Core, s: number): number | null;
+  /** Half the width of the way through, where it is usually `w`. */
+  half?(g: Core, s: number, w: number): number;
+  /** Where the cliffs stand back. */
+  open?: readonly { from: number; to: number }[];
   /** How far your shots reach, from 0 to 1. */
   reach?(g: Core): number;
   /** Whether this enemy knows where you are. If not, it neither aims nor shoots. */
