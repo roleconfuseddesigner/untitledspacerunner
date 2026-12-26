@@ -7,7 +7,7 @@ import { Rng } from '../sim/rng';
 import { Canyon, moodOf, type Palette } from './canyon';
 import { growRock, layLog, layStone } from './cliffs';
 import { Flight, type Block } from './flight';
-import { THINGS } from './wild';
+import { METAL, THINGS } from './wild';
 
 // The route as a picture: a canyon of plain faceted stone that winds towards a
 // low sun. It is built once per run and never moves. The camera does.
@@ -76,8 +76,8 @@ export class Route {
   private readonly hidden = new Set<number>();
   private gone = 0;
   /** The stone you are about to hit, and how brightly it warns you. */
-  private readonly warned = uniform(-1);
-  private readonly alarm = uniform(0);
+  readonly warned = uniform(-1);
+  readonly alarm = uniform(0);
   // Made once and kept, so a new stretch never waits for a new shader.
   private readonly plain = new THREE.MeshLambertNodeMaterial({ vertexColors: true, flatShading: true });
   private readonly edged: THREE.NodeMaterial;
@@ -254,7 +254,7 @@ export class Route {
       const all = b.log ? layLog(b, rng) : kind === 'bridge' || kind === 'gate' ? layStone(b, near, half, rng)
         // A fall needs a ledge to pour from, high over your head.
         : kind === 'fall' ? growRock({ ...b, x0: b.x0 - 3, x1: b.x1 + 3, y0: 57, y1: 64, s0: b.s0 - 3, s1: b.s1 + 9, id: -9 }, [], half, rng)
-        : kind === 'geyser' || b.worm ? [] : growRock(b, near, half, rng);
+        : kind === 'geyser' || b.worm || METAL.has(kind) ? [] : growRock(b, near, half, rng);
       for (const [x, y, s, tone, grow, rim] of all) {
         position.push(...this.path.spot(s, x, y));
         mark.push(tone, grow);

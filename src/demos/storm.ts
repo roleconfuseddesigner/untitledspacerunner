@@ -55,7 +55,7 @@ export class Storm implements Realm {
     this.strikes = [];
     for (const b of g.blocks) if (b.kind === 'pylon') this.mark((b.s0 + b.s1) / 2, (b.x0 + b.x1) / 2, true);
     // Its own boss needs a longer road than a titan does.
-    if (g.theirs) g.titanAt = 0.34;
+    if (g.theirs) g.titanAt = 0.27;
   }
   mark(s: number, x: number, mast = false): void { this.strikes.push({ id: this.nextId++, s, x, brew: 0, done: false, mast }); }
 
@@ -145,7 +145,9 @@ export class Storm implements Realm {
 }
 
 /** Seconds it stays open once your bolt finds it, and lit after it fires. */
-const OPEN = 8, GLIMPSE = 1.3, SEEN = 6;
+const OPEN = 9, GLIMPSE = 1.3, SEEN = 8.5;
+/** Share of its health an open coil burns a second, and how long it hides from someone who never charges. */
+const BURN = 0.02, PATIENCE = 4;
 /** Rounds in the fight. Each ends at its own share of health, however strong you are. */
 const ROUNDS = [2 / 3, 1 / 3, 0] as const;
 
@@ -168,6 +170,8 @@ export class Thunderhead implements Boss {
   private shift = 1;
   private age = 0;
   private openFor = 0;
+  private roundFor = 0;
+  private dark = 0;
   private attack = 0;
   constructor(private readonly storm: Storm) {}
 
@@ -175,7 +179,7 @@ export class Thunderhead implements Boss {
     const e = g.add('titan', 0, 26, this.id);
     Object.assign(e, { r: 11, shut: true, least: ROUNDS[0] });
     e.max = e.hp *= 9;
-    Object.assign(this, { round: 0, lit: 0, open: 0, brew: 0, hush: 0, wait: 2.2, age: 0, attack: 0, openFor: 0 });
+    Object.assign(this, { round: 0, lit: 0, open: 0, brew: 0, hush: 0, wait: 2.2, age: 0, attack: 0, openFor: 0, roundFor: 0, dark: 0 });
     this.come(g, e, 0);
   }
   come(_g: Core, e: Foe, t: number): void {
@@ -190,8 +194,6 @@ export class Thunderhead implements Boss {
     this.open = Math.max(this.open, OPEN * (0.45 + 0.55 * charge));
     if (was <= 0) this.openFor = 0;
     e.shut = false;
-    // Even a weak ship wears it down like this.
-    e.hp -= e.max * 0.05 * charge;
     g.fx('crack', e, 6);
   }
 
@@ -200,14 +202,23 @@ export class Thunderhead implements Boss {
     this.lit = Math.max(0, this.lit - dt);
     this.open = Math.max(0, this.open - dt);
     this.hush = Math.max(0, this.hush - dt);
-    if (this.open > 0) this.openFor += dt;
+    this.roundFor += dt;
+    if (this.open > 0) {
+      this.openFor += dt;
+      this.dark = 0;
+      // Open coils burn out by themselves, faster as the round goes on, so even the weakest ship wears it down.
+      e.hp -= e.max * BURN * (1 + this.roundFor / 7) * dt;
+    } else if (this.hush <= 0 && (this.dark += dt) > PATIENCE) {
+      // Nobody lit it up, so its own lightning does.
+      this.light(g, e, 0.7);
+    }
     const least = ROUNDS[this.round]!;
     // The last blow waits a moment too, so you always see the jewel. Between rounds nothing moves.
     if (this.hush <= 0) e.least = least || (this.openFor < SEEN ? 0.02 : 0);
     // The round is over: it breaks off into the cloud and comes back somewhere else.
     if (least > 0 && this.hush <= 0 && e.hp <= e.max * least * 1.001 && (this.openFor > SEEN || this.open <= 0)) {
       this.round++;
-      Object.assign(this, { open: 0, lit: 0.7, hush: 3.6, brew: 0, wait: 4.2, openFor: 0 });
+      Object.assign(this, { open: 0, lit: 0.7, hush: 3.6, brew: 0, wait: 4.2, openFor: 0, roundFor: 0, dark: 0 });
       this.shift *= -1;
       g.fx('snap', { x: e.x - this.shift * 13, y: e.y + 9, d: e.d }, 6, BLUE);
     }
@@ -245,7 +256,7 @@ export class Thunderhead implements Boss {
   }
   /** It calls lightning down on the water ahead: one where you are, and two that leave you ways out. */
   private call(g: Core): void {
-    const s = g.s + g.speed * (NOTICE + 0.15) + LANDS_AT, w = g.half(s) - 5, x = clamp(g.x, -w, w), far = this.round === 2 ? 17 : 22;
+    const s = g.s + g.speed * (NOTICE + 0.15) + LANDS_AT, w = g.half(s) - 5, x = clamp(g.x, -w, w), far = this.round === 2 ? 19 : 22;
     for (const o of [x, x - far, x + far]) if (Math.abs(o) <= w + 2) this.storm.mark(s + Math.abs(o - x) * 0.8, o);
   }
 }

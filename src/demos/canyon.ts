@@ -46,7 +46,7 @@ export const DRAWN: Palette[] = [
   { zenith: 0x17333c, high: 0x477a78, haze: 0x779c8c, glow: 0xdcd8a4, sun: 0xfaf4d0, dark: 0x0b1a1c, rock: 0x68796a, edge: 0xffcf7c, leaf: 0x3a1636, bloom: 0x96406c, cloud: 0xc0d2c0, shade: 0x142a2e, carved: 0xd4d0bc },
   { zenith: 0x2c2244, high: 0x6c4c74, haze: 0xa2767c, glow: 0xecb070, sun: 0xffe2b0, dark: 0x170f1c, rock: 0x967450, edge: 0xffb050, leaf: 0x54220e, bloom: 0xb8602a, cloud: 0xd4b0a8, shade: 0x2a1f30, carved: 0xd8c6ac },
   { zenith: 0x33406a, high: 0x7a7498, haze: 0xa88a9c, glow: 0xeeb09a, sun: 0xffe6cc, dark: 0x0c1a24, rock: 0x86888c, edge: 0xffb47c, leaf: 0x4a1220, bloom: 0xb4362f, cloud: 0xdcb8b8, shade: 0x123c48, carved: 0xd6cab8 },
-  { zenith: 0x14142e, high: 0x3a3a64, haze: 0x565480, glow: 0xaab088, sun: 0xdce4b4, dark: 0x0c0a16, rock: 0x625a6c, edge: 0xa89cff, leaf: 0x2c0e1c, bloom: 0x701f2c, cloud: 0x7a78a4, shade: 0x181630, carved: 0xbcb4bc },
+  { zenith: 0x14142e, high: 0x3a3a64, haze: 0x565480, glow: 0xaab088, sun: 0xdce4b4, dark: 0x0c0a16, rock: 0x625a6c, edge: 0xa89cff, leaf: 0x2c0e1c, bloom: 0x701f2c, cloud: 0x7a78a4, shade: 0x181630, carved: 0x7c7484 },
 ];
 const DRAWN_DUSK: Palette = { zenith: 0x110e20, high: 0x3a2a48, haze: 0x5e3c50, glow: 0xd8693c, sun: 0xffa868, dark: 0x0a070e, rock: 0x4e3a40, edge: 0xff8a40, leaf: 0x260a16, bloom: 0x6e1c24, cloud: 0x8c6070, shade: 0x140f1c, carved: 0xa8948e };
 const DUSK: Palette = { zenith: 0x100c2c, high: 0x3a2456, haze: 0x5c3456, glow: 0xff7a4c, sun: 0xff9a60, dark: 0x0c0716, rock: 0x4a2636, edge: 0xff8858, leaf: 0x3c0818, bloom: 0x9a2434, cloud: 0xa8687c, shade: 0x3e264c, carved: 0x8c7088 };
@@ -142,7 +142,7 @@ function trunk(): THREE.BufferGeometry {
 
 interface Spot { s: number; /** The stone it grows on, if that can be smashed. */ on: number; m: number[]; own: [number, number, number, number] }
 /** Many copies of one thing along the route. Only the stretch ahead of you is sent to be drawn. */
-class Crowd {
+export class Crowd {
   readonly mesh: THREE.InstancedMesh;
   private readonly own: THREE.InstancedBufferAttribute;
   private spots: Spot[] = [];
@@ -202,7 +202,7 @@ export const SEA = -17;
 
 export class Canyon {
   /** Every colour in the picture, so a land or an hour can change without a new shader. */
-  private readonly tint = Object.fromEntries((Object.keys(DUSK) as (keyof Palette)[]).map((k) => [k, uniform(new THREE.Color())])) as unknown as Record<keyof Palette, Shader>;
+  readonly tint = Object.fromEntries((Object.keys(DUSK) as (keyof Palette)[]).map((k) => [k, uniform(new THREE.Color())])) as unknown as Record<keyof Palette, Shader>;
   private readonly sunAt = uniform(new THREE.Vector3(0, 0.2, -1));
   private readonly key = uniform(new THREE.Vector3(-0.62, 0.62, 0.2).normalize());
   private readonly rock: THREE.Material;
@@ -226,6 +226,8 @@ export class Canyon {
   private readonly mist: Crowd;
   private readonly around = new THREE.Group();
   private readonly sea: THREE.Mesh;
+  /** The Standing Storm brings its own sky, and has no cliffs or leaves. */
+  private bare = false;
   private palette = PALETTES[0]!;
   private shown = -1e9;
   private gone = 0;
@@ -271,7 +273,7 @@ export class Canyon {
     return mix(this.tint.haze, this.tint.glow, max(dot(flat, sun), 0).pow(6).mul(0.75)) as Shader;
   }
   /** Haze by distance, and thicker the lower you look: the canyon has no floor, only cloud. */
-  private hazed(paint: Shader, near = 48, far = CLEAR): Shader {
+  hazed(paint: Shader, near = 48, far = CLEAR): Shader {
     const to = positionWorld.sub(cameraPosition) as Shader, away = length(to) as Shader;
     // Drawn, the haze is what tells near from far, so it starts sooner.
     const deep = (this.drawn ? smoothstep(near * 0.7, far, away).pow(0.72).mul(0.95) : smoothstep(near, far, away).pow(0.8)) as Shader, sunk = smoothstep(4, SEA, positionWorld.y) as Shader, low = sunk.mul(sunk).mul(smoothstep(10, 150, away).mul(0.6).add(0.4)).mul(this.drawn ? smoothstep(60, 420, away).mul(0.8) : 1) as Shader;
@@ -443,10 +445,12 @@ export class Canyon {
 
   paint(p: Palette): void {
     this.palette = p;
+    this.bare = p === DRAWN[5] || p === PALETTES[5];
+    for (const o of this.around.children) o.visible = !this.bare;
     this.day(0);
   }
   day(k: number): void {
-    const t = Math.max(0, Math.min(1, (k - 0.3) / 0.7)), dusk = t * t * (3 - 2 * t), to = new THREE.Color();
+    const t = this.bare ? 0 : Math.max(0, Math.min(1, (k - 0.3) / 0.7)), dusk = t * t * (3 - 2 * t), to = new THREE.Color();
     for (const key of Object.keys(DUSK) as (keyof Palette)[]) ((this.tint[key] as unknown as { value: THREE.Color }).value).set(this.palette[key]).lerp(to.set((this.drawn ? DRAWN_DUSK : DUSK)[key]), dusk * 0.85);
     this.sunAt.value.y = 0.27 - 0.3 * k;
     this.lamps.value = 0.75 + k * 0.7;
@@ -474,7 +478,7 @@ export class Canyon {
     };
     // The machines go first, as the cliffs stand back for them. They walk in a line, evenly spaced.
     const march: number[] = [];
-    if (this.walker) for (let s = town ? 640 : 210; s < end; s += 300) {
+    if (this.walker && !this.bare) for (let s = town ? 640 : 210; s < end; s += 300) {
       if ([-70, -35, 0, 35, 70].some((d) => g.inCave(s + d) > 0) || g.verge(s) > 4) continue;
       const k = (edge(s) + 2) / STRIDE;
       march.push(s);
@@ -485,7 +489,7 @@ export class Canyon {
       const turn = side > 0 ? 0 : Math.PI;
       // The near cliffs: dark, broken, and never quite touching where you fly.
       for (let s = from(-50); s < end; s += rng.range(23, 31)) {
-        if (g.inCave(s) > 0.02 || open(s, 96)) continue;
+        if (this.bare || g.inCave(s) > 0.02 || open(s, 96)) continue;
         const pick = Math.floor(rng.next() * 3), k = rng.range(0.85, 1.2), tall = rng.range(0.7, 1.25), x = side * (edge(s) + this.reach[pick]! * k + rng.range(0, 3)), top = [30, 44, 60][pick]! * tall;
         this.crags[pick]!.add(s, pose(s, x, 0), [0, 0, 0], turn + rng.range(-0.1, 0.1), [k, tall, k]);
         const lip = side * (edge(s) + 3.5);
@@ -500,11 +504,11 @@ export class Canyon {
       }
       // The next row back, taller and paler, seen through the gaps.
       for (let s = from(-20); s < end; s += rng.range(48, 74)) {
-        if (g.inCave(s) > 0.02 || open(s, 80)) continue;
+        if (this.bare || g.inCave(s) > 0.02 || open(s, 80)) continue;
         const pick = 1 + Math.floor(rng.next() * 2), k = rng.range(1.5, 2.2), x = side * (edge(s) + 46 + rng.range(0, 36));
         this.crags[pick]!.add(s, pose(s, x, 0), [0, 0, 0], turn + rng.range(-0.5, 0.5), [k, rng.range(1.5, 2.3), k]);
       }
-      for (let s = from(40); s < end; s += rng.range(90, 150)) this.spire.add(s, pose(s, side * (edge(s) + rng.range(75, 210)), 0), [0, 0, 0], rng.range(0, 6), [1.2, rng.range(1, 1.7), 1.2]);
+      for (let s = from(40); s < end; s += rng.range(90, 150)) if (!this.bare) this.spire.add(s, pose(s, side * (edge(s) + rng.range(75, 210)), 0), [0, 0, 0], rng.range(0, 6), [1.2, rng.range(1, 1.7), 1.2]);
       // Ledges that hang out over the way, well above the highest you can fly.
       for (let s = from(130); s < end; s += rng.range(120, 210)) {
         if (this.drawn || g.inCave(s) > 0 || g.inCave(s + 30) > 0 || g.inCave(s - 30) > 0) continue;
@@ -523,6 +527,7 @@ export class Canyon {
     rng = new Rng(seed + 77777);
     // Leaves on what you can hit, too. They soften the top and the underside, and never hide an edge.
     for (const b of g.blocks) {
+      if (this.bare) break;
       const w = g.half(b.s0), from = Math.max(b.x0, -w), to = Math.min(b.x1, w), wide = to - from, some = (): number => from + wide * rng.next(), mid = (b.x0 + b.x1) / 2, { kind = 'rock' } = b;
       if (kind === 'geyser') {
         this.geyser.add(b.s0, pose((b.s0 + b.s1) / 2, mid, SEA), [0, 0, 0], rng.range(0, 6), [(b.x1 - b.x0) / 2, 76, (b.x1 - b.x0) / 2], [b.s0, rng.next(), b.id, 12], 0, b.id);

@@ -8,11 +8,11 @@ import { Mason } from './mason';
 // It is only something to look at for now. The legs will walk later.
 
 /** What a face is made of. The painter reads it from the second mark. */
-const PLATE = 0, IRON = 1, LAMP = 2, CLOTH = 3, BRASS = 4;
+export const PLATE = 0, IRON = 1, LAMP = 2, CLOTH = 3, BRASS = 4;
 /** From the middle to the inside of a foot. */
 export const STRIDE = 36;
 
-class Smith extends Mason {
+export class Smith extends Mason {
   /** A many-sided bar from one point to another, a different thickness at each end. */
   bar(a: Vec3, b: Vec3, ra: number, rb: number, stuff: number, { sides = 8, deep = 1, tone = 1, ends = true } = {}): this {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const, l = Math.hypot(...d) || 1, n = d.map((k) => k / l) as unknown as Vec3;

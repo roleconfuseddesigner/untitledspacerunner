@@ -9,6 +9,7 @@ import type { Route } from './route';
 
 interface Bit { kind: number; streak: boolean; x: number; y: number; s: number; vx: number; vy: number; vs: number; age: number; life: number; from: number; to: number; colour: Light; seed: number }
 const HOT = light(0xff7a30, 3), CREAM = light(0xffe6b0, 2.6), RED = light(0xff2a48, 3.4), ICE = light(0xaef0ff, 3), GOLD = light(0xffc04a, 3), WHITE = light(0xfff2e0, 3);
+const BOLT = light(0xfff0a0, 3);
 const ORE = light(0x8ff0e4, 2.2);
 
 export class Sparks {
@@ -18,7 +19,7 @@ export class Sparks {
   flash = 0;
   private readonly fire: Fire;
   private bits: Bit[] = [];
-  private bolts: { a: Vec3; b: Vec3; left: number; size: number }[] = [];
+  private bolts: { a: Vec3; b: Vec3; left: number; size: number; colour: Light }[] = [];
   private rays: { a: Vec3; b: Vec3; left: number; size: number; colour: Light }[] = [];
   private seed = 5;
   constructor(scene: THREE.Scene, private readonly route: Route) { this.fire = new Fire(scene); }
@@ -33,6 +34,8 @@ export class Sparks {
   bit(kind: number, x: number, y: number, s: number, life: number, from: number, to: number, colour: Light, vs = 0, vx = 0, vy = 0, streak = false): void {
     if (this.bits.length < 420) this.bits.push({ kind, streak, x, y, s, vx, vy, vs, age: 0, life, from, to, colour, seed: this.any() * 10 });
   }
+  /** A jagged bolt between two places, each as x, y and metres ahead of you. */
+  arc(a: Vec3, b: Vec3, size: number, left: number, colour: Light): void { if (this.bolts.length < 34) this.bolts.push({ a, b, size, left, colour }); }
   spray(x: number, y: number, s: number, n: number, speed: number, colour: Light, carry: number, life = 0.5): void {
     for (let i = 0; i < n; i++) {
       const a = this.any() * 6.283, up = this.any() * 2 - 1, f = Math.sqrt(1 - up * up), v = speed * (0.4 + this.any());
@@ -86,9 +89,9 @@ export class Sparks {
         this.bit(CARD.ring, x, y, s, 0.3, 1, e.size * 2.6, ICE, g.speed);
         this.spray(x, y, s, e.kind === 'crack' ? 18 : 7, 20, ICE, g.speed);
       } else if (e.kind === 'arc' && e.to) {
-        this.bolts.push({ a: [x, y, e.d], b: [e.to.x, e.to.y, e.to.d], left: 0.14, size: e.size });
-        this.bit(CARD.glow, e.to.x, e.to.y, g.s + e.to.d, 0.12, 4, 2, light(0xffe14d, 2), g.speed);
-      } else if (e.kind === 'throw' && e.to) this.bolts.push({ a: [x, y, 0], b: [e.to.x, e.to.y, e.to.d], left: 0.2, size: 3 });
+        this.bolts.push({ a: [x, y, e.d], b: [e.to.x, e.to.y, e.to.d], left: 0.14, size: e.size, colour: c ?? BOLT });
+        this.bit(CARD.glow, e.to.x, e.to.y, g.s + e.to.d, 0.12, 4, 2, c ?? light(0xffe14d, 2), g.speed);
+      } else if (e.kind === 'throw' && e.to) this.bolts.push({ a: [x, y, 0], b: [e.to.x, e.to.y, e.to.d], left: 0.2, size: 3, colour: BOLT });
       else if (e.kind === 'join' || e.kind === 'off') {
         this.bit(CARD.ring, x, y, s, 0.45, 1, e.kind === 'join' ? 9 : 3, c ?? WHITE, g.speed);
         this.spray(x, y, s, 14, 18, c ?? WHITE, g.speed);
@@ -207,7 +210,7 @@ export class Sparks {
       let last = at(...b.a);
       for (let i = 1; i <= 6; i++) {
         const k = i / 6, j = i < 6 ? 1.6 * b.size : 0, p = at(b.a[0] + (b.b[0] - b.a[0]) * k + (this.any() - 0.5) * j, b.a[1] + (b.b[1] - b.a[1]) * k + (this.any() - 0.5) * j, b.a[2] + (b.b[2] - b.a[2]) * k);
-        fire.streak(STREAK.hot, last, p, 0.16 * b.size, 0.16 * b.size, light(0xfff0a0, 3), 1);
+        fire.streak(STREAK.hot, last, p, 0.16 * b.size, 0.16 * b.size, b.colour, 1);
         last = p;
       }
     }

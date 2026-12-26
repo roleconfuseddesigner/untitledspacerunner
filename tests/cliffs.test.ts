@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { growRock, layLog, layStone, REACH, SPARE } from '../src/demos/cliffs';
-import { gapTo, THINGS, WORM, wormAt } from '../src/demos/wild';
+import { METAL, gapTo, THINGS, WORM, wormAt, type Thing } from '../src/demos/wild';
 import type { Core } from '../src/demos/core';
 import { DEMOS, wildCore } from './demo-bot';
 import { Rng } from '../src/sim/rng';
@@ -53,7 +53,7 @@ describe('rock that grows round the rules', () => {
     }
   });
   it('deals every kind of thing, the easy ones first', () => {
-    expect(new Set(g.blocks.map((b) => b.kind))).toEqual(new Set(Object.keys(THINGS)));
+    expect(new Set(g.blocks.map((b) => b.kind))).toEqual(new Set((Object.keys(THINGS) as Thing[]).filter((k) => !METAL.has(k)))); // Metal stands only in the storm.
     expect(['fall', 'bridge']).toContain(g.blocks[0]!.kind);
   });
   it('lets you duck under a leaping worm, and hits you if you fly into it', () => {

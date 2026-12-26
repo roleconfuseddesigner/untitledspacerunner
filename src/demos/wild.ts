@@ -134,7 +134,8 @@ export class Wild {
       for (const at of [0.2, 0.8]) add('strut', x - 1.5, x + 1.5, 0, y - r + 0.4, s + long * at - 1.5, 3);
     } else if (scene === 'pylons') {
       const flip = rng.next() < 0.5 ? -1 : 1;
-      for (const [i, k] of [-0.62, 0.04, 0.66].entries()) {
+      // Two, with a wide way between them and outside them. A third only where there is room.
+      for (const [i, k] of (w > 33 ? [-0.62, 0.04, 0.66] : [-0.42, 0.46]).entries()) {
         const x = flip * k * w + rng.range(-2, 2);
         add('pylon', x - 1.9, x + 1.9, 0, 66, s + i * 26, 3.8);
       }
