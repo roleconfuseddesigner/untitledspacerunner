@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, cameraPosition, clamp, dot, float, Fn, fract, length, max, mix, normalize, normalView, normalWorld, positionLocal, positionView, positionWorld, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, attribute, cameraPosition, clamp, dot, float, Fn, fract, If, length, max, mix, normalize, normalView, normalWorld, positionLocal, positionView, positionWorld, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { band } from '../render/ink';
 import type { Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
@@ -274,7 +274,10 @@ export class Canyon {
   /** The colour of the air, which is what everything far away becomes. */
   air(way: Shader): Shader {
     const flat = normalize(vec3(way.x, 0.0001, way.z)) as Shader, sun = normalize(vec3(this.sunAt.x, 0.0001, this.sunAt.z)) as Shader;
-    return mix(mix(this.tint.haze, this.tint.glow, max(dot(flat, sun), 0).pow(6).mul(0.75)), this.murk(way), this.water.deep) as Shader;
+    const seen = mix(this.tint.haze, this.tint.glow, max(dot(flat, sun), 0).pow(6).mul(0.75)).toVar() as Shader;
+    // Worked out only while your eye is under water, so no other land pays for it.
+    If(this.water.deep.greaterThan(0), () => { seen.assign(mix(seen, this.murk(way), this.water.deep)); });
+    return seen;
   }
   /** What the water itself looks like that way: light from above and ahead, until the dark closes in. */
   murk(way: Shader): Shader {
@@ -283,8 +286,13 @@ export class Canyon {
     return mix(mix(vec3(0.004, 0.038, 0.056), vec3(0.05, 0.3, 0.32), lit), vec3(0.002, 0.012, 0.022), this.water.dark.mul(0.9)) as Shader;
   }
   /** What water does to anything it touches: foam where it meets the surface, a net of light below, and distance swallowed. */
-  private drowned(paint: Shader): Shader {
-    const p = positionWorld as Shader, to = p.sub(cameraPosition) as Shader, away = length(to) as Shader, { deep, dark, wet } = this.water, n = normalize(normalWorld) as Shader, t = time as Shader;
+  private drowned(dry: Shader): Shader {
+    const paint = dry.toVar() as Shader;
+    If(this.water.wet.greaterThan(0.5), () => { paint.assign(this.soaked(paint)); });
+    return paint;
+  }
+  private soaked(paint: Shader): Shader {
+    const p = positionWorld as Shader, to = p.sub(cameraPosition) as Shader, away = length(to) as Shader, { deep, dark } = this.water, n = normalize(normalWorld) as Shader, t = time as Shader;
     const wave = p.x.mul(0.31).add(t.mul(1.3)).sin().add(p.z.mul(0.23).sub(t).sin()).mul(0.3) as Shader, under = smoothstep(0.1, -0.1, p.y.sub(WATER).sub(wave)) as Shader;
     const net = p.x.mul(0.37).add(p.y.mul(0.2)).add(t).sin().add(p.z.mul(0.33).sub(t.mul(0.8)).sin()).add(p.x.add(p.z).mul(0.21).add(p.y.mul(0.3)).add(t.mul(0.6)).sin()) as Shader;
     const light = smoothstep(0.3, 0.12, net.abs()).mul(n.y.mul(0.4).add(0.6)).mul(smoothstep(170, 30, away)).mul(float(1).sub(dark)).mul(smoothstep(-24, WATER, p.y)) as Shader;
@@ -293,7 +301,7 @@ export class Canyon {
     const gone = mix(smoothstep(0, 24, float(WATER).sub(p.y)).mul(0.8), smoothstep(14, mix(float(300), float(150), dark), away).pow(0.75), deep) as Shader;
     const foam = smoothstep(0.75, 0.5, p.y.sub(WATER).sub(wave).sub(0.2).abs()).mul(smoothstep(420, 60, away)) as Shader, damp = smoothstep(4.5, 3.6, p.y.sub(WATER).sub(wave.mul(2))).mul(0.42) as Shader;
     const wetted = mix(mix(paint, paint.mul(0.5), damp), mix(soaked, this.murk(to), gone), under) as Shader;
-    return mix(paint, mix(wetted, this.tint.cloud, foam.mul(0.9)), wet) as Shader;
+    return mix(wetted, this.tint.cloud, foam.mul(0.9)) as Shader;
   }
   /** Haze by distance, and thicker the lower you look: the canyon has no floor, only cloud. */
   hazed(dry: Shader, near = 48, far = CLEAR): Shader {
