@@ -51,7 +51,8 @@ export interface Walker {
   wide: number;
   /** When it set off, on a beat. */
   since: number;
-  ids: [number, number];
+  /** The two things in your way. Their ends move with the feet. */
+  legs: Block[];
 }
 const NEVER = Infinity, AWAY = -1e5;
 
@@ -93,14 +94,14 @@ export class March implements Realm {
       for (let i = 0; i < n; i++, side = -side) {
         // The first one you ever meet stands wide.
         const easy = first && !this.walkers.length, wide = easy ? 21 : rng.range(16.5, 20);
-        this.walkers.push({ s0: s + i * step, x: easy ? 0 : side * rng.range(n > 1 ? 4 : 0, n > 1 ? 8 : 6), wide, since: NEVER, ids: [0, 0] });
+        this.walkers.push({ s0: s + i * step, x: easy ? 0 : side * rng.range(n > 1 ? 4 : 0, n > 1 ? 8 : 6), wide, since: NEVER, legs: [] });
       }
       this.open.push({ from: s - 50, to: s + (n - 1) * step + 150 });
       s += g.cruise * rng.range(20, 27) / (1 + g.heat * 0.09) + (n - 1) * step;
     }
     const boss = g.theirs ? end : Infinity;
     this.clear(g, boss);
-    for (const w of this.walkers) w.ids = [0, 1].map((k) => this.leg(g, w, k as 0 | 1)) as [number, number];
+    for (const w of this.walkers) w.legs = [0, 1].map((k) => this.leg(g, w, k as 0 | 1));
     if (g.theirs) this.boss.lay(g, new Rng(Math.floor(rng.next() * 2 ** 32)));
     this.place(g);
   }
@@ -135,16 +136,17 @@ export class March implements Realm {
     g.pickups.sort((a, b) => a.s - b.s);
     g.seams = g.seams.filter((m) => !this.open.some((o) => m.s > o.from && m.s < o.to));
   }
-  private leg(g: Core, w: Walker, k: 0 | 1): number {
+  private leg(g: Core, w: Walker, k: 0 | 1): Block {
     const id = g.blocks.length, x = w.x + (k ? 1 : -1) * w.wide;
     // Where it will be when you get there, if you hold this speed.
     const own = (px: number, py: number, s: number): number => legGap(legAt(w, k, g.time + Math.max(0, s - g.s) / Math.max(40, g.speed)), px, py, s);
-    g.blocks.push({ id, kind: 'leg', x0: x - 8.5, x1: x + 8.5, y0: 0, y1: 62, s0: w.s0 - 15, s1: w.s0 + 15, own });
-    return id;
+    const b: Block = { id, kind: 'leg', x0: x - 8.5, x1: x + 8.5, y0: 0, y1: 62, s0: w.s0 - 15, s1: w.s0 + 15, own };
+    g.blocks.push(b);
+    return b;
   }
   private place(g: Core): void {
     for (const w of this.walkers) if (w.since < NEVER) for (const k of [0, 1] as const) {
-      const b = g.blocks[w.ids[k]]!, v = Math.max(40, g.speed);
+      const b = w.legs[k]!, v = Math.max(40, g.speed);
       let s = footAt(w, k, g.time).s;
       for (let i = 0; i < 2; i++) s = footAt(w, k, g.time + Math.max(0, s - g.s) / v).s;
       b.s0 = s - 15;
@@ -185,7 +187,7 @@ const stomp = (g: Core, x: number, d: number, big = 1): void => g.fx('stomp', { 
 
 /** A bar across the works. Everything inside is made of these. Angles in radians, `beat` moves it up and down. */
 export interface Bar { x: number; y: number; long: number; thick: number; turn: number; spin: number; beat: number; /** Turns about the middle of the gallery, not its own. */ hub?: boolean }
-export interface Works { s: number; deep: number; bars: Bar[]; id: number }
+export interface Works { s: number; deep: number; bars: Bar[]; id: number; block?: Block }
 export const GALLERY = { half: 17.5, roof: 37, middle: 18.5 } as const;
 /** How the bars lie at a time. */
 export const barAt = (b: Bar, t: number): { x: number; y: number; turn: number } => {
@@ -222,7 +224,7 @@ export class Bellwether implements Boss {
   /** 0 is shut, 1 is open. */
   hatch = 0;
   works: Works[] = [];
-  ids: [number, number] = [-1, -1];
+  stumps: Block[] = [];
   private seed = 1;
   private feet = 0;
   private spat = 0;
@@ -231,8 +233,8 @@ export class Bellwether implements Boss {
     this.seed = Math.floor(rng.next() * 1e6) + 1;
     for (const k of [0, 1] as const) {
       const id = g.blocks.length;
-      this.ids[k] = id;
       g.blocks.push({ id, kind: 'leg', x0: -9, x1: 9, y0: 0, y1: 62, s0: AWAY, s1: AWAY, own: (x, y, s) => this.legRoom(g, k, x, y, s) });
+      this.stumps.push(g.blocks.at(-1)!);
     }
     const makes = [this.low, this.wheel, this.posts, this.press, this.cross, this.high];
     for (let i = 0, last = -1; i < 18; i++) {
@@ -245,6 +247,7 @@ export class Bellwether implements Boss {
         const t = g.time + Math.max(0, s - g.s) / Math.max(40, g.speed), along = Math.max(w.s - s, s - w.s - w.deep, 0);
         return Math.hypot(Math.min(...w.bars.map((b) => barGap(b, x, y, t))), along);
       } });
+      w.block = g.blocks.at(-1)!;
     }
   }
   // Each leaves at least one gap you could drive a second ship through.
@@ -386,7 +389,7 @@ export class Bellwether implements Boss {
     const gap = Math.max(74, g.speed * 0.86);
     this.works.forEach((w, i) => {
       w.s = this.mouth + 95 + i * gap;
-      Object.assign(g.blocks[w.id]!, { s0: w.s, s1: w.s + w.deep });
+      Object.assign(w.block!, { s0: w.s, s1: w.s + w.deep });
       g.smashed.delete(w.id);
     });
     for (const p of g.pickups) if (p.s > this.mouth - 60) p.gone = true;
@@ -438,12 +441,12 @@ export class Bellwether implements Boss {
       if (this.stage !== 'inside') this.mouth = AWAY;
       this.go('out');
       g.safe = Math.max(g.safe, 2);
-      for (const w of this.works) Object.assign(g.blocks[w.id]!, { s0: AWAY, s1: AWAY });
+      for (const w of this.works) Object.assign(w.block!, { s0: AWAY, s1: AWAY });
       for (const k of [0, 1] as const) g.fx('slam', { x: k ? 9 : -9, y: 18, d: 40 }, 8, 0xffb14a);
     }
     if (this.stage === 'away') return;
     for (const k of [0, 1] as const) {
-      const b = g.blocks[this.ids[k]]!, on = this.stage === 'pass', f = on ? this.footfall(k, this.t) : null;
+      const b = this.stumps[k]!, on = this.stage === 'pass', f = on ? this.footfall(k, this.t) : null;
       if (f && f.s > 60) g.smashed.delete(b.id);
       Object.assign(b, f ? { s0: g.s + f.s - 15, s1: g.s + f.s + 15, x0: f.x - 8.5, x1: f.x + 8.5 } : { s0: AWAY, s1: AWAY });
     }

@@ -20,7 +20,7 @@ const fly = (g: Core, until: () => boolean, x = 0, y = 20, most = 4000): void =>
     g.effects.length = 0;
   }
 };
-const one = (): Walker => ({ s0: 1000, x: 0, wide: 18, since: 0, ids: [0, 0] });
+const one = (): Walker => ({ s0: 1000, x: 0, wide: 18, since: 0, legs: [] });
 
 describe('the machines', () => {
   it('walk to one beat, one foot at a time', () => {

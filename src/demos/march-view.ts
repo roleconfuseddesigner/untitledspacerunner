@@ -110,7 +110,7 @@ export class MarchView implements RealmView {
       if (d < -110 || d > SEEN) continue;
       for (const k of [0, 1] as const) {
         const f = footAt(w, k, t);
-        this.leg(legAt(w, k, t), false, w.ids[k] === hotId ? glow : 0, f.swing < 0 ? 0 : -0.3 * Math.sin(Math.PI * f.swing));
+        this.leg(legAt(w, k, t), false, w.legs[k]?.id === hotId ? glow : 0, f.swing < 0 ? 0 : -0.3 * Math.sin(Math.PI * f.swing));
         if (d < 520) this.ring(f.x, f.swing < 0 ? f.s : f.to, f.swing < 0 ? -1 : f.swing);
       }
       // It leans over the foot that stands.
@@ -139,7 +139,7 @@ export class MarchView implements RealmView {
       route.pose(a, s, boss.x, RIG.hip + boss.y);
       parts.leader.add(joint(b, a, 0, 0, 0, sway, 0, yaw), ZERO, 1, 1, 1);
       if (boss.stage !== 'out') boss.legs().forEach((l, k) => {
-        const on = (p: readonly number[]): [number, number, number] => [p[0]!, p[1]!, p[2]! + g.s], block = boss.ids[k]!;
+        const on = (p: readonly number[]): [number, number, number] => [p[0]!, p[1]!, p[2]! + g.s], block = boss.stumps[k]!.id;
         this.leg({ hip: on(l.hip), knee: on(l.knee), ankle: on(l.ankle), lift: l.lift }, boss.turned > 0.5, block === hotId ? glow : 0);
         if (boss.stage !== 'pass' || l.ankle[2] < -20) return;
         const f = boss.footfall(k as 0 | 1, boss.t);
