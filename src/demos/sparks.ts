@@ -84,6 +84,18 @@ export class Sparks {
         this.bit(CARD.ring, x, y, s, 0.45, 1, e.kind === 'join' ? 9 : 3, c ?? WHITE, g.speed);
         this.spray(x, y, s, 14, 18, c ?? WHITE, g.speed);
         if (e.kind === 'join') this.flash = Math.max(this.flash, 0.25);
+        // Something turned gold, or two became one.
+        if (e.size > 2) {
+          for (let i = 0; i < 4; i++) this.bit(CARD.ring, x, y, s + 3, 0.5 + i * 0.1, 2, 22 + i * 12, i % 2 ? c ?? WHITE : WHITE, g.speed + 30 + i * 40);
+          this.spray(x, y, s + 4, 50, 50, c ?? WHITE, g.speed + 30, 0.7);
+          this.flash = 0.8;
+          this.shake = 1;
+        }
+      } else if (e.kind === 'power') {
+        for (let i = 0; i < 3; i++) this.bit(CARD.ring, x, y, s + 2, 0.45 + i * 0.12, 2, 26 + i * 16, c ?? WHITE, g.speed + 30 + i * 60);
+        this.spray(x, y, s + 3, 40, 46, c ?? WHITE, g.speed + 30, 0.6);
+        this.flash = 0.5;
+        this.shake = 0.8;
       } else if (e.kind === 'cash') {
         for (let i = 0; i < 4; i++) this.bit(CARD.ring, x, y, s + 3, 0.5 + i * 0.1, 2, 26 + i * 12, i % 2 ? GOLD : WHITE, g.speed + 60 + i * 55);
         this.spray(x, y, s + 4, 60, 60, GOLD, g.speed + 60, 0.7);

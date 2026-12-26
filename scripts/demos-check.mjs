@@ -52,7 +52,7 @@ async function play(gpu, look = '') {
     await Promise.all([touch('touchStart', 215, 640), touch('touchMove', 215, 600), touch('touchMove', 215, 560), touch('touchEnd')]);
     await until(page, () => window.__game.rest.loop > 0);
     // Double tap does this demo's own thing.
-    await page.evaluate(() => { const g = window.__game; if (g.points !== undefined) { g.points = 100; g.times = 5; } if (g.parts?.length === 0) g.bolt('cannon', 1, 0); if (g.runes) g.s = g.runes.find((r) => !r.lit && r.s > g.s + 40).s - 200; g.rest.double = 0; });
+    await page.evaluate(() => { const g = window.__game; if (g.points !== undefined) { g.points = 100; g.times = 5; } if (g.parts?.length === 0) g.bolt('cannon', 1, 0); if (g.runes) g.s = g.runes.find((r) => !r.lit && r.s > g.s + 40).s - 200; if (g.pickups) Object.assign(g, { special: { id: 'nova', n: 1 }, ready: 1 }); g.rest.double = 0; });
     await tap();
     await tap();
     await until(page, () => window.__game.rest.double > 0);
@@ -113,7 +113,7 @@ async function play(gpu, look = '') {
       await page.waitForTimeout(150);
       writeFileSync(`artifacts/demo-${name}-core-parting.png`, await page.screenshot());
       // Take the turn.
-      await page.evaluate(() => { const g = window.__game, w = g.parting.ways[0]; g.carried = 33.5; window.__land = w.land; const go = setInterval(() => { if (!g.parting) clearInterval(go); else { g.x = w.x; g.y = w.y; } }, 5); });
+      await page.evaluate(() => { const g = window.__game, w = g.parting.ways[0]; g.carried = 33.5; window.__land = w.land; const go = setInterval(() => { if (!g.parting) clearInterval(go); else { if (g.phase === 'choosing') g.choose(0); g.x = w.x; g.y = w.y; } }, 5); });
       await until(page, () => window.__game.stage === 2);
       assert.ok(await page.evaluate(() => window.__game.land === window.__land && window.__game.saved >= 33));
       await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home') ?? '{}').light >= 33);

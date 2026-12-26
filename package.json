@@ -12,6 +12,7 @@
     "check:browser": "node scripts/browser-check.mjs",
     "check:roam": "node scripts/roam-check.mjs",
     "check:demos": "node scripts/demos-check.mjs",
+    "playtest": "node scripts/playtest.mjs",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {

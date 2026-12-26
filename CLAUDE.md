@@ -21,6 +21,8 @@ to force WebGL2. Hosted on GitHub Pages.
 - `npm install`: set up
 - `npm run dev`: play locally
 - `npm test`: rules, controls, fairness, combat, balance, framing and saving
+- `npm run playtest`: send automated players through the new core. Prints run length,
+  pacing, fairness and which weapons win. They can't judge fun
 - `npm run build`: type check and production build, into `dist/`
 - `npm run check:roam`: play free flight in headless Chrome, all versions
 - `npm run check:demos canyon-webgl2` (or `canyon-webgpu`, `offline-canyon`): the painted look

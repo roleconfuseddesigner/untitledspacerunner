@@ -60,22 +60,20 @@
 .demos #tags b.most { color: #ffe9a0; }
 .demos #tags b.why { padding: 7px 12px; font-size: 20px; font-weight: 800; letter-spacing: 0; background: #d3163a; text-shadow: none; }
 .demos svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.demos .kit { display: flex; justify-content: center; gap: 8px; margin-top: 6px; }
-.demos .kit i { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 62px; height: 62px; font-style: normal; font-size: 19px; font-weight: 850; line-height: 1.1; color: var(--c, #fff); background: rgb(var(--dusk) / 62%); border-bottom: 4px solid var(--c, rgb(255 255 255 / 25%)); text-shadow: none; }
-.demos .kit i svg { width: 27px; height: 27px; }
-.demos #ask.cards button.pick { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; column-gap: 14px; min-height: 92px; }
-.demos #ask.cards button.pick svg { width: 44px; height: 44px; color: var(--c); }
-.demos #ask.cards button.pick em { font-style: normal; font-size: 27px; font-weight: 900; color: var(--c); background: none; padding: 0; }
-.demos #ask.cards button.pick strong { font-size: 24px; }
+.demos .kit { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 10px; }
+.demos .kit > div { display: flex; flex-direction: row; width: auto; min-width: 0; padding: 0; background: none; justify-content: center; gap: 8px; }
+.demos .kit i { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 62px; height: 58px; padding: 0 6px; font-style: normal; color: var(--c, #fff); background: rgb(18 10 30 / 62%); box-shadow: inset 0 0 0 1.5px var(--c, rgb(255 255 255 / 24%)); text-shadow: none; }
+.demos .kit b { display: flex; flex-direction: column; align-items: center; color: var(--c); font-size: 17px; font-weight: 850; line-height: 1.1; }
+.demos .kit i svg { width: 26px; height: 26px; }
+.demos .kit .small i { flex-direction: column; gap: 0; min-width: 44px; height: 44px; padding: 0; font-size: 14px; font-weight: 800; line-height: 1; }
+.demos .kit .small i svg { width: 21px; height: 21px; }
+.demos .kit .small .tap { margin-left: 10px; border-radius: 50%; }
 .demos #list button { background: #fff; color: #2a1c40; border-left-width: 0; text-align: center; }
 .demos #list button strong { font-size: 27px; }
 .demos #older { min-height: 44px; text-align: center; border: 0; background: none; font-size: 17px; }
 .demos #look { display: flex; align-items: center; justify-content: center; min-height: 50px; margin-top: 10px; font-size: 18px; font-weight: 700; color: #fff; text-decoration: none; background: rgb(255 255 255 / 12%); }
 .demos #demos button, .demos #past a { min-height: 44px; padding: 7px 16px; margin-bottom: 6px; }
 .demos #demos button strong { font-size: 18px; }
-.demos .kit s { display: flex; gap: 4px; height: 7px; text-decoration: none; }
-.demos .kit u { width: 7px; height: 7px; background: var(--d); transform: rotate(45deg); }
-.demos #ask.cards button.pick i { display: flex; align-items: center; gap: 6px; font-style: normal; font-size: 32px; font-weight: 800; }
 
 /* The town */
 .demos .town svg { display: block; width: 100%; height: auto; stroke-width: 0; overflow: visible; }
@@ -121,3 +119,41 @@
 .demos .painted #ring .last { stroke: #ff5a5a; }
 .demos .painted #ring .card { stroke: #ffc78a; stroke-width: 5; }
 .demos .painted #ring .boost { stroke: #fff4ee; }
+
+/* A hand of cards. Tall, cut at the corners, one colour each. */
+.demos #ask.hand { justify-content: center; gap: 22px; padding-left: calc(var(--left) + 12px); padding-right: calc(var(--right) + 12px); background: linear-gradient(rgb(20 10 34 / 30%), rgb(20 10 34 / 66%) 26%, rgb(20 10 34 / 66%) 74%, rgb(20 10 34 / 40%)); }
+.demos #ask.hand h2 { display: flex; align-items: center; gap: 14px; font-size: 21px; font-weight: 600; letter-spacing: 0.06em; text-align: center; white-space: nowrap; }
+.demos #ask.hand h2::before, .demos #ask.hand h2::after { content: ''; flex: 1; height: 1.5px; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 70%)); }
+.demos #ask.hand h2::after { transform: scaleX(-1); }
+.demos #ask.hand p:empty { display: none; }
+.demos #ask.hand > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.demos #ask.hand.n2 > div, .demos #ask.hand.n4 > div { grid-template-columns: repeat(2, 1fr); }
+.demos #ask.hand.n2 > div { padding: 0 34px; }
+.demos .slot { --cut: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px); display: flex; filter: drop-shadow(0 0 9px color-mix(in srgb, var(--c) 60%, transparent)); animation: deal 0.32s backwards cubic-bezier(0.2, 1.3, 0.4, 1); }
+.demos .slot:nth-child(2) { animation-delay: 0.05s; }
+.demos .slot:nth-child(3) { animation-delay: 0.1s; }
+.demos .slot:nth-child(4) { animation-delay: 0.15s; }
+@keyframes deal { from { transform: translateY(40px) scale(0.9); opacity: 0; } }
+.demos #ask.hand button.pick { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 296px; padding: 12px 8px 13px; text-align: center; border: 0; clip-path: var(--cut); background: var(--c); }
+.demos #ask.hand.n4 button.pick { min-height: 236px; }
+.demos #ask.hand button.pick::before { content: ''; position: absolute; inset: 2px; clip-path: var(--cut); background: radial-gradient(90% 34% at 50% 26%, color-mix(in srgb, var(--c) 34%, transparent), transparent), linear-gradient(transparent 55%, color-mix(in srgb, var(--c) 42%, transparent)), #1b1029; }
+.demos #ask.hand button.pick:active::before { background: color-mix(in srgb, var(--c) 45%, #1b1029); }
+.demos #ask.hand button.pick > * { position: relative; }
+.demos #ask.hand button.pick em { align-self: flex-end; min-height: 22px; padding: 0 4px 0 0; background: none; color: #fff; font-style: normal; font-size: 18px; font-weight: 850; line-height: 22px; }
+.demos #ask.hand button.pick .art { display: flex; justify-content: center; gap: 2px; margin: 6px 0 12px; color: var(--c); filter: drop-shadow(0 0 8px var(--c)); }
+.demos #ask.hand button.pick .art svg { width: 66px; height: 66px; stroke-width: 1.5; fill: color-mix(in srgb, var(--c) 26%, transparent); }
+.demos #ask.hand button.pick .art svg + svg { width: 48px; height: 48px; }
+.demos #ask.hand button.pick .art svg:has(+ svg) { width: 48px; height: 48px; }
+.demos #ask.hand button.pick strong { font-size: 19px; line-height: 1.15; }
+.demos #ask.hand button.pick span:not(.art) { margin-top: 6px; font-size: 15.5px; line-height: 1.3; }
+.demos #ask.hand button.pick u { display: flex; align-items: center; gap: 3px; margin-top: auto; padding-top: 8px; color: rgb(255 255 255 / 55%); font-size: 16px; font-weight: 700; text-decoration: none; }
+.demos #ask.hand button.pick u.has { color: #ffdf7a; }
+.demos #ask.hand button.pick u svg { width: 21px; height: 21px; }
+.demos #ask.hand button.pick small { margin-top: auto; padding-top: 7px; font-size: 14px; font-weight: 700; }
+.demos #ask.hand button.pick u + small { margin-top: 0; }
+.demos .slot.gold { filter: drop-shadow(0 0 16px #ffdf7a); }
+.demos #tags b.tap { padding: 5px; font-size: 32px; border-radius: 50%; background: rgb(18 10 30 / 60%); }
+.demos #tags b.tap svg { color: var(--c); }
+.demos #tags b.tap.wait { opacity: 0.4; }
+/* While you pick, the cards are all there is to read. */
+.demos .choosing #hint, .demos .choosing #tags, .demos .choosing #say, .demos .choosing #ring { visibility: hidden; }

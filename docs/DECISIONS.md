@@ -330,3 +330,22 @@ At `/demos/?canyon`. Same game as `/demos/`, with its own look and its own obsta
   something solid just before or behind it, as only the exact spot was checked. Now a prize
   needs a clear straight lane, 96 m in and 76 m out. If there is none, there is no prize.
   A test sweeps 28 routes to prove each one can be reached and survived.
+
+## Cards, asked for by the owner
+- **Your own gun shoots straight ahead.** Only the Seeker bonus bends it. A small cross
+  shows where it points and turns gold when it would hit.
+- **Four kinds of card.** Weapons (4 levels), bonuses (2 levels), one power for the double
+  tap, and extras once there is nothing left to add.
+- **Gold.** A weapon and its own bonus, both at the top, turn it gold: a new name and a new
+  trick. Gold weapons can grow without end. Each card shows the pair as two small drawings.
+- **Merges.** Two weapons at level 2 or more can merge. They share one slot and set each
+  other off, both ways. Fifteen pairs, fifteen names. They come from titans and every fourth
+  card. Replaces one-way links, which never freed a slot.
+- **A full ship is only offered what fits.** Swapping a weapon out is gone.
+- **Double tap is a power you pick** on your second card: Ram, Nova, Overdrive or Slow time.
+- **A flick up is a quick flip on the spot**, 0.42 s, about half as long as before.
+- **1.9 s of safety after a hit** (was 1.3). The playtesters found up to 14% of hits came
+  straight after another.
+- **Playtesters:** five kinds of automated player. They measure pacing, fairness and
+  balance, not fun.
+

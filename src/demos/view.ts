@@ -8,7 +8,7 @@ import { CARD, light, STREAK, type Fire } from '../roam/fire';
 import { approach, clamp, lerp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
 import { PALETTES } from './canyon';
-import { Core, LANDS, PICKUPS, TOWN_LONG, WEAPONS } from './core';
+import { Core, LANDS, PICKUPS, TOWN_LONG } from './core';
 import { Flight, TRAITS } from './flight';
 import { Portals } from './portal';
 import { WORM, wormAt } from './wild';
@@ -188,7 +188,7 @@ export class View {
     mood.flash = this.sparks.flash * 0.4;
     mood.ink = 0;
     mood.hurt = this.hurt;
-    mood.rush = g.boost > 0 ? 0.8 : g.rolling > 0 ? 0.5 : 0;
+    mood.rush = g.boost > 0 ? 0.8 : g instanceof Core && g.rush > 0 ? 0.45 : g.rolling > 0 ? 0.5 : 0;
     mood.lines = clamp((g.speed - 66) / 60, 0, 0.5) + g.skim * 0.35;
     mood.danger = 0;
     this.post.render(this.scene, camera);
@@ -196,10 +196,10 @@ export class View {
 
   private placeShip(g: Flight, dt: number): void {
     const { group } = this.ship, h = Flight.heading(g.s), at = this.route.spot(g.s, g.x, g.y);
-    const spin = g.rolling > 0 ? (1 - g.rolling / 0.26) * Math.PI * 2 * -g.rollWay.x : 0, turn = g.looping > 0 ? (1 - g.looping / 0.8) * Math.PI * 2 * g.loopWay : 0;
+    const spin = g.rolling > 0 ? (1 - g.rolling / 0.26) * Math.PI * 2 * -g.rollWay.x : 0, turn = g.looping > 0 ? (1 - g.looping / g.loopTime) * Math.PI * 2 * g.loopWay : 0;
     group.position.set(...at);
-    // A loop is a real circle, so you leave your line and come back to it.
-    group.position.y += (1 - Math.cos(turn)) * 5 * g.loopWay;
+    // A loop is a real circle, so you leave your line and come back to it. In the core it is only a quick flip.
+    group.position.y += (1 - Math.cos(turn)) * (g instanceof Core ? 0.7 : 5) * g.loopWay;
     group.rotation.set(clamp(this.lean.y * 0.0105, -0.45, 0.45) + turn, -h - clamp(this.lean.x * 0.005, -0.35, 0.35), this.bank + spin, 'YXZ');
     group.visible = g.phase !== 'lost';
     this.ship.setState(g.safe > 0 && g.rolling <= 0 && g.looping <= 0 && g.boost <= 0 && Math.sin(this.time * 38) > 0, 0);
@@ -326,20 +326,20 @@ export class View {
     const on = (shape: 'barrel' | 'lamp' | 'cell', x: number, y: number, z: number, size: number, colour: number, extra = 0): void => put(shape, pose, x * c - y * n, x * n + y * c, z, size, colour, extra, roll);
     for (let i = 0; i < g.shown('rockets'); i++) {
       const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
-      on('cell', side * (1.25 + row * 0.62), 0.42, 0.3, 0.52, WEAPONS.rockets.colour);
+      on('cell', side * (1.25 + row * 0.62), 0.42, 0.3, 0.52, g.tint('rockets'));
       on('lamp', side * (1.25 + row * 0.62), 0.42, -0.3, 0.2, PALE);
     }
     // Your own guns, along the wings. More firepower, more barrels.
     for (let i = 0; i < g.barrels; i++) on('barrel', (i - (g.barrels - 1) / 2) * 0.8, -0.12, -0.7, 0.8, 0xffd9a0);
-    for (let i = 0; i < g.shown('laser'); i++) on('barrel', (i - (g.shown('laser') - 1) / 2) * 0.62, -0.42, -0.4, 0.95, WEAPONS.laser.colour, g.beam > 0 ? 0.6 : 0);
-    for (let i = 0; i < g.shown('lightning'); i++) on('lamp', Math.sin(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.9, 1.1, Math.cos(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.4, 0.24, WEAPONS.lightning.colour);
-    for (let i = 0; i < g.shown('wave'); i++) for (const side of [-1, 1]) on('lamp', side * (2.1 - i * 0.34), 0.12, 0.7, 0.17, WEAPONS.wave.colour);
-    for (const o of g.drones) put('mate', route.pose(pose, g.s + o.d, o.x, o.y), 0, 0, 0, 0.95, WEAPONS.drones.colour, 0.1, clamp(-g.vx * 0.012, -0.8, 0.8));
-    for (const [i, b] of g.blades.entries()) put('blade', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, 1, WEAPONS.blades.colour, 0, time * 22 + i, 0.5, 0);
-    for (const [i, w] of g.whirls.entries()) put('blade', route.pose(pose, g.s + w.d, w.x, w.y), 0, 0, 0, 1.3 * Math.min(1, w.left * 4), WEAPONS.blades.colour, 0.2, time * 26 + i, 0.5, 0);
+    for (let i = 0; i < g.shown('laser'); i++) on('barrel', (i - (g.shown('laser') - 1) / 2) * 0.62, -0.42, -0.4, 0.95, g.tint('laser'), g.beam > 0 ? 0.6 : 0);
+    for (let i = 0; i < g.shown('lightning'); i++) on('lamp', Math.sin(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.9, 1.1, Math.cos(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.4, 0.24, g.tint('lightning'));
+    for (let i = 0; i < g.shown('wave'); i++) for (const side of [-1, 1]) on('lamp', side * (2.1 - i * 0.34), 0.12, 0.7, 0.17, g.tint('wave'));
+    for (const o of g.drones) put('mate', route.pose(pose, g.s + o.d, o.x, o.y), 0, 0, 0, 0.95, g.tint('drones'), 0.1, clamp(-g.vx * 0.012, -0.8, 0.8));
+    for (const [i, b] of g.blades.entries()) put('blade', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, g.gold('blades') ? 1.8 : 1, g.tint('blades'), 0, time * 22 + i, 0.5, 0);
+    for (const [i, w] of g.whirls.entries()) put('blade', route.pose(pose, g.s + w.d, w.x, w.y), 0, 0, 0, 1.3 * Math.min(1, w.left * 4), g.tint('blades'), 0.2, time * 26 + i, 0.5, 0);
     for (const r of g.rings) if (r.wait <= 0) {
       route.pose(pose, g.s + r.d, r.x, r.y);
-      for (let i = 0; i < 3; i++) put('hoop', pose, 0, 0, i * 1.6, 15 - i * 0.8, WEAPONS.wave.colour);
+      for (let i = 0; i < 3; i++) put('hoop', pose, 0, 0, i * 1.6, r.wide - i * 0.8, g.tint('wave'));
     }
   }
 
@@ -477,15 +477,18 @@ export class View {
       if (g.beam > 0) for (const x of g.beams) {
         const w = 0.55 * Math.min(1, g.beam * 5);
         for (let d = 0; d < 130; d += 26) {
-          fire.streak(STREAK.hot, at(x, g.y - 0.4, d), at(x, g.y - 0.4, d + 26), w, w, light(WEAPONS.laser.colour, 3), 1);
-          fire.streak(STREAK.soft, at(x, g.y - 0.4, d), at(x, g.y - 0.4, d + 26), w * 4, w * 4, light(WEAPONS.laser.colour, 1.2), 0.5);
+          fire.streak(STREAK.hot, at(x, g.y - 0.4, d), at(x, g.y - 0.4, d + 26), w, w, light(g.tint('laser'), 3), 1);
+          fire.streak(STREAK.soft, at(x, g.y - 0.4, d), at(x, g.y - 0.4, d + 26), w * 4, w * 4, light(g.tint('laser'), 1.2), 0.5);
         }
       }
       // Blades leave a bright arc, so you see a spinning edge and not a lump.
       for (const [i, b] of g.blades.entries()) {
         const a = g.time * 7 + (i / g.shown('blades')) * Math.PI * 2, r = Math.hypot(b.x - g.x, b.y - g.y);
-        for (let k = 0; k < 4; k++) fire.streak(STREAK.hot, at(g.x + Math.cos(a - (k + 1) * 0.24) * r, g.y + Math.sin(a - (k + 1) * 0.24) * r, b.d), at(g.x + Math.cos(a - k * 0.24) * r, g.y + Math.sin(a - k * 0.24) * r, b.d), 0.34 * (1 - (k + 1) / 4), 0.34 * (1 - k / 4), light(WEAPONS.blades.colour, 2.2), 1);
+        for (let k = 0; k < 4; k++) fire.streak(STREAK.hot, at(g.x + Math.cos(a - (k + 1) * 0.24) * r, g.y + Math.sin(a - (k + 1) * 0.24) * r, b.d), at(g.x + Math.cos(a - k * 0.24) * r, g.y + Math.sin(a - k * 0.24) * r, b.d), 0.34 * (1 - (k + 1) / 4), 0.34 * (1 - k / 4), light(g.tint('blades'), 2.2), 1);
       }
+      // Where your gun points. It lights up when it would hit something.
+      const e = g.lined ? null : g.onTarget, aim = e ? e.d : 78, wide = 0.9 + aim * 0.012;
+      if (g.phase === 'running' && !g.homeward && !g.lined) for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) fire.streak(STREAK.hot, at(g.x + ux * wide * 0.55, g.y + uy * wide * 0.55, aim), at(g.x + ux * wide * 1.25, g.y + uy * wide * 1.25, aim), 0.11 + aim * 0.0012, 0.11 + aim * 0.0012, light(e ? 0xffd98a : 0xffffff, e ? 2 : 1), e ? 1 : 0.5);
       const p = g.lined;
       if (p) fire.streak(STREAK.hot, at(g.x, g.y, 3), at(p.x, p.y, p.s - g.s), 0.03, 0.06, light(PICKUPS[p.kind].colour, 1.6), 0.5);
       // A cross exactly where you would strike the stone ahead.

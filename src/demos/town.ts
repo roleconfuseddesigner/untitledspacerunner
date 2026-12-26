@@ -6,7 +6,7 @@ export const TOWN: readonly { id: BuildingId; name: string; text: string; cost: 
   { id: 'storm', name: 'Storm tower', text: 'Adds Lightning to the cards', cost: 120, colour: 0xffe14d },
   { id: 'lookout', name: 'Lookout', text: 'Start with a card. Opens the Green valley', cost: 260, colour: 0x6dffc4 },
   { id: 'bell', name: 'Bell tower', text: 'Adds Shock wave to the cards', cost: 450, colour: 0xb8a0ff },
-  { id: 'smith', name: 'Smithy', text: 'Start every run with a link', cost: 750, colour: 0xff8a4a },
+  { id: 'smith', name: 'Smithy', text: 'Merge weapons a level sooner', cost: 750, colour: 0xff8a4a },
   { id: 'observatory', name: 'Observatory', text: 'A fourth card to pick from. Opens the Gold dunes', cost: 1100, colour: 0x7ab8ff },
   { id: 'wall', name: 'Shield wall', text: 'A fourth shield', cost: 1600, colour: 0xff6a7a },
   { id: 'dock', name: 'Great dock', text: 'A fifth weapon slot', cost: 2400, colour: 0xffd98a },

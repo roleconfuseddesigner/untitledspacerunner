@@ -25,12 +25,20 @@ for (const shot of shots) {
     const g = window.__game;
     if (extra === 'town' || extra === 'half') { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock'].slice(0, extra === 'half' ? 2 : 7); g.fresh = 'storm'; }
     if (extra === 'home') { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.time = 600; g.step(); for (let i = 0; i < 40; i++) g.step(); g.effects.length = 0; return; }
-    if (extra.startsWith('late')) { g.time = Number(extra.slice(6) || 300); g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.stage = 4; g.deep = 3; g.turns = 2; g.land = Number(extra[4] ?? 0); g.firepower = 20000; g.carried = 340; for (const id of ['rockets', 'laser', 'drones', 'blades']) for (let i = 0; i < 4; i++) g.gain(id); g.leg = 9; g.phase = 'running'; g.choice = null; }
+    if (extra.startsWith('late')) { g.time = Number(extra.slice(6) || 300); g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.stage = 4; g.deep = 3; g.turns = 2; g.land = Number(extra[4] ?? 0); g.firepower = 20000; g.carried = 340; for (const id of ['rockets', 'laser', 'drones', 'blades']) for (let i = 0; i < 4; i++) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'merge', id: 'rockets', with: 'blades' }); g.gain({ sort: 'gold', id: 'laser' }); g.gain({ sort: 'power', id: 'nova' }); g.gain({ sort: 'bonus', id: 'lens' }); g.gain({ sort: 'bonus', id: 'battery' }); g.leg = 9; g.phase = 'running'; g.choice = null; }
     // `thing-geyser-90` stops 90 m short of the first geyser past that point.
     if (extra.startsWith('thing-')) { const [, kind, away] = extra.split('-'); to = g.blocks.find((b) => b.kind === kind && b.s0 > to + 100 && g.inCave(b.s0) === 0).s0 - Number(away ?? 90) - 12; }
     if (extra === 'fork') { g.town = ['lookout']; for (let i = 0; i < 260; i++) { g.safe = 1; g.step(); if (g.phase === 'choosing') g.choose(0); } g.carried = 140; g.part(true); if (g.phase === 'choosing') g.choose(0); for (let i = 0; i < 420 && g.parting && g.parting.s - g.s > (Number(to) || 130); i++) g.step(); g.effects.length = 0; for (let i = 0; i < 9; i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; return; }
     if (extra === 'end') { g.safe = 0; for (let i = 0; i < 9 && g.phase !== 'lost'; i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } return; }
-    if (extra === 'link') { for (const id of ['rockets', 'laser', 'blades']) g.gain(id); g.offerLink('Titan down'); return; }
+    // Hands of cards: `cards-first`, `cards-power`, `cards-late` with a merge and a gold one.
+    if (extra.startsWith('cards')) {
+      g.town = extra === 'cards-four' ? ['storm', 'bell', 'observatory'] : ['storm', 'bell'];
+      if (extra !== 'cards-first') g.gain({ sort: 'weapon', id: 'rockets' });
+      if (extra === 'cards-power') g.level = 1;
+      if (extra === 'cards-late') { for (const [sort, id, n] of [['weapon', 'laser', 2], ['weapon', 'rockets', 3], ['bonus', 'powder', 2], ['bonus', 'magnet', 1], ['power', 'slow', 1]]) for (let i = 0; i < n; i++) g.gain({ sort, id }); g.level = 7; }
+      if (extra === 'cards-four') { for (const id of ['blades', 'drones']) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'bonus', id: 'battery' }); g.level = 4; }
+      g.effects.length = 0; g.words.length = 0; g.levelUp(); return;
+    }
     // A simple autopilot: head for the roomiest nearby spot.
     for (let t = 0; t < 9000 && (g.s < to || extra === 'stone') && !['won', 'lost'].includes(g.phase); t++) {
       if (g.phase === 'paused') g.resume();
@@ -52,6 +60,7 @@ for (const shot of shots) {
       if (extra === 'cash' && g.s > to - 14) { g.double(); extra = ''; }
       if (extra === 'ring' && g.s > to - 22) { g.flick(0, 1); extra = ''; }
       if (extra === 'hurt' && g.s > to - 8) { g.safe = 0; g.hurt('A charger', { x: g.x + 2, y: g.y + 1, d: 0 }); extra = 'x'; }
+      if (extra === 'flip' && g.s > to - 14) { g.flick(0, 1); extra = 'still'; }
       if (extra === 'whip' && g.s > to - 22) g.drag(1.5, 0.5);
       if (extra === 'stone' && g.s > to) { const b = g.blocks.find((o) => o.s0 > g.s + 40 && o.s0 < g.s + 110); if (b) { g.x = (Math.max(b.x0, -20) + Math.min(b.x1, 20)) / 2; g.y = Math.min(24, (b.y0 + Math.min(b.y1, 40)) / 2); g.vx = g.vy = 0; g.step(); g.effects.length = 0; g.pause(); g.phase = 'paused'; window.__view.draw(g, 0.016, true); document.getElementById('end').style.display = 'none'; break; } }
       g.step();
@@ -61,7 +70,7 @@ for (const shot of shots) {
     // Hold still on the way in, to look at one thing.
     if (extra.startsWith('thing-') || extra === 'still') { if (g.phase === 'choosing') g.choose(0); g.foes = []; g.bullets = []; g.blame = null; for (let i = 0; i < 20; i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; } else document.getElementById('end').style.display = '';
   }, [Number(metres), extra]);
-  if (extra.startsWith('thing-') || extra === 'fork' || extra === 'still') open = '';
+  if (/^(thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
   // A few real frames, so sparks and the camera settle.
   await page.waitForTimeout(demo === 'menu' ? 300 : 700);
   await page.screenshot({ path: `${out}/${shot.replace(/:/g, '-')}.png` });

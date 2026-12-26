@@ -47,12 +47,25 @@ const FOES: Record<FoeKind, { hp: number; r: number; name: string }> = {
 };
 
 export interface Bullet { x: number; y: number; d: number; vx: number; vy: number; vd: number; life: number; near: boolean }
-export interface Shot extends Traits { x: number; y: number; d: number; vx: number; vy: number; vd: number; damage: number; life: number; colour: number; hit: number[]; homing: boolean; by?: string }
+export interface Shot extends Traits { x: number; y: number; d: number; vx: number; vy: number; vd: number; damage: number; life: number; colour: number; hit: number[]; homing: boolean; by?: string;
+  /** Enemies it goes through before it stops. */
+  pierce?: number;
+  /** How sharply it curves, in seconds. Only if it is homing. */
+  turn?: number;
+  /** A little extra width, to be kind to your aim. */
+  wide?: number }
 export interface Spot { x: number; y: number; d: number }
 export interface Effect extends Spot { kind: string; size: number; colour?: number; to?: Spot }
 
+export interface Option { name: string; text: string; colour: number; icon?: string; tag?: string;
+  /** What kind of card it is, in a word. */
+  sort?: string;
+  /** Two drawings that belong together, and whether you have the second. */
+  pair?: { id: string; has: boolean };
+  gold?: boolean;
+}
 /** A pause to think. The game waits until you pick. */
-export interface Choice { title: string; note: string; style: 'cards' | 'line'; options: { name: string; text: string; colour: number; icon?: string; tag?: string }[]; pick: (i: number) => void }
+export interface Choice { title: string; note: string; style: 'cards' | 'line'; options: Option[]; pick: (i: number) => void }
 
 /** A part of you that can be hit on its own: a ship in the tail, or something bolted on. */
 export interface Limb { x: number; y: number; d: number; r: number; id: number }
@@ -119,6 +132,11 @@ export abstract class Flight {
   protected caveAt: readonly number[] = [0.3, 0.62];
   /** Metres before the first stone. */
   protected clear = 300;
+  /** Seconds a loop takes. */
+  get loopTime(): number { return LOOP.time; }
+  /** How fast your own gun fires, and how fast everything else moves. */
+  protected get haste(): number { return 1; }
+  protected get calm(): number { return 1; }
   /** Where the big one waits. */
   protected titanAt = 0.8;
 
@@ -164,10 +182,10 @@ export abstract class Flight {
     if (this.phase !== 'running' || this.rolling > 0 || this.looping > 0) return;
     if (Math.abs(y) > Math.abs(x) * 1.2) {
       if (this.rest.loop > 0) return;
-      this.looping = LOOP.time;
+      this.looping = this.loopTime;
       this.loopWay = Math.sign(y);
-      this.rest.loop = LOOP.rest + LOOP.time;
-      this.safe = Math.max(this.safe, LOOP.time + 0.05);
+      this.rest.loop = LOOP.rest + this.loopTime;
+      this.safe = Math.max(this.safe, this.loopTime + 0.05);
       this.fx('loop', this.me, 1);
       this.trick('loop');
       this.looped();
@@ -414,7 +432,9 @@ export abstract class Flight {
   }
 
   private fight(dt: number): void {
-    if ((this.waveIn -= dt) <= 0 && this.foes.length < this.crowd) {
+    // Your own shots never slow down.
+    const slow = dt * this.calm;
+    if ((this.waveIn -= slow) <= 0 && this.foes.length < this.crowd) {
       const big = this.foes.some((e) => e.kind === 'titan');
       this.waveIn = big ? 5 : lerp(...this.rhythm, this.done);
       if (this.s > this.length * this.titanAt && !big && !this.titanCame) {
@@ -424,10 +444,10 @@ export abstract class Flight {
         this.say('A titan blocks the way', true);
       } else this.spawn(this.wave++);
     }
-    for (const e of this.foes) this.move(e, dt);
-    this.shotsFly(dt);
+    for (const e of this.foes) this.move(e, slow);
+    this.shotsFly(dt, slow);
     if ((this.gunIn -= dt) <= 0) {
-      this.gunIn = this.gun.every;
+      this.gunIn = this.gun.every / this.haste;
       if (this.fire()) this.fx('gun', this.me, 1);
     }
   }
@@ -524,13 +544,13 @@ export abstract class Flight {
   }
 
   /** Moves everything that has been fired. */
-  private shotsFly(dt: number): void {
+  private shotsFly(dt: number, slow: number): void {
     const limbs = this.limbs();
     for (const b of this.bullets) {
-      b.life -= dt;
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.d += b.vd * dt;
+      b.life -= slow;
+      b.x += b.vx * slow;
+      b.y += b.vy * slow;
+      b.d += b.vd * slow;
       const gap = Math.hypot(b.x - this.x, b.y - this.y);
       const limb = this.safe > 0 ? undefined : limbs.find((l) => Math.abs(b.d - l.d) < 1.2 && Math.hypot(b.x - l.x, b.y - l.y) < l.r + 0.3);
       if (limb) {
@@ -554,7 +574,7 @@ export abstract class Flight {
       if (p.homing) {
         const t = this.nearest(p, 120);
         if (t) {
-          const dx = t.x - p.x, dy = t.y - p.y, dd = t.d - p.d, n = Math.hypot(dx, dy, dd) || 1, v = Math.hypot(p.vx, p.vy, p.vd), k = approach(dt, 0.1);
+          const dx = t.x - p.x, dy = t.y - p.y, dd = t.d - p.d, n = Math.hypot(dx, dy, dd) || 1, v = Math.hypot(p.vx, p.vy, p.vd), k = approach(dt, p.turn ?? 0.1);
           p.vx += ((dx / n) * v - p.vx) * k;
           p.vy += ((dy / n) * v - p.vy) * k;
           p.vd += ((dd / n) * v - p.vd) * k;
@@ -568,11 +588,11 @@ export abstract class Flight {
       for (const e of this.foes) {
         if (e.hp <= 0 || p.life <= 0 || p.hit.includes(e.id)) continue;
         const t = clamp(((e.x - old.x) * p.vx + (e.y - old.y) * p.vy + (e.d - old.d) * p.vd) * dt / vv, 0, 1);
-        if (Math.hypot(old.x + p.vx * dt * t - e.x, old.y + p.vy * dt * t - e.y, old.d + p.vd * dt * t - e.d) > e.r + 0.9) continue;
+        if (Math.hypot(old.x + p.vx * dt * t - e.x, old.y + p.vy * dt * t - e.y, old.d + p.vd * dt * t - e.d) > e.r + 0.9 + (p.wide ?? 0)) continue;
         p.hit.push(e.id);
         this.strike(e, p.damage, p);
         if (p.by) this.landed(p.by, e);
-        if (!p.wind || p.hit.length > 3) p.life = 0;
+        if (p.hit.length > (p.pierce ?? (p.wind ? 3 : 0))) p.life = 0;
       }
     }
     this.shots = this.shots.filter((p) => p.life > 0);

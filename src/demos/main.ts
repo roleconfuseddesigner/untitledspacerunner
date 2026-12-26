@@ -9,9 +9,10 @@ import { createGraphics, onGraphicsLost, type Graphics } from '../render/rendere
 import { Thumb } from '../roam/thumb';
 import { settle, TapGuard } from '../ui/levelup';
 import { swell } from './portal';
-import { Core, LANDS, PICKUPS, short, START, TURN, WEAPONS } from './core';
+import { BONUS_SLOTS, BONUSES, POWERS } from './cards';
+import { Core, LANDS, PICKUPS, short, START, TURN } from './core';
 import { DemoCues } from './cues';
-import { STEP, TRAITS, type Flight } from './flight';
+import { STEP, TRAITS, type Flight, type Option } from './flight';
 import { drawing, skyline } from './icons';
 import { Streak } from './streak';
 import { Tail } from './tail';
@@ -111,11 +112,24 @@ function town(fresh?: BuildingId): void {
 }
 
 const clock = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-/** Your weapons in their places. A dot for each weapon one sets off, in that weapon's colour. */
-const kit = (g: Core): string => Array.from({ length: g.slots }, (_, i) => {
-  const w = g.weapons[i], dots = w ? g.links.filter((l) => l.from === w.id).map((l) => `<u style="--d:#${WEAPONS[l.to].colour.toString(16)}"></u>`).join('') : '';
-  return w ? `<i style="--c:#${WEAPONS[w.id].colour.toString(16)}">${drawing(w.id)}x${w.n}<s>${dots}</s></i>` : '<i></i>';
-}).join('');
+const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
+/** Your ship in one glance: weapons in their places, two to a place once merged, then bonuses and your double tap. */
+function kit(g: Core): string {
+  const seen = new Set<string>(), cells: string[] = [];
+  for (const w of g.weapons) {
+    const other = g.partner(w.id);
+    if (seen.has(w.id)) continue;
+    const both = [w, ...(other ? [g.weapons.find((o) => o.id === other)!] : [])];
+    both.forEach((o) => seen.add(o.id));
+    cells.push(`<i class="${both.length > 1 ? 'two' : ''}" style="--c:${hex(both.length > 1 ? 0xffffff : g.tint(w.id))}">${both.map((o) => `<b style="--c:${hex(g.tint(o.id))}">${drawing(o.id)}${o.n}</b>`).join('')}</i>`);
+  }
+  while (cells.length < g.slots) cells.push('<i></i>');
+  const small = g.bonuses.map((b) => `<i style="--c:${hex(BONUSES[b.id].colour)}">${drawing(b.id)}${b.n}</i>`);
+  while (small.length < BONUS_SLOTS) small.push('<i></i>');
+  return `<div>${cells.join('')}</div><div class="small">${small.join('')}<i class="tap"${g.special ? ` style="--c:${hex(POWERS[g.special.id].colour)}"` : ''}>${g.special ? `${drawing(g.special.id)}${g.special.n}` : ''}</i></div>`;
+}
+/** One card to pick: what it is, what it does, and what it goes with. */
+const face = (o: Option, i: number): string => `<div class="slot${o.gold ? ' gold' : ''}" style="--c:${hex(o.colour)}"><button type="button" class="pick" data-pick="${i}"><em>${o.tag ?? ''}</em><span class="art">${drawing(o.icon ?? '')}${o.sort === 'Merge' ? drawing(o.pair!.id) : ''}</span><strong>${o.name}</strong><span>${o.text}</span>${o.pair && o.sort !== 'Merge' ? `<u class="${o.pair.has ? 'has' : ''}">${drawing(o.icon ?? '')}+${drawing(o.pair.id)}</u>` : ''}<small>${o.sort ?? ''}</small></button></div>`;
 
 function screens(): void {
   const p = game?.phase ?? 'ready';
@@ -123,6 +137,7 @@ function screens(): void {
   $('play').classList.toggle('off', current < 0 || (game instanceof Core && (p === 'lost' || p === 'won')));
   $('play').parentElement!.classList.toggle('core', game instanceof Core);
   $('ask').hidden = p !== 'choosing';
+  app.classList.toggle('choosing', p === 'choosing');
   $('end').hidden = current < 0 || !(p === 'won' || p === 'lost' || p === 'paused');
   for (const el of document.querySelectorAll<HTMLElement>('.town')) el.hidden = el.closest('#end') !== null && !(game instanceof Core && (p === 'lost' || p === 'won'));
   $('swap').textContent = game instanceof Core ? 'Menu' : 'Pick another demo';
@@ -138,13 +153,10 @@ function screens(): void {
   const c = game.choice;
   if (p !== 'choosing' || !c) return;
   const ask = $('ask');
-  ask.className = c.style;
+  ask.className = c.options.every((o) => o.icon) ? `${c.style} hand n${c.options.length}` : c.style;
   ask.querySelector('h2')!.textContent = c.title;
   ask.querySelector('p')!.textContent = c.note;
-  const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
-  // A link shows both weapons, with an arrow between them.
-  const badge = (tag: string): string => (tag.startsWith('>') ? `<i>›${drawing(tag.slice(1))}</i>` : `<em>${tag}</em>`);
-  const card = (i: number): string => c.options[i]!.icon ? `<button type="button" class="pick" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}">${c.options[i]!.tag?.startsWith('>') ? drawing(c.options[i]!.icon!).replace('<svg', `<svg style="color:${hex(WEAPONS[c.options[i]!.icon as keyof typeof WEAPONS].colour)}"`) : drawing(c.options[i]!.icon!)}<div><strong>${c.options[i]!.name}</strong><span>${c.options[i]!.text}</span></div>${badge(c.options[i]!.tag ?? '')}</button>` : `<button type="button" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}"><strong>${c.options[i]!.name}</strong>${c.options[i]!.text ? `<span>${c.options[i]!.text}</span>` : ''}</button>`;
+  const card = (i: number): string => c.options[i]!.icon ? face(c.options[i]!, i) : `<button type="button" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}"><strong>${c.options[i]!.name}</strong>${c.options[i]!.text ? `<span>${c.options[i]!.text}</span>` : ''}</button>`;
   ask.querySelector('div')!.innerHTML = c.style === 'line' && game instanceof Tail
     ? c.options.map((_, i) => card(i) + (game instanceof Tail && game.mates[i] ? `<div class="ship" style="--c:${hex(TRAITS[game.mates[i]!.trait].colour)}">${TRAITS[game.mates[i]!.trait].name}</div>` : '')).join('')
     : c.options.map((_, i) => card(i)).join('');
@@ -357,10 +369,10 @@ function ring(g: Core, x: number, y: number): void {
   const el = $('ring'), each = 72 / g.most, left = Math.min(app.clientWidth - 104, Math.max(104, x));
   const part = (cls: string, from: number, to: number, r = 124): string => `<path class="${cls}" d="${arc(from, to, r)}"/>`;
   const filled = (k: number, from: number, to: number): number => from + (to - from) * Math.min(1, Math.max(0, k));
-  // Left: shields, from the bottom up. Right: the next card. Below: boost.
+  // Left: shields, from the bottom up. Right: the next card. Below: your double tap.
   html(el, (painted ? `<path class="whole" d="${arc(-68, -112, 124)}${arc(-112, -180, 124)}${arc(180, 0, 124)}${arc(0, -68, 124)}"/>` : '') + Array.from({ length: g.most }, (_, i) => part(i < g.hull ? `shield${g.hull === 1 ? ' last' : ''}` : 'gone', 144 + i * each + 2.5, 144 + (i + 1) * each - 2.5)).join('')
     + part('gone', 36, -36) + (g.power > 0 ? part('card', 36, Math.round(filled(g.power / g.need, 36, -36) * 2) / 2 - 0.01) : '')
-    + part('gone', 116, 64) + part(g.ready >= 1 ? 'boost' : 'boost wait', 116, Math.round(filled(g.ready, 116, 64) * 2) / 2 - 0.01));
+    + (g.special ? part('gone', 116, 64) + part(g.ready >= 1 ? 'boost' : 'boost wait', 116, Math.round(filled(g.ready, 116, 64) * 2) / 2 - 0.01) : ''));
   el.style.transform = `translate(${left.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
 }
 /** The numbers on the prizes, and what just hit you. */
@@ -378,7 +390,9 @@ function tags(g: Core): void {
   // Light only shows when you gain a good handful, or the ways part.
   if (Math.abs(g.carried - shownLight) >= 4) litAt = g.time;
   shownLight = g.carried;
-  if (me && (g.time - litAt < 1.8 || g.parting)) list.push({ text: `${drawing('light')}${short(g.carried)}`, colour: '#fff0a0', cls: 'mine', x: me.x, y: me.y + 54, size: 0.56 });
+  if (me && (g.time - litAt < 1.8 || g.parting)) list.push({ text: `${drawing('light')}${short(g.carried)}`, colour: '#fff0a0', cls: 'mine', x: me.x, y: (ship?.y ?? me.y) - 146, size: 0.56 });
+  // What a double tap does, on the ring where it recharges.
+  if (ship && g.special && !g.homeward && g.phase === 'running') list.push({ text: drawing(g.special.id), colour: hex(POWERS[g.special.id].colour), cls: `tap${g.ready >= 1 ? '' : ' wait'}`, x: Math.min(app.clientWidth - 104, Math.max(104, ship.x)), y: ship.y + 147, size: 1 });
   // The titan wears its own health.
   for (const e of g.foes) if (e.kind === 'titan') {
     const at = view.glass(g.s + e.d, e.x, e.y + 15);

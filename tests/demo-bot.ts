@@ -1,4 +1,4 @@
-import { STEP, type Flight } from '../src/demos/flight';
+import { STEP, type Flight, type Option } from '../src/demos/flight';
 import { gapTo } from '../src/demos/wild';
 import { Core } from '../src/demos/core';
 import { Rng } from '../src/sim/rng';
@@ -7,13 +7,18 @@ import { Tail } from '../src/demos/tail';
 import { Wake } from '../src/demos/wake';
 import { Wear } from '../src/demos/wear';
 
+/** Picks like someone with a plan: gold, then merges, then whatever completes what they have. */
+const wise = (o: Option[]): number => {
+  const worth = (c: Option): number => (c.sort === 'Gold' ? 9 : c.sort === 'Merge' ? 8 : c.tag === 'Max' ? 6 : c.pair?.has && c.tag !== 'New' ? 5 : c.pair?.has ? 4 : c.tag !== 'New' ? 3 : 1);
+  return o.map((c, i) => ({ i, w: worth(c) })).sort((a, b) => b.w - a.w)[0]!.i;
+};
 /** Plays like a person: looks every 0.15 s, aims for the roomiest way through, and wants what the demo rewards. */
-export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0, seconds = 260, each = (): void => undefined } = {}): Flight {
+export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0, seconds = 260, hunt = 1, plan = false, each = (): void => undefined } = {}): Flight {
   const rng = new Rng(seed * 7 + 1);
   g.start(seed);
   let aim = { x: 0, y: 18 }, look = 0, act = 1;
   for (let t = 0; t < seconds / STEP && g.phase !== 'won' && g.phase !== 'lost'; t++) {
-    if (g.phase === 'choosing') g.choose(Math.floor(rng.next() * g.choice!.options.length));
+    if (g.phase === 'choosing') g.choose(plan ? wise(g.choice!.options) : Math.floor(rng.next() * g.choice!.options.length));
     if ((look -= STEP) <= 0) {
       look = 0.15 + rng.next() * 0.1 * (2 - skill);
       let best = Infinity;
@@ -22,6 +27,11 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
       if (g instanceof Wear) for (const a of g.adrift) if (a.d < 60) want.push({ x: a.x, y: a.y, pull: 3 });
       if (g instanceof Wake) for (const r of g.runes) if (!r.lit && r.s > g.s && r.s < g.s + 170) want.push({ x: r.x, y: r.y, pull: 2.5 });
       if (g instanceof Core) for (const p of g.pickups) if (!p.gone && p.s > g.s && p.s < g.s + 190) want.push({ x: p.x, y: p.y, pull: 2.4 * greed });
+      // Guns shoot straight ahead, so you have to point at things.
+      if (g instanceof Core && hunt) {
+        const near = g.foes.filter((e) => e.d > 15 && e.d < 110 && e.mode !== 'charge').sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y))[0];
+        if (near && !want.length) want.push({ x: near.x, y: Math.max(5, near.y), pull: 1.3 * hunt });
+      }
       // At a parting, some people turn off and some go deeper.
       if (g instanceof Core && g.parting) want.push((g.stage * 0.618) % 1 < turns ? { ...g.parting.ways[0], pull: 6 } : { x: 0, y: 18, pull: 6 });
       for (let i = 0; i < 46; i++) {
@@ -55,7 +65,7 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
       if (g instanceof Streak && (g.times > 9 + rng.next() * 12 || (g.left < 1.5 && g.worth > 0))) g.double();
       if (g instanceof Streak && rng.next() < 0.12) g.flick(0, 1);
       if (g instanceof Wear && g.parts.length > 5 && rng.next() < 0.1) g.double();
-      if (g instanceof Wake || (g instanceof Core && rng.next() < 0.1)) g.double();
+      if (g instanceof Wake || (g instanceof Core && (g.bullets.length > 8 || g.foes.length > 7 || rng.next() < 0.03) && rng.next() < 0.5 * skill)) g.double();
       if (g.bullets.some((b) => b.d > 0 && b.d < 14 && Math.hypot(b.x - g.x, b.y - g.y) < 4) && rng.next() < 0.5 * skill) g.flick(rng.next() < 0.5 ? 1 : -1, 0);
     }
     g.step();

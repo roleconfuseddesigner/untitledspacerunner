@@ -5,7 +5,7 @@ const GAP: Partial<Record<CueKind, number>> = { gun: 0.15, hit: 0.09, boom: 0.05
 const SOUND: Record<string, CueKind> = {
   boom: 'boom', blast: 'boom', crush: 'smash', slam: 'smash', smash: 'smash', hurt: 'shieldLost', hit: 'hit', arc: 'bolts', throw: 'missiles', spit: 'enemyShot', gun: 'gun', roll: 'boost', loop: 'boost', tight: 'magnet',
   count: 'doorUp', grab: 'treasure', laser: 'beamFire', beam: 'bolts', burst: 'boost', stage: 'bossDown',
-  join: 'fusion', off: 'clang', cash: 'nova', trick: 'shard', titan: 'bossArrive', rune: 'overdrive', shout: 'overdrive', wake: 'repair', muzzle: 'rocket', freeze: 'bubble', crack: 'smash', aim: 'beamWarn',
+  join: 'fusion', power: 'overdrive', off: 'clang', cash: 'nova', trick: 'shard', titan: 'bossArrive', rune: 'overdrive', shout: 'overdrive', wake: 'repair', muzzle: 'rocket', freeze: 'bubble', crack: 'smash', aim: 'beamWarn',
 };
 
 /** Decides which sounds a moment deserves. */
