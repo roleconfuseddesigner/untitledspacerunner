@@ -331,6 +331,17 @@ At `/demos/?canyon`. Same game as `/demos/`, with its own look and its own obsta
   needs a clear straight lane, 96 m in and 76 m out. If there is none, there is no prize.
   A test sweeps 28 routes to prove each one can be reached and survived.
 
+## Paper cards, asked for by the owner
+
+The owner's picture showed upgrades as collectible cards: painted anime pictures on old, torn paper.
+
+- **Everything you read is on paper.** Cards, titles, buttons, land signs and your loadout. In-flight numbers stay plain, because they must be read at speed.
+- **The pictures are painted by code** (`npm run cards`, in `scripts/cards/paint.js`), with the game's own ship in them. They are ordinary picture files, so an illustrator's version can replace any one of them by name in `src/demos/art/`.
+- **Merges** show both weapons' pictures, cut together. **Gold** cards are on gold leaf.
+- **Picking takes 0.2 seconds**: the card lifts, the rest fall. Long enough to feel, too short to wait for.
+- **Fonts**: Alegreya for names, Alegreya Sans for small text because plain letters are easier with dyslexia. Both are bundled.
+- **No calendar rewards**, ever: no login streaks, daily or weekly quests. The owner wants an old-school game to pick up whenever.
+
 ## Cards, asked for by the owner
 - **Your own gun shoots straight ahead.** Only the Seeker bonus bends it. A small cross
   shows where it points and turns gold when it would hit.

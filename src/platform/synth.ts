@@ -205,6 +205,11 @@ export class Synth {
           this.bell([69, 72, 74][i]!, 0.035, 0.3, wait);
         });
         break;
+      case 'flick':
+        // One card snapped off the table. The chime follows when it takes effect.
+        this.hiss({ from: 3400, filter: 'bandpass', q: 1, decay: 0.09, gain: 0.16, at: 0 });
+        this.tone({ type: 'triangle', from: 210, to: 120, decay: 0.07, gain: 0.09 });
+        break;
       case 'fork':
         this.bell(69, 0.055, 0.6);
         this.bell(74, 0.05, 0.6, 0.16);

@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 setTimeout(() => { console.log('Gave up after 85 s'); process.exit(1); }, 85_000).unref();
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-const page = await (await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, serviceWorkers: 'block' })).newPage();
+const page = await (await browser.newContext({ viewport: { width: Number(process.env.WIDE ?? 430), height: Number(process.env.TALL ?? 932) }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, serviceWorkers: 'block' })).newPage();
 page.setDefaultTimeout(30_000);
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/ReadPixels|registration blocked/.test(m.text()) && console.log(m.text()));
 page.on('pageerror', (e) => console.log(String(e)));
@@ -39,6 +39,7 @@ for (const shot of shots) {
       if (extra === 'cards-four') { for (const id of ['blades', 'drones']) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'bonus', id: 'battery' }); g.level = 4; }
       g.effects.length = 0; g.words.length = 0; g.levelUp(); return;
     }
+    if (extra === 'pause') { for (const id of ['rockets', 'laser', 'drones']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'merge', id: 'rockets', with: 'laser' }); g.gain({ sort: 'bonus', id: 'lens' }); g.gain({ sort: 'power', id: 'ram' }); for (let i = 0; i < 90; i++) g.step(); document.getElementById('pause').click(); return; }
     // A simple autopilot: head for the roomiest nearby spot.
     for (let t = 0; t < 9000 && (g.s < to || extra === 'stone') && !['won', 'lost'].includes(g.phase); t++) {
       if (g.phase === 'paused') g.resume();
@@ -70,7 +71,7 @@ for (const shot of shots) {
     // Hold still on the way in, to look at one thing.
     if (extra.startsWith('thing-') || extra === 'still') { if (g.phase === 'choosing') g.choose(0); g.foes = []; g.bullets = []; g.blame = null; for (let i = 0; i < 20; i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; } else document.getElementById('end').style.display = '';
   }, [Number(metres), extra]);
-  if (/^(thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
+  if (/^(pause|end|thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
   // A few real frames, so sparks and the camera settle.
   await page.waitForTimeout(demo === 'menu' ? 300 : 700);
   await page.screenshot({ path: `${out}/${shot.replace(/:/g, '-')}.png` });

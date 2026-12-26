@@ -31,6 +31,8 @@ to force WebGL2. Hosted on GitHub Pages.
   and offline). Build first. Screenshots go to `artifacts/`. Playwright isn't a
   project dependency; if it's installed globally, prefix with
   `NODE_PATH=$(npm root -g)`.
+- `npm run cards [names]`: repaint the card pictures and paper, into `src/demos/art/`
+- `npm run backdrop`: retake the menu's background from the build
 - `npm run icons`: redraw the Home Screen icons
 
 - `node scripts/look.mjs [port] [moment ...]`: quick pictures of key moments, for
@@ -57,6 +59,8 @@ Headless Chrome shows WebGPU as a blank screenshot. Use the `-drawn.png`
 pictures from the browser check instead.
 
 ## Working rules
+- Never reward coming back by the calendar: no login streaks, daily or weekly quests,
+  timers or passive income. It is a game to pick up when there is time to kill.
 - The owner is a senior product designer, not a game developer. Use plain
   British English and short, easy-to-scan updates. No em dashes.
 - Show a short plan and wait for approval before starting a stage.

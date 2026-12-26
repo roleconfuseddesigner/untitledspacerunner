@@ -7,7 +7,7 @@ import { FUSIONS, type FusionId } from '../sim/upgrades';
 
 export type CueKind =
   | 'start' | 'gun' | 'drone' | 'rocket' | 'enemyShot' | 'hit' | 'clang' | 'boom' | 'smash'
-  | 'shard' | 'levelUp' | 'newCards' | 'chosen' | 'fusion' | 'fork' | 'shieldLost' | 'crash'
+  | 'shard' | 'levelUp' | 'newCards' | 'flick' | 'chosen' | 'fusion' | 'fork' | 'shieldLost' | 'crash'
   | 'overdrive' | 'bubble' | 'magnet' | 'repair' | 'nova' | 'missiles' | 'bolts' | 'pulse' | 'graze'
   | 'doorUp' | 'sparkle' | 'treasure'
   | 'beamWarn' | 'beamFire' | 'bossArrive' | 'coreOpen' | 'bossDown' | 'boost';

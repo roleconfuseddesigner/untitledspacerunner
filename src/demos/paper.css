@@ -1,0 +1,109 @@
+/* Everything you read is on paper: torn edges, dark ink, painted pictures.
+   Fonts are Alegreya and Alegreya Sans, under the licence in fonts/OFL.txt. */
+@font-face { font-family: Tale; font-weight: 800; font-display: block; src: url('./fonts/alegreya-latin-800-normal.woff2') format('woff2'); }
+@font-face { font-family: Plain; font-weight: 500; font-display: block; src: url('./fonts/alegreya-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: Plain; font-weight: 800; font-display: block; src: url('./fonts/alegreya-sans-latin-800-normal.woff2') format('woff2'); }
+
+.demos {
+  --inkwell: #2b1730;
+  --w: min(33.6vw, 18vh, 170px);
+  --jag: polygon(0 12%, 3% 0, 9% 9%, 17% 2%, 28% 8%, 41% 1%, 55% 7%, 68% 0, 80% 9%, 91% 2%, 98% 10%, 100% 48%, 98% 88%, 92% 98%, 81% 91%, 70% 100%, 54% 92%, 40% 99%, 27% 91%, 15% 100%, 6% 92%, 1% 97%, 2% 55%);
+  font-family: Plain, system-ui, sans-serif;
+  font-variant-numeric: lining-nums;
+}
+.demos section h1, .demos section h2 { align-self: center; padding: 15px 44px 21px; color: var(--inkwell); background: url('./art/strip.webp') center / 100% 100% no-repeat; font: 800 27px/1.1 Tale, Georgia, serif; letter-spacing: 0; text-align: center; text-shadow: none; }
+
+/* ---- One card ---- */
+.demos .slot { width: var(--w); margin: 0 calc(var(--w) * -0.03); transform: rotate(var(--turn)) translateY(var(--drop, 0)); animation: deal 0.36s calc(var(--i) * 0.055s) backwards cubic-bezier(0.2, 1.25, 0.4, 1); }
+@keyframes deal { from { transform: translateY(46vh) rotate(calc(var(--turn) * 5 + 12deg)); } }
+.demos section .card { position: relative; display: flex; flex-direction: column; align-items: center; width: 100%; height: calc(var(--w) * 2.05); min-height: 0; padding: calc(var(--w) * 0.12) calc(var(--w) * 0.12) calc(var(--w) * 0.12); border: 0; color: var(--inkwell); text-align: center; text-shadow: none; background: url('./art/paper-1.webp') center / 100% 100% no-repeat; transition: transform 0.12s; }
+.demos section .card.p2 { background-image: url('./art/paper-2.webp'); }
+.demos section .card.p3 { background-image: url('./art/paper-3.webp'); }
+.demos section .card:active { background-color: transparent; transform: translateY(-9px) scale(1.04); }
+.demos section .card .art { position: relative; flex: none; width: calc(var(--w) * 0.79); height: calc(var(--w) * 0.77); margin: 0; }
+.demos section .card .art img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.demos section .card .both img:first-child { clip-path: polygon(0 0, 70% 0, 30% 100%, 0 100%); }
+.demos section .card .both img:last-child { clip-path: polygon(74% 0, 100% 0, 100% 100%, 34% 100%); }
+.demos section .card strong { margin-top: calc(var(--w) * 0.035); font: 800 calc(var(--w) * 0.143) / 1.04 Tale, Georgia, serif; color: color-mix(in srgb, var(--c) 20%, var(--inkwell)); }
+.demos section .card .says { margin-top: calc(var(--w) * 0.03); font-size: calc(var(--w) * 0.121); font-weight: 500; line-height: 1.12; }
+.demos section .card u { display: flex; align-items: center; gap: 2px; margin: auto 0 0; color: rgb(74 42 62 / 55%); font-size: calc(var(--w) * 0.1); font-weight: 800; line-height: 1; text-decoration: none; }
+.demos section .card u svg { width: calc(var(--w) * 0.135); height: calc(var(--w) * 0.135); }
+.demos section .card u.has { color: #b3202f; }
+/* The kind, on a strip of coloured paper. */
+.demos section .card small { display: flex; align-items: center; justify-content: center; gap: 5px; width: 104%; margin-top: auto; padding: calc(var(--w) * 0.034) 0 calc(var(--w) * 0.042); color: #fff8ec; background: color-mix(in srgb, var(--c) 42%, #3a1636); clip-path: var(--jag); font-size: calc(var(--w) * 0.105); font-weight: 800; line-height: 1.05; }
+.demos section .card u + small { margin-top: calc(var(--w) * 0.03); }
+.demos section .card small svg { width: 1.05em; height: 1.05em; }
+/* The level, on a crest pinned to the corner. */
+.demos .crest { position: absolute; left: calc(var(--w) * 0.055); top: calc(var(--w) * 0.02); display: grid; place-items: center; min-width: calc(var(--w) * 0.3); height: calc(var(--w) * 0.31); padding: 0 calc(var(--w) * 0.045) calc(var(--w) * 0.03); color: #fff8ec; font: 800 calc(var(--w) * 0.125) / 1 Tale, Georgia, serif; transform: rotate(-7deg); }
+.demos .crest::before { content: ''; position: absolute; inset: 0; z-index: -1; clip-path: polygon(4% 10%, 50% 0, 96% 10%, 100% 62%, 50% 100%, 0 62%); background: linear-gradient(115deg, color-mix(in srgb, var(--c) 72%, #3a1636) 50%, color-mix(in srgb, var(--c) 44%, #3a1636) 50%); }
+.demos .crest { z-index: 1; filter: drop-shadow(0 0 0.6px #fff3dc) drop-shadow(0 0 1px #fff3dc) drop-shadow(0 2px 2px rgb(30 10 30 / 45%)); }
+.demos .crest svg { width: calc(var(--w) * 0.155); height: calc(var(--w) * 0.155); }
+/* Gold leaf, with light running across it. */
+.demos section .gold .card { background-image: url('./art/paper-gold.webp'); }
+.demos .gold .card::after { content: ''; position: absolute; inset: 6% 7% 7%; pointer-events: none; background: linear-gradient(112deg, transparent 38%, rgb(255 255 255 / 70%) 48%, rgb(255 240 190 / 40%) 53%, transparent 62%) 160% 0 / 260% 100% no-repeat; mix-blend-mode: soft-light; animation: shine 2.4s infinite linear; }
+@keyframes shine { to { background-position: -70% 0; } }
+.demos .taken { z-index: 2; animation: taken 0.23s forwards ease-in; }
+.demos .left { animation: gone 0.23s forwards ease-in; }
+@keyframes taken { 40% { transform: translateY(-26px) scale(1.13); } to { transform: translateY(16vh) scale(0.25); opacity: 0; } }
+@keyframes gone { to { transform: translateY(56vh) rotate(calc(var(--turn) * 6 - 14deg)); } }
+
+/* ---- Choosing ---- */
+.demos #ask.hand { justify-content: center; gap: 12px; padding: calc(var(--top) + 12px) 0 calc(var(--bottom) + 12px); background: radial-gradient(120% 62% at 50% 46%, rgb(30 12 38 / 62%), rgb(30 12 38 / 34%)); }
+.demos #ask.hand p:empty { display: none; }
+.demos #ask.hand > div { display: flex; flex-flow: row wrap; justify-content: center; gap: 0; }
+.demos #ask.hand.n3 > div { flex-wrap: nowrap; }
+.demos #ask.hand.n3 .slot:nth-child(2) { --drop: -13px; }
+.demos #ask.hand.n4 { --w: min(39vw, calc((100dvh - var(--top) - var(--bottom) - 250px) / 4.1), 190px); }
+.demos #ask.hand.n4 > div { padding: 0 calc(50vw - var(--w)); }
+
+/* Your ship so far: scraps of paper, and gaps where one would fit. */
+.demos .kit { display: flex; flex-direction: column; align-items: center; gap: 2px; width: auto; margin: 6px 0 0; }
+.demos .kit > div { display: flex; flex-direction: row; justify-content: center; gap: 2px; width: auto; }
+.demos .kit i { display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 64px; height: 64px; padding: 0 9px 3px; font-style: normal; text-shadow: none; background: url('./art/chit.webp') center / 100% 100% no-repeat; }
+.demos .kit b, .demos .kit .small i { display: flex; flex-direction: column; align-items: center; gap: 0; color: color-mix(in srgb, var(--c) 34%, var(--inkwell)); font: 800 17px/1 Tale, Georgia, serif; }
+.demos .kit svg { width: 25px; height: 25px; }
+.demos .kit .small i { min-width: 50px; height: 50px; padding: 0 0 3px; font-size: 14px; }
+.demos .kit .small svg { width: 20px; height: 20px; }
+.demos .kit i.two { min-width: 96px; }
+.demos .kit i.none { background: none; position: relative; }
+.demos .kit i.none::before { content: ''; position: absolute; inset: 8px; border: 1.5px dashed rgb(255 240 220 / 42%); background: rgb(30 12 38 / 30%); }
+.demos .kit .tap { margin-left: 12px; }
+.demos .kit i.tap.none::before { border-radius: 50%; }
+
+/* ---- Menu and the end of a run ---- */
+.demos #menu, .demos #end { gap: 8px; padding-top: calc(var(--top) + 14px); padding-bottom: calc(var(--bottom) + 14px); }
+.demos #menu { background: linear-gradient(rgb(38 14 44 / 12%), rgb(38 14 44 / 30%) 40%, rgb(30 10 38 / 72%)), url('./art/backdrop.webp') center / cover; }
+.demos #end { background: linear-gradient(rgb(38 14 44 / 55%), rgb(30 10 38 / 74%)); }
+.demos #menu > p, .demos #end > p { align-self: center; max-width: 330px; margin: 0; text-align: center; font-size: 19px; font-weight: 500; line-height: 1.25; text-shadow: 0 1px 3px rgb(30 10 38 / 90%), 0 0 12px rgb(30 10 38 / 70%); }
+.demos .town figure { width: min(100%, 48vh); margin: 0 auto; padding: 21px 24px 27px; background: url('./art/postcard.webp') center / 100% 100% no-repeat; }
+.demos .town svg[role] { display: block; width: 100%; height: auto; padding: 14px 12px 0; stroke-width: 0; background: linear-gradient(rgb(255 226 190 / 8%), rgb(255 214 180 / 42%)), url('./art/backdrop.webp') 50% 27% / 108%; clip-path: polygon(0 3%, 3% 0, 22% 2%, 41% 0, 63% 2%, 84% 0, 99% 2%, 100% 30%, 99% 62%, 100% 97%, 81% 99%, 60% 97%, 38% 100%, 17% 98%, 1% 100%, 0 68%, 1% 34%); }
+.demos .town svg[role] path { fill: rgb(58 26 52 / 66%); }
+.demos .town svg[role] path.lit { fill: color-mix(in srgb, var(--c) 86%, #ffffff); stroke: var(--inkwell); stroke-width: 1.6; }
+.demos .town svg[role] path.fresh { animation: rise 0.7s cubic-bezier(0.2, 1.5, 0.4, 1); transform-origin: 50% 70px; }
+.demos .town svg[role] path.ground { stroke: var(--inkwell); stroke-width: 2; }
+.demos .town .purse { display: flex; align-items: center; justify-content: center; gap: 6px; width: fit-content; margin: 0 auto 2px; padding: 4px 18px 6px; color: #fff3dc; background: rgb(38 14 44 / 78%); clip-path: var(--jag); font-size: 19px; font-weight: 800; }
+.demos .town .purse svg { width: 19px; height: 19px; color: #ffdf7a; }
+.demos .town .purse b { color: #ffdf7a; }
+.demos .shelf { display: flex; justify-content: center; }
+.demos .town { --w: min(37vw, 17vh, 176px); }
+.demos .town .card { opacity: 1; }
+.demos .town .card:disabled .art { filter: saturate(0.55) brightness(0.92); }
+.demos .town .card:disabled small { background: #6a5560; }
+.demos .town .card[data-can] small { background: #b3202f; }
+.demos #again, .demos #list button { align-self: center; width: min(100%, 330px); min-height: 74px; padding: 8px 20px 15px; color: var(--inkwell); background: url('./art/button.webp') center / 100% 100% no-repeat; border: 0; text-align: center; text-shadow: none; font: 800 29px/1 Tale, Georgia, serif; }
+.demos #list { align-items: center; }
+.demos #list button strong { font: inherit; color: inherit; }
+.demos #again:active, .demos #list button:active { background-color: transparent; transform: scale(0.97); }
+.demos #swap, .demos #mute, .demos #older, .demos #look { align-self: center; width: auto; min-width: 180px; min-height: 44px; margin: 0; padding: 8px 18px; color: #fff3dc; background: none; border: 0; font: 800 18px/1.2 Plain, sans-serif; text-align: center; text-shadow: 0 1px 3px rgb(30 10 38 / 90%); }
+@media (max-height: 740px) { .demos .town figure { display: none; } }
+
+/* ---- In flight ---- */
+.demos #tags b { font-family: Tale, Georgia, serif; font-weight: 800; letter-spacing: 0; }
+.demos #tags b.why { padding: 7px 18px 9px; font-size: 21px; background: #c21c38; clip-path: var(--jag); }
+.demos #tags b.way { z-index: 2; padding: 11px 20px 14px; color: var(--inkwell); border: 0; background: url('./art/button.webp') center / 100% 100% no-repeat; }
+.demos #tags b.way span { color: color-mix(in srgb, var(--c) 14%, #6a1430); font: 800 17px/1.1 Plain, sans-serif; }
+.demos .core #say { left: 50%; right: auto; width: max-content; max-width: 88vw; padding: 10px 40px 15px; color: var(--inkwell); background: url('./art/strip.webp') center / 100% 100% no-repeat; font: 800 23px/1.1 Tale, Georgia, serif; text-shadow: none; transform: translateX(-50%) scale(0.9) rotate(-1deg); }
+.demos .core #say.on { transform: translateX(-50%) rotate(-1deg); }
+.demos .core #say.bad { color: #a3142c; }
+.demos .core #hint { font-size: 22px; font-weight: 800; }
+@media (max-height: 740px) { .demos section h1, .demos section h2 { padding: 11px 38px 16px; font-size: 24px; } .demos .kit i { height: 52px; min-width: 56px; } .demos .kit svg { width: 20px; height: 20px; } .demos .kit .small i { height: 44px; min-width: 44px; } }

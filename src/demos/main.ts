@@ -1,6 +1,8 @@
 import '../style.css';
 import './demos.css';
+import './paper.css';
 import { enableOffline } from '../platform/offline';
+import type { Cue } from '../platform/cues';
 import { Sound } from '../platform/sound';
 import { SaveStore } from '../platform/storage';
 import { capture } from '../render/capture';
@@ -12,7 +14,8 @@ import { swell } from './portal';
 import { BONUS_SLOTS, BONUSES, POWERS } from './cards';
 import { Core, LANDS, PICKUPS, short, START, TURN } from './core';
 import { DemoCues } from './cues';
-import { STEP, TRAITS, type Flight, type Option } from './flight';
+import { STEP, TRAITS, type Flight } from './flight';
+import { hex, pickCard, sheet, warm } from './cardface';
 import { drawing, skyline } from './icons';
 import { Streak } from './streak';
 import { Tail } from './tail';
@@ -43,8 +46,11 @@ const store = new SaveStore(() => window.localStorage);
 const sound = new Sound(store.data);
 const cues = new DemoCues();
 const guard = new TapGuard();
+/** Sounds the screens make, played with the next frame. */
+const extra: Cue[] = [];
 const app = $('app');
 app.classList.toggle('painted', painted);
+warm();
 
 let graphics: Graphics | null = null, post: Post | null = null, view: View | null = null, game: Flight | null = null;
 /** One for each demo. They are heavy, so each is made once and kept. */
@@ -102,17 +108,16 @@ $('demos').innerHTML = DEMOS.slice(1).map((d, i) => choice(d, i + 1)).join('');
 
 /** The town: what stands, what light you have, and two things to spend it on: one for the town, one for the ship. */
 function town(fresh?: BuildingId): void {
-  const offer = (id: string, name: string, text: string, cost: number, colour: number): string => {
+  const offer = (id: string, name: string, text: string, cost: number, colour: number, i: number): string => {
     const can = home.light >= cost;
-    return `<button type="button" data-build="${id}"${can ? ' class="can"' : ' disabled'} style="--c:#${colour.toString(16)};--k:${Math.min(1, home.light / cost)}"><div><strong>${name}</strong><span>${text}</span></div><em>${can ? `${short(cost)} light` : `${short(home.light)} / ${short(cost)}`}</em></button>`;
+    return sheet({ name, text, colour, art: [id === 'guns' ? 'guns' : `town-${id}`], crest: drawing(id === 'guns' ? 'guns' : 'light'), ribbon: `${drawing('light')}${can ? short(cost) : `${short(home.light)} / ${short(cost)}`}` }, `data-build="${id}"${can ? ' data-can' : ' disabled'}`, i ? 2 : -2, i);
   };
-  const next = plans(home, 1).map((b) => offer(b.id, b.name, b.text, b.cost, b.colour)).join('') + offer('guns', 'Better guns', `Start at ${START + (home.guns + 1) * GUNS_ADD} firepower`, gunsCost(home), 0xffb14a);
-  const gain = brought && current >= 0 ? `<b>+${brought} light</b>` : '';
-  for (const el of document.querySelectorAll<HTMLElement>('.town')) el.innerHTML = `${skyline(home.built, fresh)}<p>${gain}${short(home.light)} light to spend</p>${next}`;
+  const next = plans(home, 1).map((b) => offer(b.id, b.name, b.text, b.cost, b.colour, 0)).join('') + offer('guns', 'Better guns', `Start at ${START + (home.guns + 1) * GUNS_ADD} firepower`, gunsCost(home), 0xffb14a, 1);
+  const gain = brought && current >= 0 ? `<b>+${brought}</b>` : '';
+  for (const el of document.querySelectorAll<HTMLElement>('.town')) el.innerHTML = `<figure>${skyline(home.built, fresh)}</figure><p class="purse">${drawing('light')}${short(home.light)} light${gain}</p><div class="shelf">${next}</div>`;
 }
 
 const clock = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-const hex = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
 /** Your ship in one glance: weapons in their places, two to a place once merged, then bonuses and your double tap. */
 function kit(g: Core): string {
   const seen = new Set<string>(), cells: string[] = [];
@@ -123,14 +128,11 @@ function kit(g: Core): string {
     both.forEach((o) => seen.add(o.id));
     cells.push(`<i class="${both.length > 1 ? 'two' : ''}" style="--c:${hex(both.length > 1 ? 0xffffff : g.tint(w.id))}">${both.map((o) => `<b style="--c:${hex(g.tint(o.id))}">${drawing(o.id)}${o.n}</b>`).join('')}</i>`);
   }
-  while (cells.length < g.slots) cells.push('<i></i>');
+  while (cells.length < g.slots) cells.push('<i class="none"></i>');
   const small = g.bonuses.map((b) => `<i style="--c:${hex(BONUSES[b.id].colour)}">${drawing(b.id)}${b.n}</i>`);
-  while (small.length < BONUS_SLOTS) small.push('<i></i>');
-  return `<div>${cells.join('')}</div><div class="small">${small.join('')}<i class="tap"${g.special ? ` style="--c:${hex(POWERS[g.special.id].colour)}"` : ''}>${g.special ? `${drawing(g.special.id)}${g.special.n}` : ''}</i></div>`;
+  while (small.length < BONUS_SLOTS) small.push('<i class="none"></i>');
+  return `<div>${cells.join('')}</div><div class="small">${small.join('')}<i class="tap${g.special ? '' : ' none'}"${g.special ? ` style="--c:${hex(POWERS[g.special.id].colour)}"` : ''}>${g.special ? `${drawing(g.special.id)}${g.special.n}` : ''}</i></div>`;
 }
-/** One card to pick: what it is, what it does, and what it goes with. */
-const face = (o: Option, i: number): string => `<div class="slot${o.gold ? ' gold' : ''}" style="--c:${hex(o.colour)}"><button type="button" class="pick" data-pick="${i}"><em>${o.tag ?? ''}</em><span class="art">${drawing(o.icon ?? '')}${o.sort === 'Merge' ? drawing(o.pair!.id) : ''}</span><strong>${o.name}</strong><span>${o.text}</span>${o.pair && o.sort !== 'Merge' ? `<u class="${o.pair.has ? 'has' : ''}">${drawing(o.icon ?? '')}+${drawing(o.pair.id)}</u>` : ''}<small>${o.sort ?? ''}</small></button></div>`;
-
 function screens(): void {
   const p = game?.phase ?? 'ready';
   $('menu').hidden = current >= 0;
@@ -156,10 +158,11 @@ function screens(): void {
   ask.className = c.options.every((o) => o.icon) ? `${c.style} hand n${c.options.length}` : c.style;
   ask.querySelector('h2')!.textContent = c.title;
   ask.querySelector('p')!.textContent = c.note;
-  const card = (i: number): string => c.options[i]!.icon ? face(c.options[i]!, i) : `<button type="button" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}"><strong>${c.options[i]!.name}</strong>${c.options[i]!.text ? `<span>${c.options[i]!.text}</span>` : ''}</button>`;
+  const card = (i: number): string => c.options[i]!.icon ? pickCard(c.options[i]!, i, c.options.length) : `<button type="button" data-pick="${i}" style="--c:${hex(c.options[i]!.colour)}"><strong>${c.options[i]!.name}</strong>${c.options[i]!.text ? `<span>${c.options[i]!.text}</span>` : ''}</button>`;
   ask.querySelector('div')!.innerHTML = c.style === 'line' && game instanceof Tail
     ? c.options.map((_, i) => card(i) + (game instanceof Tail && game.mates[i] ? `<div class="ship" style="--c:${hex(TRAITS[game.mates[i]!.trait].colour)}">${TRAITS[game.mates[i]!.trait].name}</div>` : '')).join('')
     : c.options.map((_, i) => card(i)).join('');
+  if (c.options.every((o) => o.icon)) extra.push({ kind: 'newCards', size: 1, pan: 0, step: 0, delay: 0 });
   guard.open(performance.now());
 }
 
@@ -204,12 +207,25 @@ const pause = (): void => {
   sound.rest();
   screens();
 };
+/** The card you took lifts off the table while the rest fall away. Then you fly. */
+const TAKE_MS = 210;
+let taking = false;
 const pick = (i: number): void => {
-  if (game?.phase !== 'choosing') return;
-  game.choose(i);
-  sinceChoice = 0;
-  thumb.reset();
-  screens();
+  const g = game, cards = $('ask').querySelectorAll('.slot');
+  if (taking || g?.phase !== 'choosing' || !g.choice?.options[i]) return;
+  const done = (): void => {
+    taking = false;
+    if (game !== g || g.phase !== 'choosing') return;
+    g.choose(i);
+    sinceChoice = 0;
+    thumb.reset();
+    screens();
+  };
+  if (!cards.length) return done();
+  taking = true;
+  cards.forEach((el, k) => el.classList.add(k === i ? 'taken' : 'left'));
+  extra.push({ kind: 'flick', size: 1, pan: 0, step: 0, delay: 0 }, { kind: 'chosen', size: 1, pan: 0, step: 0, delay: 0.12 });
+  setTimeout(done, TAKE_MS);
 };
 
 // ---- Touch and keys ----
@@ -502,7 +518,7 @@ async function main(): Promise<void> {
       hold = 0.06;
       rest = 0.4;
     }
-    sound.feed(cues.hear(g, now / 1000), { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running', music: g.phase === 'running' || g.phase === 'choosing' }, dt);
+    sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running', music: g.phase === 'running' || g.phase === 'choosing' }, dt);
     if (g.phase !== 'paused') view.draw(g, g.phase === 'choosing' ? dt * 0.1 : dt, g.phase === 'running');
     // After drawing, so the numbers sit exactly on their prizes.
     readout(g, was === 'running' ? dt : 0);

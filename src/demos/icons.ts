@@ -3,7 +3,8 @@ import type { PickupKind } from './core';
 import { TOWN, type BuildingId } from './town';
 
 /** One line drawing each, on a 24 by 24 grid. */
-const DRAWINGS: Record<WeaponId | BonusId | PowerId | PickupKind, string> = {
+const DRAWINGS: Record<WeaponId | BonusId | PowerId | PickupKind | 'merge', string> = {
+  merge: 'M4 3c0 7 8 6 8 13v5M20 3c0 7-8 6-8 13M8.5 18l3.5 3.5 3.5-3.5',
   rockets: 'M12 2c3 3 4 6 4 10v5H8v-5c0-4 1-7 4-10zM8 12l-4 5v3l4-3M16 12l4 5v3l-4-3M12 20v2',
   drones: 'm12 4 4 10-4-2.5L8 14zM4 13l2.5 2.5L4 18l-2.5-2.5zM20 13l2.5 2.5L20 18l-2.5-2.5z',
   laser: 'M12 2v20M7 7v10M17 7v10M3 11v2M21 11v2',
