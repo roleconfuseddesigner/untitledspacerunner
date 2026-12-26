@@ -6,51 +6,19 @@ import {
 import { PLAIN, type Worn } from '../demos/frames';
 import shipsUrl from './art/ships.webp';
 import { PALETTE } from './look';
+import { model, painting, unpack } from './model';
 import { DATA, PARTS } from './ships-data';
 
 export const CRIMSON = PALETTE.crimson;
 /** Engine positions on the ship, shared with the trails. */
 export const ENGINE = { x: 0.43, y: -0.02, z: 1.25 } as const;
 
-/** The parts, modelled in Blender from the art team's drawings, as one long run of bytes. */
-const bytes = Uint8Array.from(atob(DATA), (c) => c.charCodeAt(0));
+/** The parts, modelled in Blender from the art team's drawings. */
+const bytes = unpack(DATA);
 /** Any hull with any wings and any engine, as one mesh. */
-export function buildShip({ hull, wings, engine }: Worn): THREE.BufferGeometry {
-  const parts = ([`${hull}-hull`, `${wings}-wings`, `${engine}-engine`] as const).map((k) => PARTS[k]), all = parts.reduce((n, p) => n + p[1], 0);
-  const place = new Float32Array(all * 3), normal = new Float32Array(all * 3), skin = new Float32Array(all * 3), index: number[] = [];
-  let n = 0;
-  for (const [at, corners, indices] of parts) {
-    const v = new DataView(bytes.buffer, at);
-    for (let i = 0; i < corners; i++) {
-      const from = i * 14, to = (n + i) * 3;
-      for (let k = 0; k < 3; k++) {
-        place[to + k] = v.getInt16(from + k * 2, true) / 6000;
-        normal[to + k] = v.getInt8(from + 6 + k) / 127;
-      }
-      skin[to] = v.getUint16(from + 10, true) / 65535;
-      skin[to + 1] = v.getUint16(from + 12, true) / 65535;
-      skin[to + 2] = v.getUint8(from + 9) / 255;
-    }
-    for (let i = 0; i < indices; i++) index.push(n + v.getUint16(corners * 14 + i * 2, true));
-    n += corners;
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(place, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
-  /** Where it is on the painting, and how much sky it sees. */
-  g.setAttribute('skin', new THREE.BufferAttribute(skin, 3));
-  g.setIndex(index);
-  return g;
-}
+export const buildShip = ({ hull, wings, engine }: Worn): THREE.BufferGeometry => model(bytes, [PARTS[`${hull}-hull`], PARTS[`${wings}-wings`], PARTS[`${engine}-engine`]]);
 let painted: THREE.Texture | null = null;
-const shipTexture = (): THREE.Texture => {
-  if (painted) return painted;
-  painted = new THREE.TextureLoader().load(shipsUrl);
-  painted.colorSpace = THREE.SRGBColorSpace;
-  painted.flipY = false;
-  painted.anisotropy = 4;
-  return painted;
-};
+const shipTexture = (): THREE.Texture => (painted ??= painting(shipsUrl));
 
 /** Hot discs in the engines, with a soft halo. White middle, crimson edge. */
 function buildCores(material: THREE.Material): THREE.Mesh {

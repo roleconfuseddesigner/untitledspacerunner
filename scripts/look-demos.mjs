@@ -113,6 +113,15 @@ for (const shot of shots) {
       extra = 'still';
     }
     // Hold still on the way in, to look at one thing.
+    // `crowd0`, `crowd4`, `crowd5`: one of each enemy, close up, in that world.
+    if (extra.startsWith('crowd')) {
+      if (g.phase === 'choosing') g.choose(0);
+      const land = Number(extra.slice(5)); if (land !== g.land) g.onto({ x: 0, y: 0, land });
+      for (let i = 0; i < 60; i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.x = 0; g.y = 24; g.step(); g.effects.length = 0; }
+      g.foes = []; g.bullets = []; g.shots = []; g.pickups = [];
+      for (const [k, x, y, d] of [['mite', -6, 32, 22], ['mite', 1, 36, 26], ['mite', 9, 41, 40], ['gunner', 7, 30, 24], ['gunner', -10, 42, 44], ['ram', -4, 24, 20]]) Object.assign(g.add(k, x, y), { x, y, d, vx: 0 });
+      for (let i = 0; i < 6; i++) window.__view.draw(g, 0.016, true); g.pause(); document.head.insertAdjacentHTML('beforeend', '<style>#end { display: none !important } #app::after, .choosing::after, .choosing::before { display: none !important }</style>');
+    }
     if (extra.startsWith('thing-') || extra === 'still') { if (g.phase === 'choosing') g.choose(0); g.foes = []; g.bullets = []; g.blame = null; for (let i = 0; i < (cross ? 0 : 20); i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; } else document.getElementById('end').style.display = '';
   }, [Number(metres), extra]);
   if (/^(set|relic|seam|surge|armour|coming|last|pause|end|thing-|fork|still|cards|flip|late)/.test(extra)) open = '';

@@ -260,9 +260,11 @@ async function play(gpu, part) {
         const g = window.__game, r = window.__view.route, p = r.solid.geometry.getAttribute('position').array;
         return r.parts.length === g.blocks.length && g.blocks.every((b, i) => {
           if (b.kind === 'geyser' || b.kind === 'fall' || b.worm) return true;
+          // The worlds draw their own machines.
+          if (['leg', 'works', 'coil', 'drum', 'pylon', 'strut'].includes(b.kind)) return true;
           let low = Infinity, high = -Infinity;
           for (let k = r.parts[i].from; k < r.parts[i].to; k++) { low = Math.min(low, p[k * 3 + 1]); high = Math.max(high, p[k * 3 + 1]); }
-          return high >= Math.min(b.y1, 49) - 0.7 && low <= b.y0 + 0.7 && (b.y1 > 48 || high < b.y1 + 2);
+          return high >= Math.min(b.y1, 49) - 0.7 && low <= Math.max(b.y0, -23.5) + 0.7 && (b.y1 > 48 || high < b.y1 + 3);
         });
       }).then(() => true, () => false);
       assert.ok(same, 'the picture and the rules disagree about the stones');

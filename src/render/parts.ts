@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   abs, atan, attribute, cameraPosition, clamp, color, dot, float, fract, length, max, mix, normalize, normalWorld,
-  positionGeometry, positionWorld, sin, smoothstep, step, uniform, vec3,
+  positionGeometry, positionWorld, sin, smoothstep, step, texture, uniform, vec3,
 } from 'three/tsl';
 import type { Frame, Vec3 } from '../sim/track';
 import { PALETTE, SUN_DIRECTION } from './look';
@@ -267,6 +267,17 @@ export function shellMaterial(drawn = false): THREE.Material {
   // White, but still faceted, so a hit never turns it into a blank blob.
   const struck = mix(mix(vec3(0.8, 0.72, 0.86), vec3(1, 1, 1), smoothstep(-0.4, 0.4, lit)), own, step(0.5, look.a));
   m.colorNode = mix(far, struck, clamp(tint.a, 0, 1));
+  return m;
+}
+
+/** The enemies' painted plates. Red that glows on the painting glows here, and nothing else does. */
+export function modelMaterial(map: THREE.Texture): THREE.Material {
+  const m = new THREE.MeshBasicNodeMaterial(), skin: Shader = attribute('skin', 'vec3'), tint: Shader = attribute('tint', 'vec4');
+  const plate: Shader = (texture(map, skin.xy) as Shader).rgb, lit = dot(normalize(normalWorld), key);
+  const hot = smoothstep(0.3, 0.62, plate.r.sub(max(plate.g, plate.b)));
+  const tone = mix(vec3(0.3, 0.22, 0.34), mix(vec3(0.62, 0.52, 0.57), vec3(1.05, 0.92, 0.84), smoothstep(0.42, 0.48, lit)), smoothstep(-0.05, 0.02, lit));
+  const body = mix(plate.mul(tone).mul(skin.z.mul(0.75).add(0.25)).mul(tint.rgb), vec3(1.5, 0.16, 0.2).add(plate.g.mul(1.4)), hot);
+  m.colorNode = mix(mix(body, color(FAR), clamp(tint.a.negate(), 0, 1)), vec3(1, 0.96, 0.98), clamp(tint.a, 0, 1).mul(0.85));
   return m;
 }
 

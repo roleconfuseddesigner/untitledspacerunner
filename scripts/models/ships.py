@@ -272,5 +272,5 @@ for col, name in enumerate(SETS):
         parts.append(f"  '{name}-{k}': [{start}, {len(verts)}, {len(idx)}],"); blobs.append(b); start += len(b)
         print(name, k, len(verts), 'corners', len(idx) // 3, 'triangles')
 Image.fromarray(np.clip(atlas, 0, 255).astype(np.uint8)).save(root / 'src/render/art/ships.webp', quality=90, method=6)
-(root / 'src/render/ships-data.ts').write_text("// Written by scripts/models/ships.py. Don't edit it by hand.\nimport type { SetId, Slot } from '../demos/frames';\n/** Where each piece starts, its corners and its indices. A corner is 14 bytes: place, normal, open sky, painting. */\nexport const PARTS: Record<`${SetId}-${Slot}`, readonly [at: number, corners: number, indices: number]> = {\n" + '\n'.join(parts) + "\n};\nexport const DATA = '" + base64.b64encode(b''.join(blobs)).decode() + "';\n")
+(root / 'src/render/ships-data.ts').write_text("// Written by scripts/models/ships.py. Don't edit it by hand.\nimport type { SetId, Slot } from '../demos/frames';\nimport type { Run } from './model';\nexport const PARTS: Record<`${SetId}-${Slot}`, Run> = {\n" + '\n'.join(parts) + "\n};\nexport const DATA = '" + base64.b64encode(b''.join(blobs)).decode() + "';\n")
 print(start, 'bytes')

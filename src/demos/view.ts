@@ -1,8 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { Carver, joint, lightMaterial, newPose, Parts, shellMaterial, type Pose } from '../render/parts';
+import { Carver, joint, lightMaterial, modelMaterial, newPose, Parts, shellMaterial, type Pose } from '../render/parts';
 import { ink } from '../render/ink';
 import { Post } from '../render/post';
 import { Quality } from '../render/quality';
+import { DROWNED, STORM } from './realm';
+import enemiesUrl from '../render/art/enemies.webp';
+import { ENEMIES, ENEMY_DATA } from '../render/enemies-data';
+import { model, painting, unpack } from '../render/model';
 import { ENGINE, Ship } from '../render/ship';
 import { Trail, type TrailPoint } from '../render/trails';
 import { CARD, light, STREAK, type Fire } from '../roam/fire';
@@ -137,6 +141,7 @@ export const MACHINES: Partial<Record<Shape, () => Carver>> = {
   crown: () => C().crystal([[-1.4, 1.5, 1.6, 0, 7.6], [0.8, 1.9, 2.1, 0, 7.8], [2.4, 0.9, 1, 0, 7.4]], { ...CRIMSON, sides: 6, rim: 0.14 }).blade([0, 8.6, 1], [0, 15.4, -0.5], [0, 0, 1], 1.4, 0.7, BONE)
     .pair((c, k) => c.blade([k * 1.6, 8, 0.6], [k * 8.4, 12.4, 0.4], [0, 1, 0], 1.6, 1, BONE).blade([k * 7.6, 11.4, 0.4], [k * 9.8, 19, 1.6], [1, 0, 0], 1.3, 0.8, BONE)),
 };
+const MODELLED = { mite: 130, gunner: 70, ram: 70, kite: 130, moon: 70 } as const;
 const MANY: Record<Shape, number> = { wormhead: 4, wormpart: 80, blade: 40, mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, clawl: 4, clawr: 4, crown: 4, seam: 6, ore: 44, core: 4, chunk: 60, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
 
 /** The world in plain shapes. Never changes the rules. */
@@ -176,6 +181,9 @@ export class View {
   private realm: RealmView | null = null;
   private hour = 0.62;
 
+  /** Enemies modelled from the art team's drawings, for the game itself. */
+  private readonly models: Partial<Record<keyof typeof MODELLED, Parts>> = {};
+
   constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string, private readonly painted = false, private readonly drawn = false) {
     this.look = LOOKS[name]!;
     this.ship = new Ship(drawn);
@@ -185,6 +193,10 @@ export class View {
     const shell = shellMaterial(drawn), glow = lightMaterial();
     glow.userData.pen = 'glow';
     this.parts = Object.fromEntries((Object.keys(SHAPES) as Shape[]).map((k) => [k, new Parts(this.scene, MANY[k], along(k, ((painted && MACHINES[k]) || SHAPES[k])().geometry()), shell)])) as Record<Shape, Parts>;
+    if (painted) {
+      const bytes = unpack(ENEMY_DATA), plates = modelMaterial(painting(enemiesUrl));
+      for (const [k, n] of Object.entries(MODELLED)) this.models[k as keyof typeof MODELLED] = new Parts(this.scene, n, model(bytes, [ENEMIES[k as keyof typeof MODELLED]]), plates);
+    }
     this.lamp = new Parts(this.scene, 420, C().crystal([[-1, 0, 0], [0, 1, 1], [1, 0, 0]], { sides: 6, colour: PALE, rim: 0, glow: true }).geometry(), glow);
     this.hoop = new Parts(this.scene, 60, hoop(), glow);
     this.sparks = new Sparks(this.scene, this.route);
@@ -398,7 +410,7 @@ export class View {
 
   /** Everything solid that moves. */
   private actors(g: Flight): void {
-    const { parts, lamp, hoop: ring, route, pose, pose2, time } = this, all = [...Object.values(parts), lamp, ring];
+    const { parts, lamp, hoop: ring, route, pose, pose2, time } = this, all = [...Object.values(parts), ...Object.values(this.models), lamp, ring], land = g instanceof Core ? g.land : -1;
     for (const p of all) p.begin();
     const put = (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour = PALE, extra = 0, roll = 0, pitch = 0, yaw = 0, long = 1): void =>
       (shape === 'lamp' ? lamp : shape === 'hoop' ? ring : parts[shape]).add(joint(pose2, from, x, y, z, roll, pitch, yaw), ZERO, size, size, size * long, colour, shape === 'lamp' ? 1 : extra);
@@ -410,13 +422,15 @@ export class View {
       route.pose(pose, g.s + e.d, e.x, e.y);
       const ice = e.frozen > 0, tint = ice ? 0x9fe8ff : e.burn > 0 ? 0xffb090 : PALE, extra = e.flash > 0 ? e.flash * (e.kind === 'titan' ? 0.16 : 1) : -clamp((e.d - 90) / 160, 0, 0.75), lean = clamp(-e.vx * 0.02, -0.7, 0.7);
       if (e.kind === 'titan') for (const l of ['clawl', 'clawr', 'crown'] as const) put(l, pose, 0, 0, 0, 1, tint, extra, lean + (l === 'crown' ? 0 : Math.sin(time * (up ? 6 : 2.1) + (l === 'clawl' ? 0 : up ? Math.PI : 2)) * (up ? 0.3 : 0.07)));
-      put(e.kind, pose, 0, 0, 0, e.kind === 'jailer' && g instanceof Core ? 1.6 : 1, tint, extra, e.kind === 'jailer' ? 0 : lean, 0, e.kind === 'jailer' ? time * 0.7 : 0);
+      const made = e.kind === 'jailer' || e.kind === 'titan' ? undefined : this.models[e.kind === 'mite' && land === DROWNED ? 'kite' : e.kind === 'gunner' && land === STORM ? 'moon' : e.kind];
+      if (made) made.add(joint(pose2, pose, 0, 0, 0, lean, e.kind === 'ram' ? -0.5 : 0, 0), ZERO, 1, 1, 1, tint, extra);
+      else put(e.kind, pose, 0, 0, 0, e.kind === 'jailer' && g instanceof Core ? 1.6 : 1, tint, extra, e.kind === 'jailer' ? 0 : lean, 0, e.kind === 'jailer' ? time * 0.7 : 0);
       if (e.kind === 'jailer' && g instanceof Core) {
         // Whoever is inside glows warm, so you see from afar that this one is not an enemy.
         put('mate', pose, 0, 0, 0, 1.4, PALE, 0.35, 0, 0, time);
         put('lamp', pose, 0, 0, 0, 4.6 + 0.4 * Math.sin(time * 3), 0xffcf70);
       } else if (e.kind === 'jailer') put('mate', pose, 0, 0, 0, 1.5, TRAITS[e.holds as 'fire']?.colour ?? PALE, 0.2, 0, 0, time);
-      else put('lamp', pose, 0, e.kind === 'titan' ? -0.6 : 0.3, e.kind === 'titan' ? 4.4 : e.kind === 'mite' ? 0.9 : e.r * (e.kind === 'ram' ? 0.8 : 0.62), (e.kind === 'titan' ? 1.7 : 0.55) * (this.painted ? 1.35 : 1), e.mode === 'aim' ? 0xffffff : ice ? 0xbff4ff : 0xff3a50, 0);
+      else if (!made) put('lamp', pose, 0, e.kind === 'titan' ? -0.6 : 0.3, e.kind === 'titan' ? 4.4 : e.kind === 'mite' ? 0.9 : e.r * (e.kind === 'ram' ? 0.8 : 0.62), (e.kind === 'titan' ? 1.7 : 0.55) * (this.painted ? 1.35 : 1), e.mode === 'aim' ? 0xffffff : ice ? 0xbff4ff : 0xff3a50, 0);
       const k = g instanceof Wear ? KINDS[e.holds] : undefined;
       if (k) for (const [x, y] of k.cells) put('cell', pose, (x - 0.5) * 1.5, y * 1.5 + 2.6, 0.6, 1.45, k.colour, 0.12);
       // Wounded things show it: a small bar would be one more thing to read.

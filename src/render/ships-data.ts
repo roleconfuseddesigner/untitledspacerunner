@@ -1,7 +1,7 @@
 // Written by scripts/models/ships.py. Don't edit it by hand.
 import type { SetId, Slot } from '../demos/frames';
-/** Where each piece starts, its corners and its indices. A corner is 14 bytes: place, normal, open sky, painting. */
-export const PARTS: Record<`${SetId}-${Slot}`, readonly [at: number, corners: number, indices: number]> = {
+import type { Run } from './model';
+export const PARTS: Record<`${SetId}-${Slot}`, Run> = {
   'courier-hull': [0, 1652, 7170],
   'courier-wings': [37468, 1413, 4314],
   'courier-engine': [65880, 381, 1626],
