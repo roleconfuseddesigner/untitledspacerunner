@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { boss, bossPainting } from '../render/model';
 import { abs, atan, attribute, cameraPosition, cross, dot, float, Fn, fract, length, max, mix, normalize, normalWorld, positionGeometry, positionLocal, positionView, positionWorld, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { band, ink } from '../render/ink';
 import type { Shader } from '../render/look';
@@ -20,7 +21,7 @@ import { COIL, DRUM } from './wild';
 // It draws what `storm.ts` decides and never changes it.
 
 /** What a face is made of, on top of the walker's own. Copper is wound: along the height, or along the way. */
-const LAMP = 2, CLOTH = 3, COPPER = 4, WOUND = 5, JEWEL = 6;
+const LAMP = 2, CLOTH = 3, COPPER = 4, WOUND = 5;
 const VOLT = light(0x9fb4ff, 2.6), WHITE = light(0xe6ecff, 3.2), AMBER = light(0xffa050, 1.6);
 const v3 = (r: number, g: number, b: number): Shader => vec3(r, g, b) as Shader;
 
@@ -125,55 +126,6 @@ function gantry(): THREE.BufferGeometry {
   return m.banner(-6, 80, 6.4, 13, 40).banner(12, 56, 10, 9, 28).geometry();
 }
 
-/** The mask. In metres, its middle at nought, facing back along the way. */
-function mask(): THREE.BufferGeometry {
-  const m = new Smith(new Rng(77)), { rng } = m, Z = 8;
-  // The face: a long shield, folded down the middle.
-  const edge: readonly (readonly [number, number])[] = [[0, 9.4], [2.6, 8.8], [4.6, 7], [5.6, 4], [5.4, 0.6], [4.4, -3], [2.6, -7], [0, -11]];
-  const heart: Vec3 = [0, 0, -4], ridge = (y: number): Vec3 => [0, y, Z + 3.4 - Math.abs(y + 1) * 0.16];
-  for (const side of [-1, 1]) for (let i = 1; i < edge.length; i++) {
-    const a = edge[i - 1]!, b = edge[i]!, p: Vec3 = [a[0] * side, a[1], Z - a[0] * 0.55], q: Vec3 = [b[0] * side, b[1], Z - b[0] * 0.55];
-    m.face(p, q, ridge(b[1]), heart, 1.12, PLATE);
-    m.face(p, ridge(b[1]), ridge(a[1]), heart, 1.12, PLATE);
-    m.face([p[0], p[1], p[2]], [q[0], q[1], q[2]], [q[0] * 0.9, q[1], 0], heart, 0.7, IRON);
-    m.face([p[0], p[1], p[2]], [q[0] * 0.9, q[1], 0], [p[0] * 0.9, p[1], 0], heart, 0.7, IRON);
-  }
-  for (const side of [-1, 1]) {
-    const X = (x: number): number => x * side;
-    // Closed eyes, and three red strokes on each cheek.
-    m.bar([X(1.3), -1.7, Z + 3], [X(4.2), -0.1, Z + 0.7], 0.34, 0.12, IRON, { sides: 5 });
-    for (const [x0, y0, x1, y1] of [[2.2, 3.2, 4.8, 5.6], [2.8, 1.8, 5, 3.4], [2, -3.6, 4.2, -2.4]] as const) m.bar([X(x0), y0, Z + 2.2], [X(x1), y1, Z + 0.4 - (x1 - 4.2) * 0.4], 0.3, 0.1, CLOTH, { sides: 4 });
-    // Shoulders of worn plate, out to the horn.
-    m.bar([X(4.6), 3.2, 3.4], [X(11), 1.6, 3], 2.7, 2.2, PLATE, { sides: 6, deep: 0.8 });
-    m.bar([X(11), 1.6, 3], [X(19), 3.4, 1], 2.3, 1.2, PLATE, { sides: 6, deep: 0.8, tone: 0.92 });
-    m.bar([X(16), 2.4, 0], [X(26), 3.6, 0], 1.2, 0.25, IRON, { sides: 4 });
-    m.box([X(10), -1.2, -1], [8.4, 2.4, 5], IRON, 0.9, 0.85);
-    // The horn: plate outside, copper inside, open at the top.
-    const N = 13, c: readonly [number, number] = [14.6, 11.4], ring = (t: number, r: number): Vec3 => [X(c[0] + Math.sin(-2.5 + t * 4.7) * -r), c[1] - Math.cos(-2.5 + t * 4.7) * -r, -1.5];
-    for (let i = 0; i < N; i++) {
-      const a = i / N, b = (i + 1) / N, thick = (t: number): number => 2.5 * (1 - t) ** 0.6 + 0.5;
-      m.bar(ring(a, 9.8), ring(b, 9.8), thick(a), thick(b), PLATE, { sides: 6, tone: rng.range(0.82, 1.08), ends: i % 3 === 0 || i === N - 1 });
-      if (i % 2) m.bar(ring(a, 11.4), ring(b, 11.9), thick(a) * 0.55, thick(b) * 0.3, IRON, { sides: 4 });
-      if (i > 0 && i < 8) m.bar(ring(a, 7.6), ring(b, 7.6), 1.3, 1.3, COPPER, { sides: 6, ends: false });
-    }
-    // The coils it hides behind the shoulders.
-    m.turned(X(9.4), -4, [[2, 3, 0], [2.6, 4.3, COPPER], [7, 4.3, COPPER], [7.6, 3, COPPER], [8.4, 1, IRON]], 14);
-    for (const [x, y] of [[6.4, 16], [8.2, 13], [10.8, 12]] as const) m.bar([X(x), 5, -3], [X(x), y, -3], 0.34, 0.1, IRON, { sides: 4 });
-    // What hangs from it, longest in the middle.
-    for (let i = 0; i < 11; i++) {
-      const x = 2.4 + i * 2.05 + rng.range(-0.4, 0.4), long = (5 + 15 * (1 - i / 11) ** 1.5) * rng.range(0.65, 1.15), z = rng.range(-5, 3);
-      m.bar([X(x), -1, z], [X(x), -3 - long * 0.6, z], 1, 0.8, IRON, { sides: 4, tone: rng.range(0.8, 1.3) });
-      m.bar([X(x), -3 - long * 0.6, z], [X(x), -3 - long, z], 0.46, 0.08, IRON, { sides: 4 });
-    }
-    m.banner(X(8.2), -0.6, 5.6, 3.6, 12);
-  }
-  m.turned(0, -3, [[-26, 0.1, 0], [-15, 1.5, IRON], [-9, 3.2, IRON], [2, 5, IRON], [8, 4, IRON], [12, 2.4, IRON], [18, 0.9, IRON], [26, 0.1, IRON]], 8);
-  // The jewel in its brow, in an iron ring.
-  m.bar([0, 5, Z + 1.6], [0, 5, Z + 3], 2.7, 2.4, IRON, { sides: 14 });
-  m.bar([0, 5, Z + 2.8], [0, 5, Z + 4], 1.9, 1, JEWEL, { sides: 12 });
-  return m.geometry();
-}
-
 /** Drops, each a thin card. The shader puts them round the camera. */
 function drops(n: number): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry(), rng = new Rng(5);
@@ -251,7 +203,7 @@ export class StormView implements RealmView {
     this.rain.renderOrder = 6;
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(990, 40, 24), this.skyLook());
     this.sky.renderOrder = 3;
-    this.boss = new THREE.Mesh(mask(), this.metal(false, true));
+    this.boss = new THREE.Mesh(boss('thunderhead'), this.maskLook());
     const card = new THREE.PlaneGeometry(1, 1);
     card.setAttribute('own', new THREE.InstancedBufferAttribute(Float32Array.from([0, 0.2, 0, 0, 1, 0.7, 0, 0]), 4));
     this.bank = new THREE.InstancedMesh(card, this.bankLook(), 2);
@@ -267,31 +219,25 @@ export class StormView implements RealmView {
   // ---- Looks ----
 
   /** Iron, plate, cloth, lamps and wound copper. Things you can hit turn red when they stand on your line. */
-  private metal(solid: boolean, boss = false): THREE.NodeMaterial {
+  private metal(solid: boolean): THREE.NodeMaterial {
     const painter = this.stage.route.painter!, m = new THREE.MeshBasicNodeMaterial({ fog: false }), mark: Shader = attribute('mark', 'vec2');
     m.colorNode = Fn(() => {
       const n = normalize(normalWorld) as Shader, p = positionWorld as Shader, away = length(p.sub(cameraPosition)) as Shader, is = (k: number): Shader => step(abs(mark.y.sub(k)), 0.5) as Shader;
       const side = normalize(vec2(n.z, n.x.negate()).add(vec2(1e-4, 0))) as Shader, flat = step(0.72, abs(n.y)) as Shader, q = positionGeometry as Shader;
-      const at = (boss ? mix(q.xy, q.xz, flat).mul(2.2) : mix(vec2(dot(p.xz, side), p.y), p.xz, flat)) as Shader, big: Shader = texture(stoneTexture(), at.div(30)), fine: Shader = texture(stoneTexture(), at.div(11).add(0.4));
+      const at = mix(vec2(dot(p.xz, side), p.y), p.xz, flat) as Shader, big: Shader = texture(stoneTexture(), at.div(30)), fine: Shader = texture(stoneTexture(), at.div(11).add(0.4));
       // Cold light from the eye of the storm, high on the right.
-      const facing = dot(n, normalize(vec3(0.5, 0.62, boss ? 0.6 : 0.24))).add(big.r.sub(0.5).mul(0.34)) as Shader, near = (boss ? float(1) : smoothstep(420, 60, away)) as Shader;
+      const facing = dot(n, normalize(vec3(0.5, 0.62, 0.24))).add(big.r.sub(0.5).mul(0.34)) as Shader, near = smoothstep(420, 60, away) as Shader;
       const wear = max(smoothstep(0.7, 0.74, fine.b).mul(0.5), smoothstep(0.6, 0.7, big.b).mul(0.5)).mul(near).mul(-1).add(1) as Shader;
       const rust = smoothstep(0.55, 0.62, fine.a.mul(0.5).add(big.a.mul(0.5))).mul(near) as Shader;
       const iron = mix(band(band(v3(0.007, 0.006, 0.014), v3(0.022, 0.018, 0.036), facing, 0.04), v3(0.062, 0.052, 0.088), facing, 0.42), v3(0.075, 0.028, 0.018), rust.mul(0.5)).mul(wear) as Shader;
       const plate = mix(band(band(v3(0.026, 0.022, 0.036), v3(0.095, 0.075, 0.09), facing, 0.02), v3(0.25, 0.205, 0.21), facing, 0.34), v3(0.17, 0.06, 0.04), rust.mul(0.55)).mul(wear) as Shader;
       const cloth = band(v3(0.045, 0.007, 0.014), v3(0.17, 0.02, 0.028), facing.add(big.a.sub(0.5).mul(0.5)), 0.08) as Shader;
       // Windings: fine lines round the drum, with one long broken shine.
-      const wound = mix(q.y, q.z, is(WOUND)) as Shader, line = abs(fract(wound.mul(boss ? 1.6 : 1.15)).sub(0.5)).mul(2) as Shader, around = mix(n.z, n.y, is(WOUND)) as Shader;
+      const wound = mix(q.y, q.z, is(WOUND)) as Shader, line = abs(fract(wound.mul(1.15)).sub(0.5)).mul(2) as Shader, around = mix(n.z, n.y, is(WOUND)) as Shader;
       const shine = smoothstep(0.13, 0.09, abs(around.sub(0.62)).add(fine.r.sub(0.5).mul(0.16)).add(fract(wound.mul(1.15).floor().mul(0.37)).mul(0.05))) as Shader;
       const copper = mix(mix(mix(v3(0.03, 0.009, 0.012), v3(0.1, 0.027, 0.016), smoothstep(-0.32, -0.28, around.add(fine.r.sub(0.5).mul(0.3)))), v3(0.25, 0.072, 0.028), smoothstep(0.16, 0.2, around.add(fine.r.sub(0.5).mul(0.3)))), v3(0.82, 0.33, 0.13), shine).mul(mix(float(1), smoothstep(0.1, 0.5, line).mul(0.72).add(0.28), near)) as Shader;
       const isCopper = max(is(COPPER), is(WOUND)) as Shader;
       let worn = mix(mix(mix(plate, iron, is(IRON)), cloth, is(CLOTH)), copper, isCopper).mul(mix(mark.x, float(1), max(is(CLOTH), isCopper))) as Shader;
-      if (boss) {
-        // In the dark it is only a shape. Its own lightning, or yours, shows the rest.
-        const lit = mix(worn.mul(2.3), copper.mul(1.3).add(v3(0.4, 0.12, 0.035).mul(this.bare)), isCopper) as Shader;
-        const shape = mix(v3(0.022, 0.02, 0.05), v3(0.004, 0.003, 0.012), this.flare.clamp(0, 1)) as Shader, jewel = mix(v3(0.16, 0.006, 0.014), v3(4.2, 0.32, 0.3), this.bare) as Shader;
-        return mix(mix(shape, lit, this.seen), jewel, is(JEWEL).mul(max(this.seen, this.bare)));
-      }
       if (solid) {
         const own: Shader = attribute('own', 'vec4'), hot = smoothstep(0.6, 0.4, own.x.sub(this.stage.route.warned).abs()).mul(this.stage.route.alarm) as Shader, on = smoothstep(0.6, 0.4, own.x.sub(this.live.x).abs()).mul(this.live.y) as Shader;
         worn = worn.add(mix(v3(0.02, 0.025, 0.06), v3(0.5, 0.3, 0.26), isCopper).mul(on));
@@ -306,6 +252,20 @@ export class StormView implements RealmView {
     return m;
   }
   /** The reach of the copper: thin lightning running over a clear shell. */
+  /** In the dark it is only a shape. Its own lightning, or yours, shows the painting. */
+  private maskLook(): THREE.Material {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false });
+    m.colorNode = Fn(() => {
+      const skin: Shader = attribute('skin', 'vec3'), plate = (texture(bossPainting(), skin.xy) as Shader).rgb as Shader, n = normalize(normalWorld) as Shader, facing = dot(n, normalize(v3(0.5, 0.62, 0.6))) as Shader;
+      const tone = band(band(v3(0.2, 0.18, 0.36), v3(0.62, 0.56, 0.74), facing, 0.02), v3(1.2, 1.12, 1.16), facing, 0.5) as Shader;
+      // The windings in its horns glow when it is open.
+      const red = plate.r.sub(max(plate.g, plate.b)) as Shader, brow = smoothstep(0.044, 0.034, length(skin.xy.sub(vec2(0.5, 0.6396)).mul(vec2(1, 1.132)))) as Shader, copper = smoothstep(0.1, 0.3, red).mul(smoothstep(0.02, 0.09, plate.g)).mul(smoothstep(0.16, 0.22, abs(skin.x.sub(0.5)))) as Shader;
+      const lit = plate.mul(tone).mul(skin.z.mul(0.75).add(0.25)).mul(1.15).add(plate.mul(copper).mul(this.bare).mul(1.6)) as Shader;
+      const shape = mix(v3(0.022, 0.02, 0.05), v3(0.004, 0.003, 0.012), this.flare.clamp(0, 1)) as Shader, jewel = plate.mul(mix(v3(0.35, 0.35, 0.35), v3(5.2, 1.5, 1.3), this.bare)) as Shader;
+      return mix(mix(shape, lit, this.seen), jewel, brow.mul(max(this.seen, this.bare)));
+    })();
+    return m;
+  }
   private fieldLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }), own: Shader = attribute('own', 'vec4');
     m.colorNode = Fn(() => {

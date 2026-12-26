@@ -466,6 +466,9 @@ worlds at first, nothing that feels earned by grinding, and a drawn look that is
 - **Scenes change only behind full cloud.** A test covers it.
 
 **Models**
+- **The Low Choir and the Thunderhead are modelled the same way**, in moving
+  pieces: wings that lift, jaws that part. The heart stays red, never white, so
+  "glowing red" keeps one meaning.
 - **Ships and enemies are modelled in Blender from the art team's drawings.** The
   outline gives the shape and the painting is the surface, so what is drawn is what
   flies. `scripts/models/` holds the scripts. The original sheets are never committed.

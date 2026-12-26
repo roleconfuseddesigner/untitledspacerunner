@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { boss, bossPainting } from '../render/model';
 import { abs, cameraPosition, dot, float, Fn, instanceIndex, length, max, mix, normalize, normalWorld, positionWorld, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { band } from '../render/ink';
 import type { Shader } from '../render/look';
@@ -13,7 +14,7 @@ import { type Core, PICKUPS } from './core';
 import { BED, type Choir, Drowned, SURFACE, WAVE } from './drowned';
 import type { Foe } from './flight';
 import type { RealmView, Stage } from './realmview';
-import { BRASS, CLOTH, IRON, LAMP, MOSS, PLATE, Smith } from './walker';
+import { BRASS, IRON, LAMP, MOSS, PLATE, Smith } from './walker';
 
 // The Drowned City: the water from both sides, what stands in it, what swims in
 // it, and the great organ that flies out of it.
@@ -58,7 +59,7 @@ export class DrownedView implements RealmView {
     this.shafts = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, -0.5, 0), this.shaftLook(), 9);
     this.shafts.renderOrder = 5;
     this.waves = [0, 1].map(() => new THREE.Mesh(crest(), this.waveLook()));
-    this.organ = new Organ(iron);
+    this.organ = new Organ(iron, canyon.paintedLook(bossPainting()));
     for (const o of [this.top, this.bed, this.fish, this.shafts, ...this.waves]) o.frustumCulled = false;
     this.group.add(this.top, this.bed, this.fish, this.shafts, ...this.waves, this.organ.group);
     scene.add(this.group);
@@ -366,7 +367,7 @@ function crest(): THREE.BufferGeometry {
 // ---- The Low Choir ----
 
 /** Half its span, and where the wings join on. */
-const SPAN = 30, ROOT = 5;
+const ROOT = 5;
 
 class Organ {
   readonly group = new THREE.Group();
@@ -380,25 +381,25 @@ class Organ {
   private pitch = 0;
   private readonly flap = [0, 0];
 
-  constructor(iron: THREE.Material) {
-    const body = new THREE.Mesh(hull(), iron);
+  constructor(iron: THREE.Material, skin: THREE.Material) {
+    const body = new THREE.Mesh(boss('choirBody'), skin);
     this.wings = [-1, 1].map((side) => {
-      const w = new THREE.Mesh(wing(side), iron);
+      const w = new THREE.Mesh(boss(side < 0 ? 'choirLeft' : 'choirRight'), skin);
       w.position.set(side * ROOT, 0, 0);
       return w;
     });
     this.jaws = [-1, 1].map((side) => {
-      const j = new THREE.Mesh(jaw(side), iron);
+      const j = new THREE.Mesh(boss(side < 0 ? 'jawLeft' : 'jawRight'), skin);
       j.position.set(side * 3.4, -1.6, 9);
       return j;
     });
     const look = new THREE.MeshBasicNodeMaterial({ fog: false });
     look.userData.pen = 'glow';
     const facing = normalize(normalWorld).dot(normalize(cameraPosition.sub(positionWorld))).abs() as Shader;
-    look.colorNode = mix(vec3(0.05, 0.004, 0.008), mix(vec3(2.6, 0.18, 0.12), vec3(3.4, 1.5, 0.9), facing.pow(3)) as Shader, this.hot as unknown as Shader).add(vec3(2, 1.6, 1.3).mul(this.hit));
+    look.colorNode = mix(vec3(0.05, 0.004, 0.008), mix(vec3(0.5, 0.008, 0.014), vec3(1.25, 0.05, 0.05), facing.pow(2)) as Shader, this.hot as unknown as Shader).add(vec3(0.5, 0.16, 0.12).mul(this.hit));
     this.heart = new THREE.Mesh(new THREE.IcosahedronGeometry(2.9, 2), look);
     this.heart.position.set(0, -4.4, 11);
-    this.all.add(body, ...this.wings, ...this.jaws, this.heart);
+    this.all.add(body, new THREE.Mesh(tail(), iron), ...this.wings, ...this.jaws, this.heart);
     this.group.add(this.all);
     this.group.matrixAutoUpdate = false;
     this.group.traverse((o) => { o.frustumCulled = false; });
@@ -418,64 +419,19 @@ class Organ {
       const side = i ? 1 : -1, up = b.wing?.side === side ? 0.85 : b.part === 'breach' ? -0.35 + Math.sin(b.t * 5) * 0.3 : Math.sin(time * 1.7) * 0.13 + 0.06;
       this.flap[i] = lerp(this.flap[i]!, up, 1 - Math.exp(-dt / (b.wing ? 0.22 : 0.09)));
       this.wings[i]!.rotation.z = side * this.flap[i]!;
-      this.jaws[i]!.rotation.set(0, 0, side * b.bare * 1.05);
+      this.jaws[i]!.rotation.set(0, side * b.bare * 0.35, side * b.bare * 0.42);
+      // Shut, they meet in the middle.
+      this.jaws[i]!.position.x = side * (0.9 + b.bare * 3.4);
     }
     this.hot.value = b.bare * (0.78 + 0.22 * Math.sin(time * 9));
     this.hit.value = b.bare * clamp(e.flash, 0, 1) * 0.5;
-    this.heart.scale.setScalar(0.7 + b.bare * 0.3 + Math.sin(time * 9) * 0.04 * b.bare);
+    this.heart.scale.setScalar(0.6 + b.bare * 0.3 + Math.sin(time * 9) * 0.04 * b.bare);
   }
 }
 
-/** One plate of the wing seen from above and below: bone on top, dark ribs beneath. It curls up at the tip. */
-function wing(side: number): THREE.BufferGeometry {
-  const m = new Smith(new Rng(side + 5)), N = 9, long = SPAN - ROOT;
-  const height = (u: number): number => Math.sin(u * 2.4) * 1.6 + 9.5 * u ** 3.4, front = (u: number): number => 9 - 15 * u ** 1.8, back = (u: number): number => lerp(-11, -13.5, u) + 8.5 * u ** 4;
-  const at = (u: number, v: number, drop = 0): Vec3 => [side * u * long, height(u) + Math.sin(v * Math.PI) * 1.3 * (1 - u) - drop, lerp(front(u), back(u), v)];
-  const quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, up: boolean, tone: number, stuff: number): void => {
-    const heart: Vec3 = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2 + (up ? -50 : 50), (a[2] + c[2]) / 2];
-    m.face(a, b, c, heart, tone, stuff);
-    m.face(a, c, d, heart, tone, stuff);
-  };
-  const cuts = [0, 0.3, 0.62, 1];
-  for (let i = 0; i < N; i++) {
-    const a = i / N, b = (i + 1) / N;
-    for (let j = 1; j < cuts.length; j++) {
-      const p = cuts[j - 1]!, q = cuts[j]!, patch = j === 2 && (i === 5 || i === 6);
-      quad(at(a, p), at(b, p), at(b, q), at(a, q), true, m.rng.range(0.86, 1.1), patch ? CLOTH : PLATE);
-      quad(at(a, p, 1), at(b, p, 1), at(b, q, 1), at(a, q, 1), false, m.rng.range(0.9, 1.6), IRON);
-    }
-    // Scallops along the back edge, and a rib under each.
-    const mid = (a + b) / 2, tip: Vec3 = [at(mid, 1)[0], at(mid, 1)[1] - 0.4, at(mid, 1)[2] - 3];
-    quad(at(a, 1), at(b, 1), tip, at(a, 1), true, 1, PLATE);
-    quad(at(a, 1, 0.9), at(b, 1, 0.9), tip, at(a, 1, 0.9), false, 1.2, IRON);
-    m.bar(at(a, 0.04, 1.2), at(a, 0.96, 1.2), 0.42, 0.2, BRASS, { sides: 4 });
-    // The thick leading edge is what you see coming at you.
-    m.bar(at(a, 0), at(b, 0), lerp(1.7, 0.5, a), lerp(1.7, 0.5, b), PLATE, { sides: 7, tone: 1.05, ends: false });
-  }
-  return m.geometry();
-}
 /** Back, beak, domes, arcades, pipes, and a tuning fork for a tail. */
-function hull(): THREE.BufferGeometry {
+function tail(): THREE.BufferGeometry {
   const m = new Smith(new Rng(71));
-  m.bar([0, 0, 10], [0, 0.4, -14], 6.4, 4.4, PLATE, { sides: 10, tone: 0.95 }).bar([0, -1.2, 9], [0, -1, -12], 6, 4, IRON, { sides: 10 });
-  // The beak.
-  m.bar([0, 0.6, 9], [0, -0.6, 17], 5.6, 3, PLATE, { sides: 9 }).bar([0, -0.6, 17], [0, -2.2, 23], 3, 0.3, PLATE, { sides: 9, tone: 1.06 });
-  for (const s of [-1, 1]) m.box([s * 3.1, 0.9, 15], [0.6, 0.5, 1.1], LAMP);
-  // A gallery with a dome on each shoulder, and the case the pipes stand in.
-  m.box([0, 6.4, 1], [6.4, 1.6, 6.5], PLATE, 0.95, 0.94).box([0, 8.2, 1], [6.8, 0.4, 7], BRASS);
-  for (let i = -2; i <= 2; i++) m.box([i * 2.4, 6.3, 7.6], [0.75, 1.1, 0.2], IRON, 0.7);
-  for (const s of [-1, 1]) {
-    m.turned(s * 10.5, 0, [[1, 3.4, 0], [5, 3.2, PLATE], [5.6, 3.8, BRASS], [6, 3.6, MOSS], [8, 3, MOSS], [9.6, 1.6, MOSS], [10.2, 0.4, MOSS], [12.4, 0.1, BRASS]], 10);
-    windows(m, 3.5, 1.6, 3, 7, 0.7, s * 10.5, 0);
-    m.turned(s * 5, -9, [[2, 2.4, 0], [6, 2.2, PLATE], [6.5, 2.7, BRASS], [8.6, 1.6, MOSS], [9.6, 0.2, MOSS]], 8);
-  }
-  const pipe = (x: number, z: number, y: number, h: number, r: number): void => {
-    m.bar([x, y, z], [x, y + 1.6, z], r * 0.4, r, BRASS, { sides: 7 }).bar([x, y + 1.6, z], [x, y + h, z], r, r, BRASS, { sides: 7, tone: m.rng.range(0.85, 1.2), ends: false });
-    m.bar([x, y + h - 0.02, z], [x, y + h, z], r * 1.16, r * 1.16, IRON, { sides: 7 }).box([x, y + 3.2, z + r], [r * 0.5, 0.5, 0.18], IRON, 0.6);
-  };
-  for (let i = -3; i <= 3; i++) pipe(i * 1.75, 2.5 - Math.abs(i) * 0.4, 8, 15 - Math.abs(i) * 2.1, 0.82);
-  for (let i = -2; i <= 2; i++) pipe(i * 1.9, -2, 8, 18 - Math.abs(i) * 1.7, 0.8);
-  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) pipe(s * (7.6 + i * 1.6), -5, 2, 11.5 - i * 1.9, 0.68);
   // The tail, plate by plate, down to the fork.
   let from: Vec3 = [0, 0.4, -13];
   for (let i = 1; i <= 7; i++) {
@@ -484,17 +440,5 @@ function hull(): THREE.BufferGeometry {
     from = to;
   }
   for (const s of [-1, 1]) m.bar(from, [s * 2.4, from[1], from[2] - 3], 0.7, 0.7, BRASS, { sides: 6 }).bar([s * 2.4, from[1], from[2] - 3], [s * 2.4, from[1] + 1, from[2] - 15], 0.7, 0.55, BRASS, { sides: 6 });
-  return m.geometry();
-}
-/** Half of the armour under its head. It swings out and up. */
-function jaw(side: number): THREE.BufferGeometry {
-  const m = new Smith(new Rng(side + 33)), x = (k: number): number => side * k - side * 3.4;
-  const outer: Vec3[] = [[x(4.6), 0, 5], [x(4.8), 0, -4], [x(4), -4.6, -4], [x(4), -4.4, 5.6]], inner: Vec3[] = [[x(0), -6.8, 6], [x(0), -6.8, -4]], nose: Vec3 = [x(0), -3.4, 10];
-  const heart: Vec3 = [x(1), -2.5, 1], quad = (a: Vec3, b: Vec3, c: Vec3, d: Vec3, tone: number, stuff: number): void => { m.face(a, b, c, heart, tone, stuff); m.face(a, c, d, heart, tone, stuff); };
-  quad(outer[0]!, outer[1]!, outer[2]!, outer[3]!, 1, PLATE);
-  quad(outer[3]!, outer[2]!, inner[1]!, inner[0]!, 0.92, PLATE);
-  m.face(outer[0]!, outer[3]!, nose, heart, 1.06, PLATE);
-  m.face(outer[3]!, inner[0]!, nose, heart, 0.98, PLATE);
-  m.bar(outer[3]!, outer[2]!, 0.4, 0.4, BRASS, { sides: 5 }).bar(inner[0]!, inner[1]!, 0.45, 0.45, BRASS, { sides: 5 }).bar(outer[3]!, nose, 0.4, 0.25, BRASS, { sides: 5 });
   return m.geometry();
 }

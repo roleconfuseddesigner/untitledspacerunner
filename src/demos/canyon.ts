@@ -372,6 +372,16 @@ export class Canyon {
     })();
     return m;
   }
+  /** A model that wears a painting: three flat tones over it, the shade between its parts, and the land's haze. */
+  paintedLook(map: THREE.Texture): THREE.Material {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false });
+    m.colorNode = Fn(() => {
+      const skin: Shader = attribute('skin', 'vec3'), plate = (texture(map, skin.xy) as Shader).rgb as Shader, facing = dot(normalize(normalWorld), this.key) as Shader;
+      const tone = mix(vec3(0.34, 0.27, 0.4), mix(vec3(0.66, 0.57, 0.63), vec3(1.12, 0.98, 0.9), smoothstep(0.36, 0.42, facing)), smoothstep(-0.06, 0, facing)) as Shader;
+      return this.hazed(plate.mul(tone).mul(skin.z.mul(0.72).add(0.28)) as Shader, 70, 1150);
+    })();
+    return m;
+  }
   private leafLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), own: Shader = attribute('own', 'vec4');
     // Leaves stir. The higher on the card, the more.

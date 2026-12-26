@@ -12,10 +12,10 @@ The free flight game (open map, real turning, first finished biome "the Rift") i
 The game itself is at `/demos/`: the core (`src/demos/core.ts`) and the city you start from.
 The older rough demos are under "More" in the city.
 Built and waiting for the owner's feedback: a painted city that wakes up by itself, people to free,
-rumours to follow, three worlds with their own rule, enemies and boss, and ships and enemies modelled
+rumours to follow, three worlds with their own rule, enemies and boss, and ships, enemies and two bosses modelled
 from the art team's drawings. The owner approved the drawn look ("looks better") on 26 December.
 `?look=painted` goes back to the older look.
-Next, only after feedback: more to find after run 20, the walkers and bosses modelled the same way,
+Next, only after feedback: more to find after run 20, the walkers and the Bellwether modelled the same way,
 new worlds, the app.
 
 ## Stack
@@ -33,7 +33,7 @@ to force WebGL2. Hosted on GitHub Pages.
 - `npm run check:demos`: play the game, the city and the four rough demos. To run one part, add
   `core-webgl2`, `core-webgpu`, `city-webgl2`, `city-webgpu`, `saves-webgl2`, `saves-webgpu`, `old-webgl2`, `old-webgpu` or `offline`
 - `node scripts/careers.mjs 6 30 casual`: plays whole careers and prints what was new in each run
-- `python scripts/models/ships.py` and `enemies.py`: rebuild the models. Needs Python 3.13 with `bpy`,
+- `python scripts/models/ships.py`, `enemies.py` and `bosses.py` (`kit.py` is what they share): rebuild the models. Needs Python 3.13 with `bpy`,
   and the art team's sheets, which are not in the repo
 - `node scripts/look-cost.mjs`: what each look costs to draw, side by side
 - `node scripts/look-city.mjs <folder> <steps>`: quick pictures of the city, for judging the art
