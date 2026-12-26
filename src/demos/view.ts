@@ -8,6 +8,7 @@ import { CARD, light, STREAK, type Fire } from '../roam/fire';
 import { approach, clamp, lerp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
 import { PALETTES } from './canyon';
+import { POWERS } from './cards';
 import { Core, LANDS, PICKUPS, TOWN_LONG } from './core';
 import { Flight, TRAITS } from './flight';
 import { Portals } from './portal';
@@ -145,6 +146,7 @@ export class View {
   /** Red at the edges: steady on your last shield, and with every drum. */
   private danger = 0;
   private time = 0;
+  private chill = 0;
   private size = { w: 1, h: 1 };
 
   constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string, private readonly painted = false) {
@@ -226,7 +228,10 @@ export class View {
     mood.ink = this.still.matches ? 0 : this.sparks.ink > 0 ? 1 : 0;
     mood.hurt = this.hurt;
     mood.rush = g.boost > 0 ? 0.8 : g instanceof Core && g.rush > 0 ? 0.45 : g.rolling > 0 ? 0.5 : 0;
-    mood.lines = clamp((g.speed - 66) / 60, 0, 0.5) + g.skim * 0.35;
+    // Nothing behind a hand of cards but the world.
+    mood.lines = moving ? clamp((g.speed - 66) / 60, 0, 0.4) + g.skim * 0.3 : 0;
+    this.chill = lerp(this.chill, g instanceof Core && g.slow > 0.35 ? 1 : 0, approach(dt, 0.14));
+    mood.still = this.chill;
     let edge = 0;
     if (g instanceof Core && g.phase !== 'lost') {
       // Like a heartbeat: two beats and a rest.
@@ -471,8 +476,6 @@ export class View {
         for (let k = 0; k < 4; k++) raise('mate', -side * 5 + Math.cos(time * 0.7 + k * 1.57) * 9, 25 + Math.sin(time * 1.3 + k), Math.sin(time * 0.7 + k * 1.57) * 9, 1.4, c, 0.1, 0, 0, -(time * 0.7 + k * 1.57));
       }
     });
-    // The gate out into the world. One ring for everything you have built.
-    for (let i = 0; i <= town.length; i++) put('hoop', here(TOWN_LONG + i * 5, 0, 18), 0, 0, 0, 15, i ? TOWN.find((b) => b.id === town[i - 1])!.colour : PALE);
   }
 
   private sleepers(g: Wake, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
@@ -548,7 +551,21 @@ export class View {
         this.route.warn(b.id, (0.55 + near * 0.45) * (0.8 + 0.2 * Math.sin(this.time * (8 + near * 22))));
         if (d > 6) for (const m of [-1, 1]) fire.streak(STREAK.hot, at(g.x - r, g.y - r * m, d), at(g.x + r, g.y + r * m, d), w, w, light(0xffe0d8, 2.6), 0.95);
       } else this.route.warn(null, 0);
-      if (g.blame) fire.card(CARD.ring, at(g.blame.x, g.blame.y, 0.5), 2.4 + (1.4 - g.blame.left), light(0xff2a48, 2), Math.min(1, g.blame.left));
+      // What hit you, marked where it happened. No words.
+      if (g.blame) {
+        const k = g.blame.left / 1.4, c = light(0xff2a48, 2.4);
+        fire.card(CARD.ring, at(g.blame.x, g.blame.y, 0.5), 2 + (1 - k) * 5, c, Math.min(1, k * 1.6));
+        for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) fire.streak(STREAK.hot, at(g.blame.x + ux * 1.3, g.blame.y + uy * 1.3, 0.5), at(g.blame.x + ux * 3.4, g.blame.y + uy * 3.4, 0.5), 0.26 * k, 0.05, c, k);
+      }
+      // Your double tap is back: the ship burns brighter and its wing tips spark, until you use it.
+      if (g.special && g.ready >= 1 && g.phase === 'running' && !g.homeward) {
+        const c = light(POWERS[g.special.id].colour, 2.2), beat = 0.5 + 0.5 * Math.sin(this.time * 5), roll = this.bank * 0.8, wx = Math.cos(roll) * 2.15, wy = Math.sin(roll) * 2.15;
+        fire.card(CARD.ring, at(g.x, g.y, -0.8), 2.9 + beat * 0.5, c, 0.16 + 0.2 * beat);
+        for (const m of [-1, 1]) {
+          fire.card(CARD.glow, at(g.x + wx * m, g.y + 0.1 + wy * m, -0.4), 0.6 + beat * 0.35, c, 0.8);
+          fire.streak(STREAK.hot, at(g.x + wx * m, g.y + 0.1 + wy * m, -3 - beat * 2), at(g.x + wx * m, g.y + 0.1 + wy * m, 0), 0.01, 0.1, c, 0.9);
+        }
+      }
     } else if (g instanceof Streak && g.times > 2) {
       const heat = clamp((g.times - 2) / 20, 0, 1), c = light(g.times > 15 ? 0xff4a8a : g.times > 7 ? 0xffb040 : 0x6ff0ff, 1.6);
       fire.card(CARD.glow, at(g.x, g.y, -0.6), 3.4 + heat * 7, c, 0.25 + heat * 0.45);

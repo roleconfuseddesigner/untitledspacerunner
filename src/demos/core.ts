@@ -81,7 +81,7 @@ export interface Ring { x: number; y: number; d: number; wait: number; hit: numb
 
 export class Core extends Flight {
   length = FIRST;
-  readonly hints = ['Your gun shoots straight ahead', 'Shoot a number to make it grow', 'Then fly into it', 'Flick sideways to roll through shots'];
+  readonly hints = ['Shoot a number to make it grow', 'Then fly into it', 'Flick sideways to roll through shots', 'When the ship flares, double tap'];
   protected titanAt = BOSS;
   protected caveAt = [0.17, 0.42];
   protected giant = 0.72;
@@ -402,7 +402,7 @@ export class Core extends Flight {
     this.deed('magpie');
     if (this.bonus('magpie') && this.deeds.magpie % 150 === 0 && this.hull < this.most) {
       this.hull++;
-      this.say('Shield back', true);
+      this.fx('mend', this.me, 1, PICKUPS.shield.colour);
     }
     this.carried += (e.kind === 'titan' ? 30 : e.kind === 'mite' ? 0.15 : 0.4) * this.rate;
     const burst = POWDER[this.bonus('powder') - 1];
@@ -419,7 +419,6 @@ export class Core extends Flight {
     // Everything small gets out of its way.
     for (const e of this.foes) Object.assign(e, { mode: 'charge', vx: Math.sign(e.x || 1) * 45, vy: 70, vd: 40, timer: 9 });
     this.bullets = [];
-    this.say('Something big is coming');
     for (const side of this.heat < 3 ? [0] : [-1, 1]) {
       // Far off and high up, so you see it long before it can touch you.
       const e = this.add('titan', side * 13, 26);
@@ -443,7 +442,7 @@ export class Core extends Flight {
     this.foes = [];
     this.bullets = [];
     this.over = 0;
-    if (!beaten) return this.say('It got away');
+    if (!beaten) return;
     this.hull = Math.min(this.most, this.hull + 1);
     this.deal('From the titan');
   }
@@ -460,7 +459,6 @@ export class Core extends Flight {
       this.lull = 16;
     } else {
       this.deep++;
-      this.say(`Deeper. Light x${this.rate}`, true);
     }
     this.prowUsed = false;
     this.parting = null;
@@ -491,7 +489,7 @@ export class Core extends Flight {
     this.pickups = [];
     this.safe = 99;
     this.effects.push({ kind: 'stage', ...this.me, size: 9 });
-    this.say('Sunset. You made it', true);
+    this.say('Sunset', true);
   }
 
   // ---- Cards ----
@@ -695,7 +693,7 @@ export class Core extends Flight {
     if (this.armour.includes('prow') && !this.prowUsed && STONES.has(by)) {
       this.prowUsed = true;
       this.safe = 1;
-      return this.say('Your prow took it', true);
+      return this.fx('mend', this.me, 1, 0xffc890);
     }
     super.hurt(by, from);
   }
@@ -708,7 +706,6 @@ export class Core extends Flight {
       this.plateUsed = true;
       this.hull = 1;
       this.sweep(90, 0xff5a6e);
-      this.say('Get up', true);
     }
     this.mend = 0;
     // Long enough to get clear, so one mistake never costs two shields.
@@ -742,7 +739,6 @@ export class Core extends Flight {
     const f = FEATS.find((o) => o.id === id)!;
     if (++this.deeds[id] !== f.need || this.feats.includes(id)) return;
     this.proved.push(id);
-    this.say(`New card: ${CHARMS[id].name}`, true);
   }
   protected trick(kind: string): void {
     if (kind === 'near') {
@@ -776,18 +772,22 @@ export class Core extends Flight {
     const before = this.time - dt;
     if (this.time >= DAY) return this.goHome();
     if (before < LAST_LIGHT && this.time >= LAST_LIGHT) {
-      this.say('Last light. Hold on', true);
+      this.say('Last light', true);
       this.effects.push({ kind: 'titan', ...this.me, d: 60, size: 1 });
     }
     this.harden();
     this.metres += this.speed * dt;
     this.rush = Math.max(0, this.rush - dt);
     this.slow = Math.max(0, this.slow - dt);
-    if (this.special && !this.rush && !this.slow && !this.boost) this.ready = Math.min(1, this.ready + dt / POWER_REST[this.special.n - 1]!);
+    if (this.special && !this.rush && !this.slow && !this.boost && this.ready < 1) {
+      this.ready = Math.min(1, this.ready + dt / POWER_REST[this.special.n - 1]!);
+      // The ship itself tells you, so you never have to look for it.
+      if (this.ready >= 1) this.fx('ready', this.me, 1, POWERS[this.special.id].colour);
+    }
     if (this.hull < this.most && (this.mend += dt) > this.mending) {
       this.mend = 0;
       this.hull++;
-      this.say('Shield back', true);
+      this.fx('mend', this.me, 1, PICKUPS.shield.colour);
     }
     if (this.coming > 0) {
       const was = this.coming === 0.001 ? -1 : this.coming, last = DRUMS.at(-1)!;

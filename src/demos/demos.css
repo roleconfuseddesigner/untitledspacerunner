@@ -58,7 +58,6 @@
 .demos #tags b { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 3px; font-size: 40px; font-weight: 900; line-height: 1; letter-spacing: -0.03em; white-space: nowrap; color: #fff; text-shadow: 0 0 10px var(--c), 0 2px 3px rgb(var(--dusk) / 95%); }
 .demos #tags b svg { width: 0.72em; height: 0.72em; color: var(--c); filter: drop-shadow(0 1px 1px rgb(var(--dusk) / 95%)); }
 .demos #tags b.most { color: #ffe9a0; }
-.demos #tags b.why { padding: 7px 12px; font-size: 20px; font-weight: 800; letter-spacing: 0; background: #d3163a; text-shadow: none; }
 .demos svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .demos #list button { background: #fff; color: #2a1c40; border-left-width: 0; text-align: center; }
 .demos #list button strong { font-size: 27px; }
@@ -86,8 +85,6 @@
 .demos #ring .card { stroke: var(--shard); }
 .demos #ring .boost { stroke: #f4ffd0; }
 .demos #ring .wait { opacity: 0.55; }
-.demos #tags b.foe { width: 130px; height: 9px; background: rgb(var(--dusk) / 75%); box-shadow: 0 0 0 1.5px rgb(255 200 205 / 60%); }
-.demos #tags b.foe i { width: 100%; height: 100%; background: #ff2a48; transform-origin: left; }
 .demos .core #say { top: auto; bottom: calc(var(--bottom) + 96px); font-size: 24px; }
 .demos .core #hint { bottom: calc(var(--bottom) + 44px); font-size: 21px; }
 
@@ -100,8 +97,5 @@
 .demos .painted #ring .card { stroke: #ffc78a; stroke-width: 5; }
 .demos .painted #ring .boost { stroke: #fff4ee; }
 
-.demos #tags b.tap { padding: 5px; font-size: 32px; border-radius: 50%; background: rgb(18 10 30 / 60%); }
-.demos #tags b.tap svg { color: var(--c); }
-.demos #tags b.tap.wait { opacity: 0.4; }
 /* While you pick, the cards are all there is to read. */
 .demos .choosing #hint, .demos .choosing #tags, .demos .choosing #say, .demos .choosing #ring { visibility: hidden; }

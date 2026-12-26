@@ -19,7 +19,6 @@ import { STEP, TRAITS, type Flight } from './flight';
 import { ARMOUR, type ArmourId, forge, type PartId } from './base';
 import { line, purse, scene, spoils, tale, visit, type Who } from './village';
 import { hex, pickCard, sheet, warm } from './cardface';
-import { CUT_MS, cutIn, endCut } from './cutin';
 import { drawing, skyline } from './icons';
 import { Streak } from './streak';
 import { Tail } from './tail';
@@ -174,7 +173,7 @@ function screens(): void {
   $('play').classList.toggle('off', current < 0 || (game instanceof Core && (p === 'lost' || p === 'won')));
   $('play').parentElement!.classList.toggle('core', game instanceof Core);
   $('ask').hidden = p !== 'choosing';
-  app.classList.toggle('choosing', p === 'choosing');
+  app.classList.toggle('choosing', p === 'choosing' || p === 'paused');
   $('end').hidden = current < 0 || !(p === 'won' || p === 'lost' || p === 'paused');
   $('end').querySelector<HTMLElement>('.town')!.hidden = !(game instanceof Core && (p === 'lost' || p === 'won'));
   $('swap').textContent = game instanceof Core ? 'Menu' : 'Pick another demo';
@@ -220,7 +219,6 @@ function begin(i: number): void {
     game.feats = [...home.feats];
     game.known = [...home.found];
     had = { claw: 0, horn: 0, heart: 0 };
-    endCut($('cut'));
     game.fresh = fresh;
     fresh = null;
     game.headStart = home.guns * GUNS_ADD;
@@ -241,7 +239,6 @@ const menu = (): void => {
   game = null;
   view = null;
   seeing = null;
-  endCut($('cut'));
   sound.rest();
   screens();
 };
@@ -287,11 +284,8 @@ const pick = (i: number): void => {
     sinceChoice = 0;
     thumb.reset();
     screens();
-    // Gold and merges are the big moments of a run, so the world waits and watches.
-    if (o.sort === 'Evolve' || o.sort === 'Fuse') {
-      cutIn($('cut'), { text: o.name, small: o.gold ? 'Gold' : 'Merged', colour: o.gold ? 0xffa31a : 0xff3a7a, art: o.sort === 'Fuse' ? [o.icon!, o.pair!.id] : [`${o.icon}-gold`] });
-      hold = (CUT_MS.full - 180) / 1000;
-    }
+    // Something new was made, so the world holds its breath for a moment.
+    if (o.sort === 'Evolve' || o.sort === 'Fuse') hold = 0.35;
   };
   if (!cards.length) return done();
   taking = true;
@@ -383,11 +377,9 @@ const buy = (e: Event): boolean => {
     town(id === 'guns' ? undefined : id);
     if (seeing && id !== 'guns') setTimeout(() => leaveDoor(id), 500);
   } else if (piece && forge(home, piece)) {
-    const a = ARMOUR.find((o) => o.id === piece)!;
     speech = home.armour.length === ARMOUR.length ? 'The full set. Now go and frighten something.' : 'Fits you better than it fitted the titan.';
     spent();
     town();
-    cutIn($('cut'), { text: a.name, small: 'Forged', colour: a.colour, art: [a.id] });
   } else return false;
   return true;
 };
@@ -489,7 +481,7 @@ function readout(g: Flight, dt: number): void {
   // One hint at a time, early on, and then never again.
   hintAt += dt;
   const n = Math.floor(hintAt / (g instanceof Core ? 4.5 : 5.5));
-  html($('hint'), (hot.hidden || n > 0) && !(g instanceof Core && g.homeward) ? g.hints[n] ?? '' : '');
+  html($('hint'), (hot.hidden || n > 0) && !(g instanceof Core && (g.homeward || home.best > 150)) ? g.hints[n] ?? '' : '');
 }
 
 let shownPower = 0, grewAt = -9, shownLight = 0, litAt = -9;
@@ -525,19 +517,17 @@ function tags(g: Core): void {
   if (Math.abs(g.carried - shownLight) >= 4) litAt = g.time;
   shownLight = g.carried;
   if (me && (g.time - litAt < 1.8 || g.parting)) list.push({ text: `${drawing('light')}${short(g.carried)}`, colour: '#fff0a0', cls: 'mine', x: me.x, y: (ship?.y ?? me.y) - 146, size: 0.56 });
-  // What a double tap does, on the ring where it recharges.
-  if (ship && g.special && !g.homeward && g.phase === 'running') list.push({ text: drawing(g.special.id), colour: hex(POWERS[g.special.id].colour), cls: `tap${g.ready >= 1 ? '' : ' wait'}`, x: Math.min(app.clientWidth - 104, Math.max(104, ship.x)), y: ship.y + 147, size: 1 });
-  // The titan wears its own health.
-  for (const e of g.foes) if (e.kind === 'titan') {
-    const at = view.glass(g.s + e.d, e.x, e.y + 15);
-    if (at) list.push({ text: `<i style="transform:scaleX(${Math.max(0, e.hp / e.max).toFixed(2)})"></i>`, colour: '#ff2a48', cls: 'foe', x: Math.min(app.clientWidth - 70, Math.max(70, at.x)), y: Math.max(60, at.y), size: 1 });
-  }
+  // One thin line for the titan, once it is in your way.
+  const titans = g.coming ? [] : g.foes.filter((e) => e.kind === 'titan'), whole = titans.reduce((n, e) => n + e.max, 0);
+  $('boss').hidden = !whole;
+  if (whole) ($('boss').firstElementChild as HTMLElement).style.transform = `scaleX(${(titans.reduce((n, e) => n + Math.max(0, e.hp), 0) / whole).toFixed(3)})`;
   if (me && !g.homeward) {
     if (g.firepower !== shownPower) {
       shownPower = g.firepower;
       grewAt = g.time;
     }
-    list.push({ text: `${drawing('guns')}${short(g.firepower)}`, colour: '#ffb14a', cls: 'mine', x: me.x, y: me.y, size: 0.62 * (1 + 0.7 * Math.max(0, 1 - (g.time - grewAt) * 3)) });
+    // Only as it grows. The barrels on your ship show the rest.
+    if (g.time - grewAt < 1.1 && g.time > 1) list.push({ text: `${drawing('guns')}${short(g.firepower)}`, colour: '#ffb14a', cls: 'mine', x: me.x, y: me.y, size: 0.62 * (1 + 0.7 * Math.max(0, 1 - (g.time - grewAt) * 3)) });
   }
   if (g.parting) {
     // Two turns and the way ahead, each with what it does to your light.
@@ -550,10 +540,6 @@ function tags(g: Core): void {
     if (on) list.push({ text: `<span>Straight on</span>Light x${g.rate + 1}`, colour: '#ff6a7a', cls: 'way', x: on.x, y: Math.min(on.y, app.clientHeight * 0.42) - 70, size: 1 });
   }
   if (g.phase === 'lost' || g.phase === 'won') list.length = 0;
-  else if (g.blame) {
-    const at = view.glass(g.s, g.blame.x, g.blame.y + 3.4);
-    if (at) list.push({ text: g.blame.by, colour: '#fff', cls: 'why', x: Math.min(app.clientWidth - 90, Math.max(90, at.x)), y: at.y, size: 1 });
-  }
   while (root.children.length < list.length) root.append(document.createElement('b'));
   while (root.children.length > list.length) root.lastChild!.remove();
   list.forEach((t, i) => {
@@ -638,10 +624,6 @@ async function main(): Promise<void> {
       // The world stops for longer when it cost you a shield.
       hold = g.effects.some((e) => e.kind === 'hurt' && e.size === 1) ? 0.12 : 0.06;
       rest = 0.4;
-    }
-    if (g instanceof Core && g.phase === 'running') {
-      if (g.effects.some((e) => e.kind === 'titan') && g.boss) cutIn($('cut'), { text: 'TITAN', small: 'Break it', colour: 0xff2a48, art: ['titan'], quick: true });
-      else if (g.special && g.effects.some((e) => e.kind === 'power')) cutIn($('cut'), { text: `${POWERS[g.special.id].name}!`, colour: POWERS[g.special.id].colour, art: [g.special.id], quick: true });
     }
     for (const e of g.effects) if (g instanceof Core && (e.kind === 'drum' || e.kind === 'titan' || e.kind === 'stage' || (e.kind === 'hurt' && e.size === 1))) buzz.play(e.kind === 'drum' ? 'drum' : e.kind === 'titan' ? 'arrive' : e.kind === 'stage' ? 'win' : g.last ? 'last' : 'hurt');
     sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running', music: g.phase === 'running' || g.phase === 'choosing' }, dt);

@@ -35,7 +35,7 @@ for (const shot of shots) {
       g.town = extra === 'cards-four' ? ['storm', 'bell', 'observatory'] : ['storm', 'bell'];
       if (extra !== 'cards-first') g.gain({ sort: 'weapon', id: 'rockets' });
       if (extra === 'cards-power') g.level = 1;
-      if (extra === 'cards-late') { for (const [sort, id, n] of [['weapon', 'laser', 2], ['weapon', 'rockets', 3], ['bonus', 'powder', 2], ['bonus', 'magnet', 1], ['power', 'slow', 1]]) for (let i = 0; i < n; i++) g.gain({ sort, id }); g.level = 7; }
+      if (extra === 'cards-late') { for (const [sort, id, n] of [['weapon', 'laser', 3], ['weapon', 'rockets', 2], ['bonus', 'powder', 3], ['bonus', 'magnet', 1], ['power', 'slow', 1]]) for (let i = 0; i < n; i++) g.gain({ sort, id }); g.level = 7; }
       if (extra === 'cards-four') { for (const id of ['blades', 'drones']) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'bonus', id: 'battery' }); g.level = 4; }
       g.effects.length = 0; g.words.length = 0; g.levelUp(); return;
     }

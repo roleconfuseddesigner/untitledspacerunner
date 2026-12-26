@@ -99,6 +99,12 @@ export class Sparks {
           this.flash = 0.8;
           this.shake = 1;
         }
+      } else if (e.kind === 'ready' || e.kind === 'mend') {
+        // A breath in, and out again.
+        this.bit(CARD.ring, x, y, s, 0.3, 8, 1.4, c ?? WHITE, g.speed);
+        this.bit(CARD.ring, x, y, s, 0.55, 1.4, 9, c ?? WHITE, g.speed);
+        this.bit(CARD.glow, x, y, s - 1, 0.5, 9, 3, c ?? WHITE, g.speed);
+        this.spray(x, y, s, 16, 15, c ?? WHITE, g.speed, 0.5);
       } else if (e.kind === 'power') {
         for (let i = 0; i < 3; i++) this.bit(CARD.ring, x, y, s + 2, 0.45 + i * 0.12, 2, 26 + i * 16, c ?? WHITE, g.speed + 30 + i * 60);
         this.spray(x, y, s + 3, 40, 46, c ?? WHITE, g.speed + 30, 0.6);

@@ -23,6 +23,10 @@ export interface Mood {
   ink: number;
   /** Drawn speed lines at the edges. */
   lines: number;
+  /** Time runs slow: colour drains to a cold violet, and only what glows stays warm. */
+  still: number;
+  /** White cloud over everything. */
+  cloud: number;
 }
 
 /**
@@ -33,7 +37,7 @@ export interface Mood {
  * extra cost is the glow, which works on small pictures.
  */
 export class Post {
-  readonly mood: Mood = { flash: 0, hurt: 0, rush: 0, danger: 0, ink: 0, lines: 0 };
+  readonly mood: Mood = { flash: 0, hurt: 0, rush: 0, danger: 0, ink: 0, lines: 0, still: 0, cloud: 0 };
   private readonly scene: THREE.RenderTarget;
   private readonly down: THREE.RenderTarget[] = [];
   private readonly up: THREE.RenderTarget[] = [];
@@ -48,6 +52,8 @@ export class Post {
   private readonly danger = uniform(0);
   private readonly ink = uniform(0);
   private readonly lines = uniform(0);
+  private readonly still = uniform(0);
+  private readonly cloud = uniform(0);
   private readonly size = new THREE.Vector2();
   private readonly seen = new THREE.Vector2();
 
@@ -136,7 +142,11 @@ export class Post {
     const turn: Shader = (atan as Shader)(out.y, out.x);
     const ray = texture(noiseTexture(), vec2(turn.mul(16 / 6.28319), (time as Shader).mul(12).floor().mul(0.137))) as Shader;
     const stroke: Shader = smoothstep(0.6, 0.72, ray.a.add(far.sub(0.6).mul(0.7))).mul(smoothstep(0.34, 0.7, far)).mul(this.lines);
-    const inked = mix(toned, vec3(1, 0.93, 0.8), stroke.mul(0.42)) as Shader;
+    // Slowed: cold and pale, but hot colours stay hot, so danger is easier to see than ever.
+    const heat = smoothstep(0.12, 0.4, toned.r.sub(max(toned.g, toned.b))) as Shader, cold = vec3(grey).mul(vec3(0.62, 0.8, 1.16)).add(vec3(0.03, 0.05, 0.11)) as Shader;
+    const slowed = mix(toned, mix(cold, toned.mul(1.12), heat), this.still.mul(0.86)) as Shader;
+    const cloudy = mix(slowed, vec3(0.93, 0.74, 0.74).add(ray.a.mul(0.02)), this.cloud) as Shader;
+    const inked = mix(cloudy, vec3(1, 0.93, 0.8), stroke.mul(0.42)) as Shader;
     const comic: Shader = mix(inked, mix(vec3(0.004, 0, 0.012), vec3(1, 0.97, 0.94), smoothstep(0.1, 0.14, dot(inked, vec3(0.3, 0.5, 0.2)))), step(0.45, this.ink)) as Shader;
     const srgb = mix(comic.mul(12.92), comic.pow(1 / 2.4).mul(1.055).sub(0.055), smoothstep(0.003, 0.0032, comic));
     // Tiny speckle hides bands in smooth sky.
@@ -162,7 +172,7 @@ export class Post {
   render(scene: THREE.Scene, camera: THREE.Camera): void {
     const { renderer, mood } = this;
     this.fit();
-    for (const k of ['flash', 'hurt', 'rush', 'danger', 'ink', 'lines'] as const) this[k].value = mood[k];
+    for (const k of ['flash', 'hurt', 'rush', 'danger', 'ink', 'lines', 'still', 'cloud'] as const) this[k].value = mood[k];
     const target = renderer.getRenderTarget();
     const space = renderer.outputColorSpace;
     // This class does the final colour step, so Three.js mustn't do it too.
