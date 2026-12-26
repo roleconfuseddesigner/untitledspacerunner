@@ -13,24 +13,27 @@ import { Thumb } from '../roam/thumb';
 import { settle, TapGuard } from '../ui/levelup';
 import { swell } from './portal';
 import { BONUS_SLOTS, BONUSES, type BonusId, type CharmId, CHARMS, POWERS } from './cards';
-import { Core, LANDS, PICKUPS, short, START, TURN } from './core';
+import { Core, LANDS, PICKUPS, short, TURN } from './core';
 import { DemoCues } from './cues';
 import { STEP, TRAITS, type Flight } from './flight';
-import { ARMOUR, type ArmourId, forge, type PartId } from './base';
-import { line, purse, scene, spoils, tale, visit, type Who } from './village';
-import { hex, pickCard, sheet, warm } from './cardface';
-import { drawing, skyline } from './icons';
+import { hex, pickCard, warm } from './cardface';
+import { forge as make, type PieceId, setOf, slotOf, wear } from './frames';
+import { drawing } from './icons';
+import { type Back, forge, type Frame, purse, records, slip, talk, useful, vows, works } from './panels';
+import { living, news, person, type PersonId, type Work } from './people';
 import { Streak } from './streak';
 import { Tail } from './tail';
-import { betterGuns, build, GUNS_ADD, gunsCost, plans, readHome, type BuildingId } from './town';
+import { betterGuns, build, type BuildingId, GUNS_ADD, plans, rankOf, readHome } from './town';
 import { View } from './view';
+import { PARK, Voyage } from './voyage';
 import { Wake } from './wake';
 import { Wear } from './wear';
 
-// The new core, and the four rough games it grew out of. One flight for all.
+// The game: a city you fly out of and back to, without a cut. The four rough
+// games it grew out of are still here, under More. One flight for all.
 
 const DEMOS: { id: string; name: string; text: string; colour: string; make: () => Flight }[] = [
-  { id: 'core', name: 'Play', text: 'Shoot it to make the number go up. Grab it before it’s gone.', colour: '#ffffff', make: () => Object.assign(new Core(), { wild: painted }) },
+  { id: 'core', name: 'Untitled Flight', text: '', colour: '#ffffff', make: () => Object.assign(new Core(), { wild: true }) },
   { id: 'tail', name: 'The Long Tail', text: 'Free ships. They follow you in a line and fight.', colour: '#ff9a7a', make: () => new Tail() },
   { id: 'wear', name: 'Kill It, Wear It', text: 'Shoot weapons off enemies and bolt them on.', colour: '#ffc25e', make: () => new Wear() },
   { id: 'streak', name: 'Hot Streak', text: 'Fly close to danger, build a streak, cash it in.', colour: '#6ff0ff', make: () => new Streak() },
@@ -43,8 +46,6 @@ const DOUBLE_MS = 330;
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const params = new URLSearchParams(location.search);
-/** The painted look, on its own link until it is good enough to be the only one. */
-const painted = params.has('canyon');
 const store = new SaveStore(() => window.localStorage);
 const sound = new Sound(store.data);
 const cues = new DemoCues();
@@ -55,7 +56,7 @@ let hold = 0;
 /** Sounds the screens make, played with the next frame. */
 const extra: Cue[] = [];
 const app = $('app');
-app.classList.toggle('painted', painted);
+app.classList.add('painted');
 warm();
 
 let graphics: Graphics | null = null, post: Post | null = null, view: View | null = null, game: Flight | null = null;
@@ -81,23 +82,21 @@ const HOME = 'untitled-flight:core:home';
 let kept: string | null = null;
 try { kept = localStorage.getItem(HOME); } catch { /* Private browsing. */ }
 const home = readHome(kept);
-let brought = 0, settled = 0, bestLine = '';
+let settled = 0;
 const saveHome = (): void => { try { localStorage.setItem(HOME, JSON.stringify(home)); } catch { /* Private browsing. It still works for this visit. */ } };
 /** Light you saved by turning off is safe at once, even if the app closes. */
-/** Built since the last run. You see it rise as you fly out. */
-let fresh: BuildingId | null = null;
 const bank = (amount: number): void => {
   if (amount <= settled) return;
   home.light += amount - settled;
   settled = amount;
   saveHome();
 };
-/** Broken parts and tales made true are yours the moment they happen. */
-let had: Record<PartId, number> = { claw: 0, horn: 0, heart: 0 };
+/** Ore, cores and vows are yours the moment you have them. */
+let had = { ore: 0, cores: 0 };
 const keep = (g: Core): void => {
   let more = false;
-  for (const p of Object.keys(had) as PartId[]) if (g.loot[p] > had[p]) {
-    home.parts[p] += g.loot[p] - had[p];
+  for (const p of ['ore', 'cores'] as const) if (g.loot[p] > had[p]) {
+    home[p] += g.loot[p] - had[p];
     more = true;
   }
   for (const id of g.proved) if (!home.feats.includes(id)) {
@@ -112,12 +111,16 @@ const keep = (g: Core): void => {
   had = { ...g.loot };
   saveHome();
 };
+/** The run is over, however it ended. What it brought is safe before the ship is even home. */
 const comeHome = (g: Core): void => {
+  const was = home.feats.length;
   keep(g);
   bank(g.haul);
-  brought = g.haul;
-  bestLine = g.time > home.best ? (home.best ? ' Your longest yet.' : '') : g.homeward ? '' : ` Your longest: ${clock(home.best)}.`;
+  back = { line: g.ending(), best: home.best > 0 && g.time > home.best, light: g.haul, ...g.loot, kept: g.proved.filter((id, i, all) => all.indexOf(id) === i) };
+  if (was < home.feats.length) saveHome();
   home.best = Math.max(home.best, g.time);
+  home.runs++;
+  home.downs += g.titans;
   saveHome();
 };
 const saveKept = (g: Wake): void => { try { localStorage.setItem(KEPT, JSON.stringify(g.kept)); } catch { /* Private browsing. It still works for this visit. */ } };
@@ -125,31 +128,140 @@ const saveKept = (g: Wake): void => { try { localStorage.setItem(KEPT, JSON.stri
 // ---- Screens ----
 
 const choice = (d: (typeof DEMOS)[number], i: number): string => `<button type="button" data-demo="${i}" style="--c:${d.colour}"><strong>${d.name}</strong></button>`;
-$('list').innerHTML = choice(DEMOS[0]!, 0);
-if (painted) {
-  document.querySelector('#menu h1')!.textContent = 'The red canyon';
-  $('look').textContent = 'Back to plain shapes';
-  $('look').setAttribute('href', './');
-}
 $('demos').innerHTML = DEMOS.slice(1).map((d, i) => choice(d, i + 1)).join('');
 
-/** The town: what stands, what light you have, and two things to spend it on: one for the town, one for the ship. */
-function town(fresh?: BuildingId): void {
-  const offer = (id: string, name: string, text: string, cost: number, colour: number, i: number): string => {
-    const can = home.light >= cost;
-    return sheet({ name, text, colour, art: [id === 'guns' ? 'guns' : `town-${id}`], crest: drawing(id === 'guns' ? 'guns' : 'light'), ribbon: `${drawing('light')}${can ? short(cost) : `${short(home.light)} / ${short(cost)}`}` }, `data-build="${id}"${can ? ' data-can' : ' disabled'}`, i ? 2 : -2, i);
-  };
-  const next = plans(home, 1).map((b) => offer(b.id, b.name, b.text, b.cost, b.colour, 0)).join('') + offer('guns', 'Better guns', `Start at ${START + (home.guns + 1) * GUNS_ADD} firepower`, gunsCost(home), 0xffb14a, 1);
-  const g = game instanceof Core ? game : null;
-  $('end').querySelector('.town')!.innerHTML = `${g ? spoils(g.loot, g.proved) : ''}<figure>${skyline(home.built, fresh)}</figure>${purse(home, brought)}<div class="shelf">${next}</div>`;
-  $('home').innerHTML = purse(home) + scene(home, fresh);
-  // Cards are dealt when you walk in. After that they stay put.
-  $('visit').classList.toggle('settled', !$('visit').hidden);
-  $('visit').hidden = !seeing || current >= 0;
-  if (seeing) $('visit').firstElementChild!.innerHTML = visit(seeing, home, next, speech);
+// ---- Home ----
+
+/** Where you are between two runs. It only ever belongs to the game itself. */
+const voyage = new Voyage();
+let seed = 0, back: Back | null = null, aside = false;
+/** Who you are with, what they are saying, and what they have open. */
+let who: PersonId | null = null, lines: readonly string[] = [], spoke = 0, work: Work = null, tab: Frame = 'kestrel', shown: string | null = null, idle = Math.floor(Math.random() * 4), rising = 0;
+const inCity = (): boolean => game instanceof Core && voyage.stage === 'city' && !aside;
+
+/** The next run is laid out while you stand on the pad, so leaving is only leaving. */
+function moor(): void {
+  const g = game;
+  if (!(g instanceof Core) || !view) return;
+  seed = params.has('seed') ? Number(params.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
+  board(g);
+  view.reset(g);
+  voyage.park(g);
+  view.here = living(home).map((p) => p.id);
+  view.focus = 'wide';
+  screens();
 }
-/** Whose door you are at, and what they last said. */
-let puff = 0, seeing: Who | null = null, speech = '', visits = Math.floor(Math.random() * 4);
+/** Everything you own goes with you. */
+function board(g: Core): void {
+  Object.assign(g, { town: home.built, worn: { ...home.worn }, feats: [...home.feats], known: [...home.found], headStart: home.guns * GUNS_ADD });
+  had = { ore: 0, cores: 0 };
+  settled = 0;
+  g.board(seed);
+}
+function launch(): void {
+  const g = game;
+  if (!(g instanceof Core) || !inCity()) return;
+  leaveThem();
+  back = null;
+  board(g);
+  voyage.launch(g);
+  sinceChoice = Infinity;
+  hintAt = sayLeft = 0;
+  $('say').className = '';
+  thumb.reset();
+  extra.push({ kind: 'overdrive', size: 1, pan: 0, step: 0, delay: 0 });
+  sound.wake();
+  screens();
+}
+/** Straight into the air, for tests and pictures. */
+const away = (): void => {
+  launch();
+  voyage.stage = 'run';
+  Object.assign(game!, { y: 18, vy: 0, speed: (game as Core).cruise });
+  (game as Core).away();
+  screens();
+};
+const greet = (id: PersonId): void => {
+  const say = news(home, id), p = person(id);
+  who = id;
+  work = null;
+  spoke = 0;
+  lines = say?.lines ?? [p.idle[idle++ % p.idle.length]!];
+  if (say) {
+    home.told[id]++;
+    saveHome();
+  }
+  back = null;
+  if (view) view.focus = id;
+  tick('newCards');
+  city();
+};
+const leaveThem = (): void => {
+  who = work = shown = null;
+  if (view) {
+    view.focus = 'wide';
+    view.wear(home.worn);
+  }
+  city();
+};
+const open = (w: Work): void => {
+  work = w;
+  if (view) view.focus = w === 'forge' ? 'ship' : w === 'build' ? 'works' : who ?? 'wide';
+  if (w === 'forge') tryOn();
+  if (w === 'build' && view) view.site = plans(home, 1)[0]?.id ?? 'dock';
+  tick('newCards');
+  city();
+};
+/** The set you are looking at, on your own ship. */
+const tryOn = (): void => view?.wear({ hull: tab, wings: tab, engine: tab });
+const tick = (kind: Cue['kind']): void => void extra.push({ kind, size: 1, pan: 0, step: 0, delay: 0 });
+
+/** Writes everything you read at home. Only what changed is touched. */
+function city(): void {
+  const on = inCity(), panel = $('sheet');
+  $('city').hidden = !on;
+  if (!on) return;
+  html($('rank'), rankOf(home.built.length).name);
+  html($('purse'), purse(home));
+  html($('folk'), who ? '' : living(home).map((p) => `<button type="button" data-who="${p.id}" class="${news(home, p.id) ? 'news' : useful(home, p.id) ? 'use' : ''}"><i class="gem"></i>${p.name}</button>`).join(''));
+  $('city').classList.toggle('busy', !!who);
+  $('slip').hidden = !back || !!who;
+  if (back) html($('slip'), slip(back));
+  $('title').hidden = !!who || !!back;
+  panel.hidden = !who || rising > 0;
+  if (!who) return html(panel, '');
+  html(panel, !work ? talk(who, lines[spoke]!, spoke < lines.length - 1) : work === 'forge' ? forge(home, tab) : work === 'build' ? works(home) : work === 'records' ? records(home, shown) : vows(home));
+}
+/** Names stay over heads. */
+function names(): void {
+  for (const el of $('folk').children) {
+    const at = view?.face((el as HTMLElement).dataset.who as PersonId);
+    (el as HTMLElement).style.transform = at ? `translate(${Math.min(app.clientWidth - 42, Math.max(42, at.x)).toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, -100%)` : 'translateX(-999px)';
+  }
+}
+/** One step of coming or going. */
+function travel(g: Core, dt: number): void {
+  if (rising > 0 && (rising -= dt) <= 0) {
+    if (view) Object.assign(view, { here: living(home).map((p) => p.id), site: plans(home, 1)[0]?.id ?? 'dock' });
+    city();
+  }
+  const { stage } = voyage;
+  voyage.step(g, dt, g.cruise);
+  if (voyage.turned) {
+    voyage.turned = false;
+    g.limp();
+    view!.reset(g);
+    voyage.land(g);
+    if (!voyage.hurt) g.hull = g.most;
+  }
+  if (stage === voyage.stage) return;
+  if (voyage.stage === 'run') g.away();
+  else if (voyage.stage === 'city') {
+    g.effects.push({ kind: 'slam', x: 0, y: PARK.y - 1, d: 0, size: 2 });
+    moor();
+  }
+  screens();
+}
 
 const clock = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 /** Your ship in one glance: weapons in their places, two to a place once merged, then bonuses and your double tap. */
@@ -168,21 +280,20 @@ function kit(g: Core): string {
   return `<div>${cells.join('')}</div><div class="small">${small.join('')}<i class="tap${g.special ? '' : ' none'}"${g.special ? ` style="--c:${hex(POWERS[g.special.id].colour)}"` : ''}>${g.special ? `${drawing(g.special.id)}${g.special.n}` : ''}</i></div>`;
 }
 function screens(): void {
-  const p = game?.phase ?? 'ready';
-  $('menu').hidden = current >= 0;
-  $('play').classList.toggle('off', current < 0 || (game instanceof Core && (p === 'lost' || p === 'won')));
+  const p = game?.phase ?? 'ready', mine = game instanceof Core;
+  $('menu').hidden = !aside;
+  $('play').classList.toggle('off', current < 0 || (mine && voyage.stage !== 'run'));
   $('play').parentElement!.classList.toggle('core', game instanceof Core);
   $('ask').hidden = p !== 'choosing';
   app.classList.toggle('choosing', p === 'choosing' || p === 'paused');
-  $('end').hidden = current < 0 || !(p === 'won' || p === 'lost' || p === 'paused');
-  $('end').querySelector<HTMLElement>('.town')!.hidden = !(game instanceof Core && (p === 'lost' || p === 'won'));
-  $('swap').textContent = game instanceof Core ? 'Menu' : 'Pick another demo';
-  town();
-  $('mute').textContent = store.data.sounds ? 'Sound: on' : 'Sound: off';
+  $('end').hidden = current < 0 || !(p === 'paused' || (!mine && (p === 'won' || p === 'lost')));
+  $('swap').textContent = mine ? 'Fly home' : 'Back to the city';
+  $('mute').textContent = $('hush').textContent = store.data.sounds ? 'Sound: on' : 'Sound: off';
+  city();
   if (!game) return;
   if (p === 'paused' || p === 'won' || p === 'lost') {
     $('end').querySelector('h2')!.textContent = p === 'paused' ? 'Paused' : p === 'won' ? 'You made it' : 'Run over';
-    $('end').querySelector('p')!.textContent = p === 'paused' ? (game instanceof Core ? `${clock(game.time)} flown. ${short(game.carried)} light on board.` : DEMOS[current]!.text) : `${game.ending()}.${game instanceof Core ? bestLine : ''}`;
+    $('end').querySelector('p')!.textContent = p === 'paused' ? (game instanceof Core ? `${clock(game.time)} flown. ${short(game.carried)} light on board.` : DEMOS[current]!.text) : `${game.ending()}.`;
     $('again').textContent = p === 'paused' ? 'Carry on' : 'Again';
   }
   for (const el of document.querySelectorAll<HTMLElement>('.kit')) html(el, game instanceof Core && (p === 'paused' || p === 'choosing') ? kit(game) : '');
@@ -206,24 +317,17 @@ function screens(): void {
 
 function begin(i: number): void {
   if (!graphics || !post) return;
+  aside = false;
   if (i !== current) {
     current = i;
     game = DEMOS[i]!.make();
     if (game instanceof Wake) game.kept = loadKept();
-    view = views[i] ??= new View(graphics.renderer, post, DEMOS[i]!.id, painted && DEMOS[i]!.id === 'core');
+    view = views[i] ??= new View(graphics.renderer, post, DEMOS[i]!.id, i === 0);
+    view.voyage = i === 0 ? voyage : null;
     fit();
   }
-  if (game instanceof Core) {
-    game.town = home.built;
-    game.armour = [...home.armour];
-    game.feats = [...home.feats];
-    game.known = [...home.found];
-    had = { claw: 0, horn: 0, heart: 0 };
-    game.fresh = fresh;
-    fresh = null;
-    game.headStart = home.guns * GUNS_ADD;
-    settled = 0;
-  }
+  if (params.has('debug')) Object.assign(window, { __game: game, __view: view, __voyage: voyage, __home: home, __city: city, __away: away, __capture: () => capture(graphics!, () => view!.draw(game!, 0, false)) });
+  if (game instanceof Core) return moor();
   game!.start(params.has('seed') ? Number(params.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0);
   view!.reset(game!);
   sinceChoice = Infinity;
@@ -231,15 +335,15 @@ function begin(i: number): void {
   $('say').className = '';
   thumb.reset();
   screens();
-  if (params.has('debug')) Object.assign(window, { __game: game, __view: view, __capture: () => capture(graphics!, () => view!.draw(game!, 0, false)) });
 }
+/** Out of a run, or out of one of the old games. */
 const menu = (): void => {
-  if (game instanceof Core && game.phase === 'paused') comeHome(game);
-  current = -1;
-  game = null;
-  view = null;
-  seeing = null;
   sound.rest();
+  if (!(game instanceof Core)) return begin(0);
+  if (game.phase !== 'paused') return;
+  comeHome(game);
+  voyage.leave(game);
+  game.phase = 'ready';
   screens();
 };
 const pause = (): void => {
@@ -307,9 +411,10 @@ const thumb = new Thumb((x, y) => game?.flick(x, -y), (at) => {
   game?.drag(dx * SLIDE * swing, -dy * SLIDE * (0.5 + swing * 0.5));
 });
 
-const button = (e: Event): HTMLElement | null => (e.target as Element | null)?.closest?.('button, a') ?? null;
+const button = (e: Event): HTMLElement | null => (e.target as Element | null)?.closest?.('button, a, [data-next], #slip') ?? null;
 window.addEventListener('pointerdown', (e) => {
   touched = true;
+  if (game instanceof Core && !button(e)) voyage.hurry();
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (game?.phase === 'running') thumb.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
 });
@@ -342,12 +447,6 @@ $('ask').addEventListener('click', (e) => { if (e.detail === 0) pick(which(e.tar
 /** A run can end under a moving thumb, so ignore presses for a moment. */
 let endedAt = -Infinity;
 const pressed = (el: HTMLElement, act: (e: Event) => void): void => el.addEventListener('click', (e) => { if (performance.now() > endedAt + 450) act(e); });
-pressed($('list'), (e) => {
-  const i = which(e.target as Element, 'demo');
-  if (i < 0) return;
-  begin(i);
-  sound.wake();
-});
 pressed($('again'), () => {
   if (game?.phase === 'paused') {
     game.resume();
@@ -363,58 +462,72 @@ pressed($('demos'), (e) => {
   begin(i);
   sound.wake();
 });
-pressed($('older'), () => { $('past').hidden = !$('past').hidden; });
+pressed($('more'), () => {
+  leaveThem();
+  aside = true;
+  screens();
+});
+pressed($('back'), () => {
+  aside = false;
+  screens();
+});
+pressed($('go'), launch);
+pressed($('slip'), () => {
+  back = null;
+  city();
+});
+pressed($('folk'), (e) => {
+  const id = (e.target as Element).closest<HTMLElement>('[data-who]')?.dataset.who as PersonId | undefined;
+  if (id) greet(id);
+  sound.wake();
+});
 const spent = (): void => {
   saveHome();
-  extra.push({ kind: 'fusion', size: 1, pan: 0, step: 0, delay: 0 });
+  tick('fusion');
   buzz.play('card');
+  city();
 };
-const buy = (e: Event): boolean => {
-  const at = e.target as Element, id = at.closest<HTMLElement>('[data-build]')?.dataset.build as BuildingId | 'guns' | undefined, piece = at.closest<HTMLElement>('[data-forge]')?.dataset.forge as ArmourId | undefined;
-  if (id && (id === 'guns' ? betterGuns(home) : build(home, id))) {
-    if (id !== 'guns') fresh = id;
+pressed($('sheet'), (e) => {
+  const at = (e.target as Element).closest<HTMLElement>('button, [data-next]'), d = at?.dataset;
+  if (!d) return;
+  if (d.close !== undefined) leaveThem();
+  else if (d.work) open(d.work as Work);
+  else if (d.next !== undefined) {
+    if (spoke >= lines.length - 1) return;
+    spoke++;
+    tick('flick');
+    city();
+  } else if (d.set) {
+    tab = d.set as Frame;
+    tryOn();
+    tick('flick');
+    city();
+  } else if (d.piece) {
+    const id = d.piece as PieceId, worn = { ...home.worn };
+    if (!(home.owned.includes(id) ? wear(home, id) : make(home, id))) return;
+    // What you have on now, so the change is plain to see.
+    view?.wear({ ...home.worn, ...(worn[slotOf(id)] === setOf(id) ? {} : { [slotOf(id)]: setOf(id) }) });
     spent();
-    town(id === 'guns' ? undefined : id);
-    if (seeing && id !== 'guns') setTimeout(() => leaveDoor(id), 500);
-  } else if (piece && forge(home, piece)) {
-    speech = home.armour.length === ARMOUR.length ? 'The full set. Now go and frighten something.' : 'Fits you better than it fitted the titan.';
+  } else if (d.guns !== undefined) {
+    if (betterGuns(home)) spent();
+  } else if (d.secret) {
+    shown = d.secret;
+    tick('flick');
+    city();
+  } else if (d.build && build(home, d.build as BuildingId)) {
+    // The paper goes away, and you watch it go up.
+    rising = 3.4;
+    if (game instanceof Core) game.town = home.built;
+    view?.settle([...home.built], d.build as BuildingId);
+    extra.push({ kind: 'drum', size: 2, pan: 0, step: 0, delay: 0.1 }, { kind: 'drum', size: 3, pan: 0, step: 0, delay: 0.9 }, { kind: 'bossDown', size: 1, pan: 0, step: 0, delay: 1.8 });
     spent();
-    town();
-  } else return false;
-  return true;
-};
-const leaveDoor = (id?: BuildingId): void => {
-  seeing = null;
-  town(id);
-};
-pressed($('end').querySelector<HTMLElement>('.town')!, buy);
-pressed($('home'), (e) => {
-  const who = (e.target as Element).closest<HTMLElement>('[data-who]')?.dataset.who as Who | undefined;
-  if (!who) return;
-  seeing = who;
-  puff = 0;
-  speech = line(who, visits++);
-  sound.wake();
-  extra.push({ kind: 'newCards', size: 1, pan: 0, step: 0, delay: 0 });
-  town();
-});
-pressed($('visit').firstElementChild as HTMLElement, (e) => {
-  const id = (e.target as Element).closest<HTMLElement>('[data-tale]')?.dataset.tale;
-  if (id) {
-    // Every tall tale puffs the Liar up a little more. Then they have to breathe out.
-    puff = puff >= 4 ? 0 : puff + 1;
-    $('visit').querySelector('blockquote')!.textContent = puff ? tale(id) : 'Phew. Where was I?';
-    $('visit').querySelector<HTMLElement>('header img')!.style.scale = String(1 + puff * 0.09);
-    extra.push({ kind: puff ? 'flick' : 'smash', size: 1, pan: 0, step: puff, delay: 0 });
   }
-  else buy(e);
 });
-pressed($('back'), () => leaveDoor());
 pressed($('strike'), () => {
   striking = !striking;
   strikes();
 });
-pressed($('mute'), () => {
+for (const id of ['mute', 'hush']) pressed($(id), () => {
   store.data.sounds = !store.data.sounds;
   store.write();
   screens();
@@ -425,6 +538,7 @@ const KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight:
 window.addEventListener('keydown', (e) => {
   if (KEYS[e.key]) return void held.add(e.key);
   if (e.repeat || !game) return;
+  if (e.key === 'Enter' && inCity() && !who) return launch();
   if (game.phase === 'choosing' && /^[1-9]$/.test(e.key)) pick(Number(e.key) - 1);
   else if (e.key === 'p' || e.key === 'Escape') pause();
   else if (game.phase !== 'running') return;
@@ -464,11 +578,14 @@ function readout(g: Flight, dt: number): void {
     html($('feed'), g.feed[0] && g.feed[0].age < 1.2 ? g.feed[0].text : '');
     hot.className = g.times > 15 ? 'hot' : g.times > 7 ? 'warm' : '';
   }
-  if (g instanceof Core) {
+  if (g instanceof Core && voyage.stage === 'run') {
     bank(g.saved);
     keep(g);
     tags(g);
-  } else $('ring').replaceChildren();
+  } else {
+    $('tags').replaceChildren();
+    $('ring').toggleAttribute('hidden', true);
+  }
   html(shout.querySelector('span')!, 'Double tap: shout');
   shout.hidden = !(g instanceof Wake && g.shout >= 1 && g.runes.some((o) => !o.lit && o.s > g.s && o.s < g.s + 260));
 
@@ -496,7 +613,7 @@ function ring(g: Core, x: number, y: number): void {
   const part = (cls: string, from: number, to: number, r = 124): string => `<path class="${cls}" d="${arc(from, to, r)}"/>`;
   const filled = (k: number, from: number, to: number): number => from + (to - from) * Math.min(1, Math.max(0, k));
   // Left: shields, from the bottom up. Right: the next card. Below: your double tap.
-  html(el, (painted ? `<path class="whole" d="${arc(-68, -112, 124)}${arc(-112, -180, 124)}${arc(180, 0, 124)}${arc(0, -68, 124)}"/>` : '') + Array.from({ length: g.most }, (_, i) => part(i < g.hull ? `shield${g.hull === 1 ? ' last' : ''}` : 'gone', 144 + i * each + 2.5, 144 + (i + 1) * each - 2.5)).join('')
+  html(el, (`<path class="whole" d="${arc(-68, -112, 124)}${arc(-112, -180, 124)}${arc(180, 0, 124)}${arc(0, -68, 124)}"/>`) + Array.from({ length: g.most }, (_, i) => part(i < g.hull ? `shield${g.hull === 1 ? ' last' : ''}` : 'gone', 144 + i * each + 2.5, 144 + (i + 1) * each - 2.5)).join('')
     + part('gone', 36, -36) + (g.power > 0 ? part('card', 36, Math.round(filled(g.power / g.need, 36, -36) * 2) / 2 - 0.01) : '')
     + (g.special ? part('gone', 116, 64) + part(g.ready >= 1 ? 'boost' : 'boost wait', 116, Math.round(filled(g.ready, 116, 64) * 2) / 2 - 0.01) : ''));
   el.style.transform = `translate(${left.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
@@ -533,7 +650,7 @@ function tags(g: Core): void {
     // Two turns and the way ahead, each with what it does to your light.
     const mid = app.clientWidth / 2;
     for (const w of g.parting.ways) {
-      const at = view.glass(g.parting.s, w.x, painted ? w.y - TURN * swell(g.parting.s - g.s) * 1.12 - 2 : w.y), land = LANDS[w.land]!;
+      const at = view.glass(g.parting.s, w.x, w.y - TURN * swell(g.parting.s - g.s) * 1.12 - 2), land = LANDS[w.land]!;
       if (at) list.push({ text: `<span>${land.name}</span>Save ${short(g.carried)}`, colour: `#${land.colour.toString(16)}`, cls: 'way', x: w.x < 0 ? Math.max(78, Math.min(mid - 72, at.x)) : Math.min(app.clientWidth - 78, Math.max(mid + 72, at.x)), y: at.y, size: 1 });
     }
     const on = view.glass(g.parting.s, 0, 33);
@@ -556,17 +673,16 @@ function tags(g: Core): void {
 const fit = (): void => view?.resize(Math.max(1, app.clientWidth), Math.max(1, app.clientHeight));
 const fail = (title: string, text: string): void => {
   current = -1;
-  game = null;
-  view = null;
+  game = view = null;
+  aside = true;
   screens();
-  $('menu').querySelector('h1')!.textContent = title;
+  $('menu').querySelector('h2')!.textContent = title;
   $('lead').textContent = text;
-  $('list').hidden = true;
+  for (const el of $('menu').querySelectorAll<HTMLElement>('button, a, div')) el.hidden = true;
 };
 
 async function main(): Promise<void> {
   enableOffline(() => !touched);
-  screens();
   const made = await createGraphics($('stage'), params.has('webgl2'));
   graphics = made;
   post = new Post(made.renderer);
@@ -582,10 +698,8 @@ async function main(): Promise<void> {
   const frame = (now: number): void => {
     const gap = Math.max(0, now - last);
     last = now;
-    // The town has sounds too.
-    if (!game && extra.length) sound.feed(extra.splice(0), { pace: 1, boost: 0, danger: 0, flying: false, music: false }, 0.016);
     if (lost || !game || !view) return;
-    const g = game, dt = Math.abs(gap / 1000 - STEP) < STEP * 0.3 ? STEP : Math.min(0.1, gap / 1000), was = g.phase;
+    const g = game, away = g instanceof Core && voyage.stage !== 'run', dt = Math.abs(gap / 1000 - STEP) < STEP * 0.3 ? STEP : Math.min(0.1, gap / 1000), was = g.phase;
     if (was === 'running') {
       sinceChoice += dt;
       hold = Math.max(0, hold - dt);
@@ -603,6 +717,7 @@ async function main(): Promise<void> {
       }
       frames++;
     }
+    if (away) travel(g as Core, dt);
     if (now - since >= 500) {
       html($('fps'), was === 'running' && store.data.showFps ? `${Math.round((frames * 1000) / (now - since))} fps` : '');
       frames = 0;
@@ -616,7 +731,11 @@ async function main(): Promise<void> {
         endedAt = now;
         sound.rest(2600);
         if (g instanceof Wake) saveKept(g);
-        if (g instanceof Core) comeHome(g);
+        if (g instanceof Core) {
+          comeHome(g);
+          if (g.phase === 'lost') voyage.fall(g);
+          else voyage.land(g);
+        }
       }
       screens();
     }
@@ -626,16 +745,16 @@ async function main(): Promise<void> {
       rest = 0.4;
     }
     for (const e of g.effects) if (g instanceof Core && (e.kind === 'drum' || e.kind === 'titan' || e.kind === 'stage' || (e.kind === 'hurt' && e.size === 1))) buzz.play(e.kind === 'drum' ? 'drum' : e.kind === 'titan' ? 'arrive' : e.kind === 'stage' ? 'win' : g.last ? 'last' : 'hurt');
-    sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running', music: g.phase === 'running' || g.phase === 'choosing' }, dt);
-    if (g.phase !== 'paused') view.draw(g, g.phase === 'choosing' ? dt * 0.1 : dt, g.phase === 'running');
+    sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running' || (away && voyage.stage !== 'city'), music: g.phase === 'running' || g.phase === 'choosing' }, dt);
+    if (g.phase !== 'paused') view.draw(g, g.phase === 'choosing' ? dt * 0.1 : dt, g.phase === 'running' || (away && voyage.stage !== 'city'));
+    if (inCity()) names();
     // After drawing, so the numbers sit exactly on their prizes.
     readout(g, was === 'running' ? dt : 0);
     g.effects.length = 0;
   };
   made.renderer.setAnimationLoop(frame);
   document.body.dataset.ready = '1';
-  const asked = DEMOS.findIndex((d) => d.id === params.get('demo'));
-  if (asked >= 0) begin(asked);
+  begin(Math.max(0, DEMOS.findIndex((d) => d.id === params.get('demo'))));
 }
 
 main().catch((error: unknown) => {

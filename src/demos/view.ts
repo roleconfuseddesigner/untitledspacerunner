@@ -16,11 +16,23 @@ import { WORM, wormAt } from './wild';
 import { Route, type Mood } from './route';
 import { Sparks } from './sparks';
 import { Streak } from './streak';
+import { BEACON, buildCity, HEIGHT, partOf } from './city';
+import { CELL as FIGURE, figures, ORDER } from './figures';
+import type { Worn } from './frames';
+import type { PersonId } from './people';
 import { Tail } from './tail';
-import { TOWN } from './town';
+import { type BuildingId, TOWN } from './town';
+import { PAD, PARK, type Voyage } from './voyage';
 import { SLEEPERS, Wake, type SleeperKind } from './wake';
 import { CELL, KINDS, Wear } from './wear';
 
+/** Where people stand on the pad, how tall they are, and which way they face. */
+export const STAND: Record<PersonId, { x: number; s: number; tall: number; flip?: boolean }> = {
+  ines: { x: -3.9, s: 0.4, tall: 2.5 }, brask: { x: 4.6, s: 4.6, tall: 2.7 }, seven: { x: 2.7, s: -3.6, tall: 2.3, flip: true }, odile: { x: -2.6, s: 7.6, tall: 2.6 }, hollis: { x: 1.6, s: 8.2, tall: 2.6 },
+};
+/** What the camera looks at while you are home. */
+export type Focus = 'wide' | 'ship' | 'works' | PersonId;
+type Shot = { eye: Vec3; to: Vec3; fov: number };
 const ZERO: Vec3 = [0, 0, 0];
 const PALE = 0xffffff;
 
@@ -67,12 +79,24 @@ export const SHAPES = {
   clawl: () => C().crystal([[-1, 1.3, 1.2, -10, 0], [3.6, 2.7, 2.3, -12.8, -4.6], [9, 0, 0, -11, -10]], { sides: 6, colour: 0xc0606a }),
   clawr: () => C().crystal([[-1, 1.3, 1.2, 10, 0], [3.6, 2.7, 2.3, 12.8, -4.6], [9, 0, 0, 11, -10]], { sides: 6, colour: 0xc0606a }),
   crown: () => C().blade([0, 8, 0], [0, 18, 0], [1, 0, 0], 3, 1.4, { colour: 0xffd0a0 }),
-  // Molt's armour, in the ship's own size.
-  wings: () => C().pair((c, k) => c.crystal([[-0.5, 0.2, 0.12, k * 1.15, 0.12], [0.1, 0.34, 0.17, k * 1.35, 0.13], [0.7, 0.2, 0.12, k * 1.5, 0.1]], { ...CRIMSON, sides: 5, rim: 0.03 })
-    .blade([k * 1.5, 0.12, -0.3], [k * 2.75, 0.5, 0.75], [0, 0, 1], 0.3, 0.12, { ...BONE, rim: 0.03 }).blade([k * 1.4, 0.08, 0.3], [k * 2.3, 0.62, 1.35], [0, 0, 1], 0.24, 0.1, { ...BONE, rim: 0.03 }).blade([k * 1.7, 0.05, -0.7], [k * 3, -0.2, -0.5], [0, 0, 1], 0.24, 0.1, { ...BONE, rim: 0.03 })),
-  prow: () => C().crystal([[-1.7, 0.16, 0.12, 0, 0.12], [-1.2, 0.36, 0.24, 0, 0.16], [-0.6, 0.2, 0.14, 0, 0.22]], { ...CRIMSON, sides: 6, rim: 0.03 })
-    .pair((c, k) => c.blade([k * 0.26, 0.16, -1.2], [k * 0.86, 0.3, -1.9], [0, 0, 1], 0.24, 0.14, { ...BONE, rim: 0.03 }).blade([k * 0.8, 0.28, -1.8], [k * 0.44, 0.44, -3], [1, 0, 0], 0.17, 0.12, { ...BONE, rim: 0.03 })),
-  plate: () => C().crystal([[-0.3, 0.34, 0.1, 0, 0.3], [0.3, 0.5, 0.2, 0, 0.34], [0.95, 0.3, 0.1, 0, 0.32]], { ...CRIMSON, sides: 6, rim: 0.03 }).pair((c, k) => c.blade([k * 0.3, 0.4, 0.4], [k * 0.7, 1.15, 1.2], [0, 0, 1], 0.26, 0.1, { ...BONE, rim: 0.03 })),
+  // Ore, as it stands in the cliff: a clump of tall crystals leaning out into the light.
+  seam: () => {
+    const c = C();
+    for (const [z, y, long, wide, lean] of [[0, 0, 5.2, 1.15, 0], [-2.4, -1.5, 3.6, 0.85, -0.5], [2.3, -1, 4, 0.9, 0.45], [-1.2, 2.2, 3.4, 0.75, 0.9], [1.5, 2, 2.9, 0.7, 0.8]] as const)
+      c.crystal([[-1.6, wide * 0.7, wide * 0.7], [long * 0.62, wide, wide], [long, 0, 0]], { sides: 5, colour: 0x9fe8e0, rim: 0.07, rimColour: 0xffffff, place: ([a, b, d]) => [d, y + b + d * lean * 0.4, z + a + d * (z / 9)] });
+    return c.crystal([[-3.6, 2, 2], [0, 4.4, 4], [3.6, 2, 2]], { sides: 6, colour: 0x5a2f3a, rim: 0, place: ([a, b, d]) => [a * 0.4 - 1.6, b, d] });
+  },
+  ore: () => C().crystal([[-1.1, 0, 0], [-0.35, 0.62, 0.62], [0.35, 0.5, 0.5], [1.15, 0, 0]], { sides: 5, colour: 0x9fe8e0, rim: 0.06, rimColour: 0xffffff }),
+  // What a titan keeps where a heart would be: a caged lamp, as big as the ship.
+  core: () => {
+    const c = C();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+      c.blade([x * 0.5, y * 0.5, -1.9], [x * 1.55, y * 1.55, 0.05], [-y, x, 0], 0.34, 0.18, { colour: 0x4a2c30, rim: 0.05, rimColour: 0xffd9a0 }).blade([x * 0.5, y * 0.5, 1.9], [x * 1.55, y * 1.55, -0.05], [-y, x, 0], 0.34, 0.18, { colour: 0x4a2c30, rim: 0.05, rimColour: 0xffd9a0 });
+    }
+    return c;
+  },
+  chunk: () => C().crystal([[-1, 0.5, 0.4], [-0.3, 1.05, 0.85], [0.6, 0.8, 0.95], [1.1, 0.3, 0.3]], { sides: 5, colour: 0xa8685c, rim: 0.05, rimColour: 0xffc0a0 }),
   mate: () => C().crystal([[-1.6, 0, 0], [-0.2, 0.42, 0.34], [1, 0.3, 0.26]], { colour: PALE, rim: 0.05 }).pair((c, k) => c.blade([k * 0.3, 0, 0.1], [k * 1.35, 0.12, 0.9], [0, 0, 1], 0.42, 0.1, { colour: 0xb8b0c8, rim: 0 })),
   cell: () => C().crystal([[-0.5, 0.42, 0.42], [-0.4, 0.5, 0.5], [0.4, 0.5, 0.5], [0.5, 0.42, 0.42]], { sides: 4, colour: PALE, rim: 0, place: ([x, y, z]) => [(x - y) * 1, (x + y) * 1, z] }),
   barrel: () => C().crystal([[-1.9, 0.26, 0.26], [-1.6, 0.3, 0.3], [0, 0.2, 0.2]], { sides: 6, colour: 0xd8d0e0, rim: 0.04 }),
@@ -118,7 +142,7 @@ export const MACHINES: Partial<Record<Shape, () => Carver>> = {
   crown: () => C().crystal([[-1.4, 1.5, 1.6, 0, 7.6], [0.8, 1.9, 2.1, 0, 7.8], [2.4, 0.9, 1, 0, 7.4]], { ...CRIMSON, sides: 6, rim: 0.14 }).blade([0, 8.6, 1], [0, 15.4, -0.5], [0, 0, 1], 1.4, 0.7, BONE)
     .pair((c, k) => c.blade([k * 1.6, 8, 0.6], [k * 8.4, 12.4, 0.4], [0, 1, 0], 1.6, 1, BONE).blade([k * 7.6, 11.4, 0.4], [k * 9.8, 19, 1.6], [1, 0, 0], 1.3, 0.8, BONE)),
 };
-const MANY: Record<Shape, number> = { wormhead: 4, wormpart: 80, blade: 40, mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, clawl: 4, clawr: 4, crown: 4, wings: 1, prow: 1, plate: 1, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
+const MANY: Record<Shape, number> = { wormhead: 4, wormpart: 80, blade: 40, mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, clawl: 4, clawr: 4, crown: 4, seam: 6, ore: 44, core: 4, chunk: 60, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
 
 /** The world in plain shapes. Never changes the rules. */
 export class View {
@@ -148,6 +172,19 @@ export class View {
   private time = 0;
   private chill = 0;
   private size = { w: 1, h: 1 };
+  /** Where you are between two runs, if anywhere. */
+  voyage: Voyage | null = null;
+  focus: Focus = 'wide';
+  /** The plot you look at with Brask. */
+  site: BuildingId = 'storm';
+  /** Who has come to live here, and who has something new to say. */
+  here: readonly PersonId[] = [];
+  private readonly shot: Shot = { eye: [0, 12, -17], to: [0, 20, 150], fov: 54 };
+  private city: THREE.Mesh | null = null;
+  private stands = '';
+  private crowd: THREE.InstancedMesh | null = null;
+  private rise: { high: number; to: number } | null = null;
+  private hour = 0.62;
 
   constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string, private readonly painted = false) {
     this.look = LOOKS[name]!;
@@ -175,16 +212,86 @@ export class View {
   private leg = 0;
   reset(g: Flight): void {
     if (g instanceof Core) {
+      this.ship.wear(g.worn);
       if (this.painted) this.route.dress(PALETTES[g.land]!);
       else this.route.paint(MOODS[g.land]!);
     }
     this.route.build(g);
+    if (g instanceof Core && g.verge(0) > 0) this.settle(g.town);
     this.leg = g.leg;
     this.sparks.reset();
     this.past = [];
+    this.rubble = [];
     this.cam = { x: 0, y: g.y, roll: 0, back: 0 };
     this.lean = { x: 0, y: 0 };
     this.bank = this.hurt = 0;
+  }
+
+  /** Puts pieces on the ship as it stands, to keep or only to see. */
+  wear(w: Worn): void { this.ship.wear(w); }
+  /** Builds the city as it is now. A new building rises out of the ground. */
+  settle(built: readonly BuildingId[], fresh?: BuildingId): void {
+    const { painter } = this.route, now = built.join();
+    if (!painter || (now === this.stands && this.city)) return;
+    this.stands = now;
+    const made = buildCity(built, (s, x, y) => this.route.spot(s, x, y));
+    if (this.city) {
+      this.city.geometry.dispose();
+      this.city.geometry = made;
+    } else {
+      this.city = new THREE.Mesh(made, painter.cityLook());
+      this.city.frustumCulled = false;
+      this.scene.add(this.city);
+    }
+    if (!fresh) return;
+    painter.rising.part.value = partOf(fresh);
+    this.rise = { high: -6, to: HEIGHT[fresh] + 12 };
+  }
+  /** People always turn to you. */
+  private people(on: boolean): void {
+    const { painter } = this.route;
+    if (!painter) return;
+    if (!this.crowd) {
+      const card = new THREE.PlaneGeometry(FIGURE.w / FIGURE.h, 1).translate(0, 0.5 - 24 / FIGURE.h, 0);
+      card.setAttribute('own', new THREE.InstancedBufferAttribute(new Float32Array(ORDER.length * 4), 4));
+      this.crowd = new THREE.InstancedMesh(card, painter.personLook(figures()), ORDER.length);
+      this.crowd.frustumCulled = false;
+      this.scene.add(this.crowd);
+    }
+    this.crowd.visible = on && this.here.length > 0;
+    if (!this.crowd.visible) return;
+    const own = this.crowd.geometry.getAttribute('own') as THREE.InstancedBufferAttribute, m = new THREE.Matrix4(), turn = new THREE.Matrix4();
+    this.crowd.count = this.here.length;
+    // Far ones first, as they are see-through at the edges.
+    [...this.here].sort((a, b) => STAND[b].s - STAND[a].s).forEach((id, i) => {
+      const { x, s, tall, flip } = STAND[id], at = this.route.spot(s, x, PAD.y + 0.05), sway = Math.sin(this.time * 0.8 + s) * 0.006;
+      m.makeRotationY(Math.atan2(this.camera.position.x - at[0], this.camera.position.z - at[2])).multiply(turn.makeRotationZ(sway)).scale(new THREE.Vector3(tall, tall, tall)).setPosition(...at);
+      this.crowd!.setMatrixAt(i, m);
+      const cell = ORDER.indexOf(id);
+      own.setXYZW(i, (cell + (flip ? 1 : 0)) / ORDER.length, (flip ? -1 : 1) / ORDER.length, 0, 0);
+    });
+    own.needsUpdate = this.crowd.instanceMatrix.needsUpdate = true;
+  }
+  /** Where a person's head is on the glass. */
+  face(id: PersonId): { x: number; y: number; away: number } | null {
+    const { x, s, tall } = STAND[id];
+    return this.glass(s, x, PAD.y + tall + 0.25);
+  }
+  /** Where the camera wants to be while you are home. Sideways, up, and along the route. */
+  private view(): Shot {
+    const t = this.time, drift = this.still.matches ? 0 : 1, sx = Math.sin(t * 0.21) * 0.35 * drift, sy = Math.sin(t * 0.17 + 1) * 0.16 * drift;
+    if (this.focus === 'wide') return { eye: [-3.4 + sx, PAD.y + 6.6 + sy, -18.2], to: [1.1 + sx * 0.4, PAD.y + 5.2, 12], fov: 56 };
+    if (this.focus === 'works') {
+      const [s, x] = BEACON[this.site], y = HEIGHT[this.site];
+      return { eye: [-x * 0.12 + sx * 3, PAD.y + 23 + sy * 3, Math.min(20, s - 190)], to: [x * 0.72, y * 0.34, s], fov: 58 };
+    }
+    if (this.focus === 'ship') {
+      const a = -0.55 + Math.sin(t * 0.13) * 0.5 * drift;
+      return { eye: [Math.sin(a) * 8.4, PAD.y + 4.2, -Math.cos(a) * 8.4], to: [0, PAD.y - 1.15, 0], fov: 46 };
+    }
+    const { x, s, tall } = STAND[this.focus], side = x > 0 ? -1 : 1;
+    // A little to one side, so the city stands behind them, and low enough that their words fit under.
+    return { eye: [x + side * 0.9 + sx * 0.4, PAD.y + tall * 0.7 + sy * 0.3, s - 4.6], to: [x + side * 0.05, PAD.y + tall * 0.5, s], fov: 50 };
   }
 
   draw(g: Flight, dt: number, moving: boolean): void {
@@ -212,13 +319,45 @@ export class View {
     camera.lookAt(...to);
     camera.rotateZ(cam.roll + Math.sin(this.time * 59) * shake * 0.016);
     camera.fov = 76 + (g.boost > 0 ? 8 : 0) + Math.min(20, (g.speed - 68) * 0.2);
+    const { voyage } = this, chase = voyage?.chase ?? 1;
+    if (voyage && g instanceof Core) {
+      const want = this.view(), k = dt > 0 ? approach(dt, 0.26) : voyage.t === 0 ? 1 : 0, { shot } = this, near = (a: Vec3, b: Vec3, n: number): Vec3 => a.map((v, i) => v + (b[i]! - v) * n) as Vec3;
+      shot.eye = near(shot.eye, want.eye, k);
+      shot.to = near(shot.to, want.to, k);
+      shot.fov = lerp(shot.fov, want.fov, k);
+      if (chase < 1) {
+        const from = this.route.spot(shot.eye[2], shot.eye[0], shot.eye[1]), look = this.route.spot(shot.to[2], shot.to[0], shot.to[1]), now = camera.position.toArray() as Vec3;
+        camera.position.set(...near(from, now, chase));
+        camera.lookAt(...near(look, to, chase));
+        camera.rotateZ(cam.roll * chase);
+        camera.fov = lerp(shot.fov, camera.fov, chase);
+      }
+    }
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
 
     this.route.update(g, camera.position);
-    if (g instanceof Core) this.route.day(g.day);
+    if (g instanceof Core) {
+      // Evening at home. Flying out brings the morning, and from then on the sun is the clock.
+      const { stage } = voyage ?? { stage: 'run' as const }, to = stage === 'city' ? 0.62 : stage === 'land' ? Math.max(0.62, this.hour) : g.day;
+      this.hour = lerp(this.hour, to, dt > 0 ? approach(dt, stage === 'run' ? 0.5 : 0.75) : 0);
+      this.route.day(Math.abs(this.hour - to) < 0.002 ? to : this.hour);
+      if (this.city) this.city.visible = g.verge(0) > 0 && g.s < 640;
+      this.people(!!voyage && g.verge(0) > 0 && g.s > -200 && g.s < 30);
+      const { painter } = this.route;
+      if (this.rise && painter) {
+        this.rise.high += (this.rise.to + 8 - this.rise.high) * approach(dt, 0.85) + dt * 3;
+        painter.rising.high.value = this.rise.high;
+        if (this.rise.high >= this.rise.to) {
+          this.rise = null;
+          painter.rising.part.value = -1;
+        }
+      }
+      if (voyage && dt > 0) this.fumes(g, voyage);
+    }
     if (g instanceof Core) this.portals?.update(g, this.route, this.time);
     this.placeShip(g, dt);
+    this.fall(g, dt);
     this.actors(g);
     this.flood(g);
     this.sparks.update(g, dt, (fire, at) => this.glows(g, fire, at));
@@ -243,7 +382,21 @@ export class View {
     }
     this.danger = Math.max(0, this.danger - dt * 3.6);
     mood.danger = Math.max(edge, this.danger);
+    mood.cloud = voyage?.cloud ?? 0;
+    if (chase < 1) for (const k of ['lines', 'danger', 'rush'] as const) mood[k] *= chase;
     this.post.render(this.scene, camera);
+  }
+  /** Dust off the stone as you come and go, and smoke when you come back hurt. */
+  private fumes(g: Core, v: Voyage): void {
+    const any = Math.random, soot = [0.2, 0.13, 0.17] as const;
+    if (v.wash > 0.05) for (let i = 0; i < 2; i++) {
+      const a = any() * Math.PI * 2, r = 2 + any() * 3;
+      this.sparks.bit(CARD.mist, Math.cos(a) * r, PAD.y + 0.3, Math.sin(a) * r, 0.9, 0.8, 3.4 * v.wash, [1, 0.86, 0.78], Math.sin(a) * 15, Math.cos(a) * 15, 1.5);
+    }
+    if (v.hurt && (v.stage === 'fall' || (v.stage === 'land' && any() < 0.7))) this.sparks.bit(CARD.smoke, g.x + (any() - 0.5), g.y + 0.3, g.s - 1.5, 0.9, 0.6, v.stage === 'fall' ? 3.4 : 2.2, soot, g.speed * 0.4, (any() - 0.5) * 5, 5);
+    if (v.stage === 'fall') this.sparks.bit(CARD.fire, g.x + (any() - 0.5), g.y, g.s - 0.5, 0.35, 1.6, 0.5, [1, 1, 1], g.speed * 0.8, 0, 3);
+    // The engine ticks as it cools.
+    else if (v.stage === 'city' && v.hurt && any() < 0.05) this.sparks.bit(CARD.smoke, ENGINE.x, PARK.y + 0.2, -1, 2.2, 0.4, 1.6, soot, 0, 0.4, 1.5);
   }
 
   private placeShip(g: Flight, dt: number): void {
@@ -252,15 +405,15 @@ export class View {
     group.position.set(...at);
     // A loop is a real circle, so you leave your line and come back to it. In the core it is only a quick flip.
     group.position.y += (1 - Math.cos(turn)) * (g instanceof Core ? 0.7 : 5) * g.loopWay;
-    group.rotation.set(clamp(this.lean.y * 0.0105, -0.45, 0.45) + turn, -h - clamp(this.lean.x * 0.005, -0.35, 0.35), this.bank + spin, 'YXZ');
-    group.visible = g.phase !== 'lost';
+    group.rotation.set(clamp(this.lean.y * 0.0105, -0.45, 0.45) + turn, -h - clamp(this.lean.x * 0.005, -0.35, 0.35) - (this.voyage?.yaw ?? 0), this.bank + spin + (this.voyage?.roll ?? 0), 'YXZ');
+    group.visible = g.phase !== 'lost' || this.voyage?.stage === 'fall';
     this.ship.setState(g.safe > 0 && g.rolling <= 0 && g.looping <= 0 && g.boost <= 0 && Math.sin(this.time * 38) > 0, 0);
     if (dt > 0) this.past.unshift({ x: g.x, y: group.position.y, s: g.s, roll: this.bank + spin });
     if (this.past.length > 34) this.past.pop();
     const p = this.past;
     this.trails.forEach((t, k) => {
       // The tail needs that space on the glass.
-      t.group.visible = p.length > 2 && group.visible && !(g instanceof Tail);
+      t.group.visible = p.length > 2 && group.visible && !(g instanceof Tail) && g.speed > 24 && this.voyage?.stage !== 'fall';
       if (!t.group.visible) return;
       const points: TrailPoint[] = Array.from({ length: Trail.points }, (_, i) => {
         const o = p[Math.min(p.length - 1, Math.round((i / (Trail.points - 1)) * 20))]!, cr = Math.cos(o.roll), sr = Math.sin(o.roll), out = (k ? 1 : -1) * ENGINE.x, s = g.s - (g.s - o.s) * 0.5 - ENGINE.z, a = Flight.heading(s);
@@ -270,16 +423,36 @@ export class View {
     });
   }
 
+  /** Broken stone, falling. It can't hurt you: it only shows that something gave way. */
+  private rubble: { x: number; y: number; s: number; vx: number; vy: number; vs: number; size: number; spin: number }[] = [];
+  private fall(g: Flight, dt: number): void {
+    const any = Math.random, many = (n: number, e: { x: number; y: number; d: number }, wide: number, push: number): void => {
+      for (let i = 0; i < n && this.rubble.length < 60; i++) this.rubble.push({ x: e.x + (any() - 0.5) * wide, y: e.y + (any() - 0.5) * wide * 0.7, s: g.s + e.d, vx: (any() - 0.5) * 34, vy: any() * 16, vs: push * (0.3 + any()), size: 0.5 + any() ** 2 * 2.1, spin: any() * 9 });
+    };
+    for (const e of g.effects) if (e.kind === 'crumble') many(10, e, 11, 60);
+    else if (e.kind === 'rubble') many(2, e, 26, 0);
+    else if (e.kind === 'slam' && e.size > 6) many(9, e, 24, 0);
+    for (const c of this.rubble) {
+      c.vy -= 46 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.s += c.vs * dt;
+    }
+    this.rubble = this.rubble.filter((c) => c.y > -24 && c.s > g.s - 14);
+  }
+
   /** Everything solid that moves. */
   private actors(g: Flight): void {
     const { parts, lamp, hoop: ring, route, pose, pose2, time } = this, all = [...Object.values(parts), lamp, ring];
     for (const p of all) p.begin();
     const put = (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour = PALE, extra = 0, roll = 0, pitch = 0, yaw = 0, long = 1): void =>
       (shape === 'lamp' ? lamp : shape === 'hoop' ? ring : parts[shape]).add(joint(pose2, from, x, y, z, roll, pitch, yaw), ZERO, size, size, size * long, colour, shape === 'lamp' ? 1 : extra);
+    // Hand over hand, while it climbs.
+    const up = g instanceof Core && g.coming > 0;
     for (const e of g.foes) {
       route.pose(pose, g.s + e.d, e.x, e.y);
       const ice = e.frozen > 0, tint = ice ? 0x9fe8ff : e.burn > 0 ? 0xffb090 : PALE, extra = e.flash > 0 ? e.flash * (e.kind === 'titan' ? 0.16 : 1) : -clamp((e.d - 90) / 160, 0, 0.75), lean = clamp(-e.vx * 0.02, -0.7, 0.7);
-      if (e.kind === 'titan') for (const l of g instanceof Core ? g.whole(e) : ['clawl', 'clawr', 'crown'] as const) put(l, pose, 0, 0, 0, 1, tint, extra, lean + (l === 'crown' ? 0 : Math.sin(time * 2.1 + (l === 'clawl' ? 0 : 2)) * 0.07));
+      if (e.kind === 'titan') for (const l of ['clawl', 'clawr', 'crown'] as const) put(l, pose, 0, 0, 0, 1, tint, extra, lean + (l === 'crown' ? 0 : Math.sin(time * (up ? 6 : 2.1) + (l === 'clawl' ? 0 : up ? Math.PI : 2)) * (up ? 0.3 : 0.07)));
       put(e.kind, pose, 0, 0, 0, 1, tint, extra, e.kind === 'jailer' ? 0 : lean, 0, e.kind === 'jailer' ? time * 0.7 : 0);
       if (e.kind === 'jailer') put('mate', pose, 0, 0, 0, 1.5, TRAITS[e.holds as 'fire']?.colour ?? PALE, 0.2, 0, 0, time);
       else put('lamp', pose, 0, e.kind === 'titan' ? -0.6 : 0.3, e.kind === 'titan' ? 4.4 : e.kind === 'mite' ? 0.9 : e.r * (e.kind === 'ram' ? 0.8 : 0.62), (e.kind === 'titan' ? 1.7 : 0.55) * (this.painted ? 1.35 : 1), e.mode === 'aim' ? 0xffffff : ice ? 0xbff4ff : 0xff3a50, 0);
@@ -319,6 +492,7 @@ export class View {
       }
     } else if (g instanceof Wake) this.sleepers(g, put);
     else if (g instanceof Core) {
+      for (const c of this.rubble) put('chunk', route.pose(pose, c.s, c.x, c.y), 0, 0, 0, c.size, PALE, -clamp((c.s - g.s - 90) / 200, 0, 0.7), time * 3 + c.spin, time * 4 + c.spin);
       this.kit(g, put);
       this.worms(g, put);
       this.home(g, put);
@@ -368,17 +542,33 @@ export class View {
       put('hoop', pose, 0, 0, 0, size, p === lined ? PALE : colour, 0, time * 0.6);
       for (let i = 1; i < p.count; i++) put('hoop', pose, 0, 0, -i * 0.9, size * (1 - i * 0.09), colour, 0);
     }
+    for (const m of g.seams) {
+      const d = m.s - g.s;
+      if (m.left <= 0 || d < -14 || d > 300) continue;
+      route.pose(pose, m.s, m.x, m.y);
+      const size = (0.62 + 0.13 * m.left) * (1 + m.pop * 0.22), aimed = g.mined === m;
+      put('seam', pose, m.side * 1.2, 0, 0, m.side > 0 ? -size : size, PALE, m.pop * 0.6 + (aimed ? 0.2 : 0) - clamp((d - 130) / 260, 0, 0.6));
+      put('lamp', pose, -m.side * 1.4, 0.4, 0, size * (0.8 + 0.12 * Math.sin(time * 3 + m.id)), 0x8ff0e4);
+    }
+    for (const [i, o] of g.drops.entries()) {
+      route.pose(pose, g.s + o.d, o.x, o.y);
+      const born = Math.min(1, o.age * 7);
+      if (o.kind === 'ore') put('ore', pose, 0, 0, 0, 0.95 * born, PALE, 0.35, time * 5 + i, time * 4 + i * 2);
+      else {
+        put('core', pose, 0, 0, 0, 1.75 * born, PALE, 0.1, time * 1.6, time * 1.1);
+        put('lamp', pose, 0, 0, 0, 1.5 * born * (1 + 0.1 * Math.sin(time * 9)), 0xffb45a);
+      }
+    }
     // The turns: a tall stack of rings in the colour of the land behind it.
     if (g.parting && !this.portals) for (const w of g.parting.ways) {
       route.pose(pose, g.parting.s, w.x, w.y);
       for (let i = 0; i < 4; i++) put('hoop', pose, 0, 0, i * 9, 9.5 + 0.4 * Math.sin(time * 5 - i), i ? LANDS[w.land]!.colour : PALE);
     }
-    if (g.phase === 'lost') return;
+    // On the pad only its own shape shows.
+    if (g.phase === 'lost' || (this.voyage && this.voyage.stage !== 'run')) return;
     route.pose(pose, g.s, g.x, g.y);
     const roll = this.bank * 0.8, c = Math.cos(roll), n = Math.sin(roll);
     const on = (shape: 'barrel' | 'lamp' | 'cell', x: number, y: number, z: number, size: number, colour: number, extra = 0): void => put(shape, pose, x * c - y * n, x * n + y * c, z, size, colour, extra, roll);
-    if (g.looping <= 0) for (const id of g.armour) put(id, pose, 0, 0, 0, 1, PALE, 0, roll);
-    if (g.armour.includes('plate') && g.looping <= 0) on('lamp', 0, 0.56, 0.35, 0.26 + 0.05 * Math.sin(time * 6), 0xff4a5e);
     for (let i = 0; i < g.shown('rockets'); i++) {
       const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
       on('cell', side * (1.25 + row * 0.62), 0.42, 0.3, 0.52, g.tint('rockets'));
@@ -400,7 +590,7 @@ export class View {
 
   /** What you build, in the world: your town at both ends of the day, and its lanterns through every land. */
   private home(g: Core, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
-    const { pose, route, time } = this, { town } = g, dim = this.painted ? 0x3a2028 : 0x4a3f78, plaster = this.painted ? 0xb98d86 : PALE, homes = this.painted ? [0x8a5a58, 0x9c6a62, 0x74485a] : [0x8a6aa8, 0xa87890, 0x6a7ab0], roofs = this.painted ? [0xa03a36, 0x8a2c34, 0xb04a3a] : [0xb87a9a, 0x7a8ac0, 0x9a7ab8];
+    const { pose, route, time } = this, { town } = g, dim = 0x4a3f78;
     const here = (s: number, x: number, y = 0): Pose => route.pose(pose, s, x, y), fade = (s: number): number => -clamp((s - g.s - 200) / 300, 0, 0.6);
     // A wink from home: once in each stretch, every building you have shows you its two lanterns.
     if (!g.homeward) for (const [i, id] of town.entries()) {
@@ -413,69 +603,32 @@ export class View {
         put('lamp', pose, 0, (this.painted ? 20 : 10.4) + Math.sin(time * 1.6 + side) * 0.5, 0, 1.5 + 0.12 * Math.sin(time * 4), b.colour);
       }
     }
-    if (!(g.homeward || (g.stage === 1 && g.s < TOWN_LONG + 20))) return;
-    const edge = (s: number, side: number): number => side * (g.half(s) + 13);
-    // Buildings stand well over the ship, so the town feels like a place.
-    let big = 2.1;
-    const raise = (shape: Shape | 'lamp' | 'hoop', x: number, y: number, z: number, size: number, colour = PALE, extra = 0, roll = 0, pitch = 0, yaw = 0): void => put(shape, pose, x * big, y * big, z * big, size * big, colour, extra, roll, pitch, yaw);
-    // Windows shine brighter as the sun goes, so coming home is the warmest sight there is.
-    const window = 0.8 + g.day * 1.1;
-    for (let s = Math.max(12, Math.floor((g.s - 10) / 48) * 48); s < Math.min(TOWN_LONG, g.s + 420); s += 48) for (const side of [-1, 1]) {
-      here(s, side * (g.half(s) + 1));
-      put('tower', pose, 0, 0, 0, 0.3, dim, fade(s));
-      put('lamp', pose, 0, 7.4, 0, window * 0.9, 0xffc070);
+    if (g.verge(0) <= 0 || g.s > TOWN_LONG + 20) return;
+    // Street lamps, brighter as the sun goes, so coming home is the warmest sight there is.
+    const bright = 0.7 + this.hour * 0.9;
+    for (let s = Math.max(36, Math.floor((g.s - 10) / 36) * 36); s < Math.min(TOWN_LONG, g.s + 420); s += 36) for (const side of [-1, 1]) put('lamp', here(s, side * (g.half(s) + 1.5)), 0, 3.4, 0, bright * 0.8, 0xffc070);
+    for (const id of town) {
+      const [s, x, y] = BEACON[id], b = TOWN.find((o) => o.id === id)!;
+      if (s < g.s - 20 || id === 'dock' || id === 'wall' || (this.rise && partOf(id) === this.route.painter?.rising.part.value)) continue;
+      const beat = id === 'storm' ? 1 + 0.5 * Math.sin(time * 23) * Math.sin(time * 7) : id === 'smith' ? 1 + 0.2 * Math.sin(time * 17) : 1 + 0.08 * Math.sin(time * 2);
+      if (id === 'storm') put('lamp', here(s, x), 0, y, 0, 2.6 * beat, b.colour);
+      else if (id === 'bell') put('lamp', here(s, x), Math.sin(time * 1.4) * 0.8, 33, 0, 1.1 * beat, b.colour);
+      else if (id === 'smith') put('lamp', here(s, x - Math.sign(x) * 12), 0, 6, 0, 2.6 * beat, b.colour);
     }
-    // Houses. More come to live here with everything you build.
-    for (let i = 0; i < 8 + town.length * 5; i++) {
-      const s = 24 + ((i * 97.3) % (TOWN_LONG - 60)), side = i % 2 ? 1 : -1, size = 7 + ((i * 13) % 7) * 0.8, back = ((i * 5) % 3) * 11;
-      if (s < g.s - 20 || s > g.s + 480) continue;
-      here(s, side * (g.half(s) + 6 + back));
-      const high = size * (0.5 + (i % 3) * 0.28);
-      put('cell', pose, 0, high - size * 0.3, 0, size, homes[i % 3], fade(s));
-      if (i % 3) put('cell', pose, 0, high + size * 0.4, 0, size * 0.72, roofs[i % 3], fade(s));
-      for (const z of [-0.24, 0.24]) put('lamp', pose, -side * size * 0.42, high, size * z, window, 0xffd08a);
-      put('lamp', pose, 0, high * 0.8, size * 0.42, window, 0xffd08a);
+    // Small ships come and go once there is somewhere to berth.
+    if (town.includes('dock')) for (let k = 0; k < 4; k++) {
+      const a = time * 0.3 + k * 1.57;
+      put('mate', here(306, Math.cos(a) * 62, 118 + Math.sin(a * 2) * 5), 0, 0, Math.sin(a) * 40, 2.4, PALE, 0.1, 0, 0, -a);
     }
-    TOWN.forEach((b, i) => {
-      const s = 135 + i * 37, side = i % 2 ? 1 : -1, c = b.colour, f = fade(s);
-      if (!town.includes(b.id) || s < g.s - 20) return;
-      // What you just built rises as you fly out.
-      const t = clamp((g.time - 0.2) / 0.6, 0, 1);
-      big = 2.1 * (b.id === g.fresh ? 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2 : 1);
-      if (big < 0.05) return;
-      // Its lanterns hang over the street.
-      for (let k = -4; k <= 4; k++) put('lamp', here(s, k * 9, 43 + k * k * 0.75), 0, 0, 0, window * 1.1, c);
-      here(s, edge(s, side));
-      if (b.id === 'storm') {
-        raise('tower', 0, 0, 0, 1.25, plaster, f);
-        raise('lamp', 0, 29, 0, 2 + 0.5 * Math.sin(time * 23) * Math.sin(time * 7), c);
-        raise('hoop', 0, 29, 0, 4.4, c, 0, 0, Math.PI / 2 + Math.sin(time * 2) * 0.3);
-      } else if (b.id === 'lookout') {
-        raise('tower', 0, 0, 0, 0.95, plaster, f);
-        raise('cell', 0, 19, 0, 5, c, f);
-        raise('lamp', -side * 2.6, 19, Math.sin(time) * 1.6, 0.8, PALE);
-      } else if (b.id === 'bell') {
-        for (const k of [-1, 1]) raise('tower', 0, 0, k * 5, 1, plaster, f);
-        raise('lamp', 0, 17, Math.sin(time * 2.4) * 2.2, 2.2, c);
-      } else if (b.id === 'smith') {
-        raise('cell', 0, 4.5, 0, 9, 0x8a5a4a, f);
-        for (const k of [-1, 1]) raise('tower', side * 2, 0, k * 3, 0.75, plaster, f);
-        raise('lamp', -side * 4.6, 3, 0, 1.6 + 0.3 * Math.sin(time * 17), c);
-      } else if (b.id === 'observatory') {
-        raise('cell', 0, 4, 0, 8, plaster, f);
-        raise('lamp', 0, 9, 0, 4, c);
-        raise('barrel', 0, 13, 0, 4.4, plaster, f, 0, -0.8 + 0.2 * Math.sin(time * 0.5));
-      } else if (b.id === 'wall') {
-        for (let k = -2; k <= 2; k++) {
-          raise('cell', 0, k % 2 ? 4 : 5.5, k * 6.4, k % 2 ? 8 : 9, this.painted ? 0x9c6c66 : 0xa89ab8, f);
-          if (k % 2 === 0) raise('lamp', 0, 11.6, k * 6.4, 0.9, c);
-        }
-      } else {
-        raise('tower', 0, 0, 0, 1.4, plaster, f);
-        raise('hoop', -side * 5, 24, 0, 6, c, 0, 0, Math.PI / 2);
-        for (let k = 0; k < 4; k++) raise('mate', -side * 5 + Math.cos(time * 0.7 + k * 1.57) * 9, 25 + Math.sin(time * 1.3 + k), Math.sin(time * 0.7 + k * 1.57) * 9, 1.4, c, 0.1, 0, 0, -(time * 0.7 + k * 1.57));
+    // The ship stands on three legs.
+    const v = this.voyage, down = !v ? 0 : v.stage === 'city' ? 1 : v.stage === 'launch' ? clamp(1 - v.t / 0.5, 0, 1) : v.stage === 'land' ? clamp((v.t - 3) / 0.8, 0, 1) : 0;
+    if (down > 0) {
+      route.pose(pose, g.s, g.x, g.y);
+      for (const [x, z] of [[0, -1.3], [-0.9, 0.7], [0.9, 0.7]] as const) {
+        const c = Math.cos(PARK.yaw), n = Math.sin(PARK.yaw);
+        put('barrel', pose, x * c - z * n, -0.1 - 0.42 * down, z * c + x * n, 0.3 * down, 0x4a3f50, 0, 0, Math.PI / 2);
       }
-    });
+    }
   }
 
   private sleepers(g: Wake, put: (shape: Shape | 'lamp' | 'hoop', from: Pose, x: number, y: number, z: number, size: number, colour?: number, extra?: number, roll?: number, pitch?: number, yaw?: number, long?: number) => void): void {
@@ -556,6 +709,22 @@ export class View {
         const k = g.blame.left / 1.4, c = light(0xff2a48, 2.4);
         fire.card(CARD.ring, at(g.blame.x, g.blame.y, 0.5), 2 + (1 - k) * 5, c, Math.min(1, k * 1.6));
         for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) fire.streak(STREAK.hot, at(g.blame.x + ux * 1.3, g.blame.y + uy * 1.3, 0.5), at(g.blame.x + ux * 3.4, g.blame.y + uy * 3.4, 0.5), 0.26 * k, 0.05, c, k);
+      }
+      // Guns alight: gold fire along the wings, and a ring that burns down. Before that, embers show how close you are.
+      const hot = g.surge > 0 ? 1 : clamp((g.streak - 0.45) / 0.55, 0, 1) * 0.5;
+      if (hot > 0 && g.phase === 'running' && !g.homeward) {
+        const c = light(0xffa63a, 2.4), roll = this.bank * 0.8, cr = Math.cos(roll), sr = Math.sin(roll);
+        for (let i = 0; i < 6; i++) {
+          const u = (i - 2.5) * 0.72, lick = (0.5 + 0.5 * Math.sin(this.time * 31 + i * 2.4)) * hot;
+          fire.streak(STREAK.comet, at(g.x + u * cr, g.y + 0.15 + u * sr + lick * 0.5, -1.4 - lick * 3.4), at(g.x + u * cr, g.y + 0.1 + u * sr, 0.4), 0.05, 0.34 * hot, c, hot);
+        }
+        if (g.surge > 0) {
+          const left = Math.min(1, g.surge / 5), n = 22;
+          for (let i = 0; i < n * left; i++) {
+            const a = Math.PI / 2 + (i / n) * Math.PI * 2, b = a + (0.72 * Math.PI * 2) / n;
+            fire.streak(STREAK.hot, at(g.x + Math.cos(a) * 3.1, g.y + Math.sin(a) * 3.1, 0), at(g.x + Math.cos(b) * 3.1, g.y + Math.sin(b) * 3.1, 0), 0.09, 0.09, c, 0.9);
+          }
+        }
       }
       // Your double tap is back: the ship burns brighter and its wing tips spark, until you use it.
       if (g.special && g.ready >= 1 && g.phase === 'running' && !g.homeward) {

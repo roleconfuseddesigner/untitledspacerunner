@@ -1,17 +1,16 @@
-import type { ArmourId, PartId } from './base';
 import type { BonusId, CharmId, PowerId, WeaponId } from './cards';
 import type { PickupKind } from './core';
-import { TOWN, type BuildingId } from './town';
 
 /** One line drawing each, on a 24 by 24 grid. */
-const DRAWINGS: Record<WeaponId | BonusId | PowerId | PickupKind | CharmId | PartId | ArmourId | 'merge' | 'strike', string> = {
+const DRAWINGS: Record<WeaponId | BonusId | PowerId | PickupKind | CharmId | 'merge' | 'strike' | 'ore' | 'core' | 'hull' | 'wings' | 'engine' | 'gem' | 'lock', string> = {
   strike: 'M4 4l16 16M20 4 4 20',
-  claw: 'M5 21C3 13 6 6 14 2c-3 5-3 8-2 11M12 21c-1-5 1-10 8-14-2 5-2 8-4 14',
-  horn: 'M4 20c9 1 16-6 15-18-3 6-8 9-15 10z',
-  heart: 'M12 21C4 15 2 11 3 7c1-4 7-5 9 0 2-5 8-4 9 0 1 4-1 8-9 14zM12 7l-2 5h4l-2 5',
-  wings: 'M12 6v13M12 8C9 4 5 3 1 4c1 3 1 6 3 8-1 2 0 4 2 5 2 1 4 0 6-2M12 8c3-4 7-5 11-4-1 3-1 6-3 8 1 2 0 4-2 5-2 1-4 0-6-2',
-  prow: 'M12 1l3 11-3 10-3-10zM9 12C5 11 3 8 3 4M15 12c4-1 6-4 6-8',
-  plate: 'M5 4h14l1 8c-1 5-4 8-8 10-4-2-7-5-8-10zM12 8l-2 4h4l-2 5',
+  ore: 'M12 2 5 9l3 11h8l3-11zM5 9h14M12 2l-3 7 3 11 3-11z',
+  core: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M12 3v5.5M12 15.5V21M3 12h5.5M15.5 12H21',
+  gem: 'M12 2l7 10-7 10-7-10z',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
+  hull: 'M12 1.5c3 4 4 8 4 13l-2 7h-4l-2-7c0-5 1-9 4-13zM12 7v5',
+  wings: 'M12 8v9M12 9 2 16l1 3 9-4 9 4 1-3z',
+  engine: 'M7 3h10l1 9H6zM8 12l-1 4h10l-1-4M9 18.5v3M12 18.5V23M15 18.5v3',
   daredevil: 'M2 12c4-6 16-6 20 0-4 6-16 6-20 0zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 2v2M12 20v2',
   twins: 'M8 4l4 6-4 6-4-6zM16 8l4 6-4 6-4-6z',
   spite: 'M12 2l2.5 6 6-2-3 5.5 5 3.5-6 1 1 6-5.5-3.5L6.5 22l1-6-6-1 5-3.5-3-5.5 6 2z',
@@ -41,10 +40,3 @@ const DRAWINGS: Record<WeaponId | BonusId | PowerId | PickupKind | CharmId | Par
   shield: 'M12 2.5 20 5.5V12c0 5-3.5 8-8 9.5C7.5 20 4 17 4 12V5.5z',
 };
 export const drawing = (id: string): string => (id in DRAWINGS ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${DRAWINGS[id as WeaponId]}"/></svg>` : '');
-
-/** The town as a skyline. Dark until you light it, one building at a time. */
-const HOUSES: Record<BuildingId, string> = {
-  storm: 'M14 70V34l8-22 8 22v36z', lookout: 'M42 70V46h-5v-8h22v8h-5v24z', bell: 'M66 70V32l10-14 10 14v38z', smith: 'M94 70V50h6V38h7v12h19v20z',
-  observatory: 'M134 70V46a15 15 0 0 1 30 0v24z', wall: 'M172 70V40h7v6h7v-6h7v6h7v-6h7v30z', dock: 'M216 70V26h9v14h32v8h-6v22z',
-};
-export const skyline = (built: readonly BuildingId[], fresh?: BuildingId): string => `<svg viewBox="0 0 272 78" role="img" aria-label="${built.length} of ${TOWN.length} buildings lit">${TOWN.map((b) => `<path class="${built.includes(b.id) ? 'lit' : ''}${b.id === fresh ? ' fresh' : ''}" style="--c:#${b.colour.toString(16)}" d="${HOUSES[b.id]}"/>`).join('')}<path class="ground" d="M0 71h272"/></svg>`;

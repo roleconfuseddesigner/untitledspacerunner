@@ -32,6 +32,8 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
         const near = g.foes.filter((e) => e.d > 15 && e.d < 110 && e.mode !== 'charge').sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y))[0];
         if (near && !want.length) want.push({ x: near.x, y: Math.max(5, near.y), pull: 1.3 * hunt });
       }
+      // Ore, when there is nothing better to point at.
+      if (g instanceof Core && greed && !want.length) for (const m of g.seams) if (m.left > 0 && m.s > g.s + 25 && m.s < g.s + 170) want.push({ x: m.x - m.side * 3, y: m.y, pull: 1.6 * greed });
       // At a parting, some people turn off and some go deeper.
       if (g instanceof Core && g.parting) want.push((g.stage * 0.618) % 1 < turns ? { ...g.parting.ways[0], pull: 6 } : { x: 0, y: 18, pull: 6 });
       for (let i = 0; i < 46; i++) {

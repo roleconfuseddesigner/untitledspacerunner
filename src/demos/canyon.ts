@@ -273,7 +273,7 @@ export class Canyon {
     this.arch = new Crowd(scene, arch(), this.rock, 8, 1000);
     this.boulder = new Crowd(scene, boulder(), this.rock, 60, 480);
     this.trunk = new Crowd(scene, trunk(), this.rock, 60, 380);
-    this.terrace = new Crowd(scene, new Mason(new Rng(41)).column(0, 0, 13.5, [[-34, 0.7], [-9, 0.92], [-3, 0.9], [-2.4, 1.04], [0, 1]], { sides: 8, rough: 0.1 }).geometry(), this.rock, 150, 460);
+    this.terrace = new Crowd(scene, new Mason(new Rng(41)).column(0, 0, 13.5, [[-34, 0.7], [-9, 0.92], [-3, 0.9], [-2.4, 1.04], [0, 1]], { sides: 8, rough: 0.1 }).geometry(), this.rock, 190, 460);
     // Bare and dark: a red top would say danger, and you can't reach these.
     this.sunk = new Crowd(scene, new Mason(new Rng(43)).column(0, 0, 13.5, [[-24, 0.8], [-6, 1], [-1.6, 0.86], [0, 0.5]], { sides: 7, rough: 0.2, grow: 0 }).geometry(), this.rock, 60, 380);
     this.leaf = new Crowd(scene, card(), this.leafLook(), 620, 520);
@@ -383,6 +383,13 @@ export class Canyon {
       const at = vec2(d.x.div(d.y.add(0.35)).mul(0.24), d.y.mul(1.05)) as Shader, streak: Shader = texture(noiseTexture(), at.add(vec2(time.mul(0.0008), 0)));
       const band = smoothstep(0.5, 0.74, streak.r.mul(0.7).add(streak.b.mul(0.34))).mul(smoothstep(0.04, 0.14, d.y)).mul(smoothstep(0.75, 0.3, d.y)) as Shader;
       paint = mix(paint, cloud, band.mul(near.pow(3).mul(0.4).add(0.3)));
+      // The old moon stands over the city, day and night, with what is left of its rings.
+      const moonAt = normalize(vec3(0.4, 0.4, -1)) as Shader, moon = max(dot(d, moonAt), 0) as Shader, face: Shader = texture(noiseTexture(), d.xy.mul(2.6));
+      const shine = smoothstep(-0.1, 0.13, d.x.sub(moonAt.x).negate().add(d.y.sub(moonAt.y).mul(0.5)).add(0.07)) as Shader;
+      paint = mix(paint, mix(high, cloud, face.r.mul(0.35).add(0.62)), smoothstep(0.98955, 0.98985, moon).mul(shine.mul(0.62).add(0.1)));
+      const tilt = d.sub(moonAt) as Shader, across = tilt.x.mul(0.86).add(tilt.y.mul(0.5)) as Shader, up2 = tilt.y.mul(0.86).sub(tilt.x.mul(0.5)) as Shader, orbit = length(vec2(across, up2.mul(4.4))) as Shader;
+      const band2 = smoothstep(0.235, 0.24, orbit).mul(smoothstep(0.275, 0.27, orbit)).add(smoothstep(0.285, 0.288, orbit).mul(smoothstep(0.3, 0.297, orbit)).mul(0.6)) as Shader;
+      paint = mix(paint, cloud, band2.mul(0.34).mul(max(step(up2, 0), smoothstep(0.98985, 0.9895, moon))));
       const disc = smoothstep(0.9905, 0.9916, near) as Shader;
       return mix(paint.add(this.tint.sun.mul(near.pow(50).mul(0.16))), this.tint.sun.mul(1.12), disc);
     })();
@@ -407,12 +414,20 @@ export class Canyon {
     const t = Math.max(0, Math.min(1, (k - 0.3) / 0.7)), dusk = t * t * (3 - 2 * t), to = new THREE.Color();
     for (const key of Object.keys(DUSK) as (keyof Palette)[]) ((this.tint[key] as unknown as { value: THREE.Color }).value).set(this.palette[key]).lerp(to.set(DUSK[key]), dusk * 0.85);
     this.sunAt.value.y = 0.27 - 0.3 * k;
+    this.lamps.value = 0.75 + k * 0.7;
   }
 
   // ---- Planting ----
 
   build(g: Flight, pose: (s: number, x: number, y: number) => Pose): void {
-    const all = [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], rng = new Rng(g.leg * 77 + 5), end = g.length + 950;
+    const all = [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], end = g.length + 950;
+    // Each layer has its own dice. By the city they always fall the same way, so you come home to the place you left.
+    const town = g.verge(0) > 0, seed = town ? 5 : g.leg * 77 + 5;
+    let layer = 0, rng = new Rng(seed);
+    const from = (first: number): number => {
+      rng = new Rng(seed + ++layer * 1009);
+      return town ? -1060 : first;
+    };
     for (const c of all) c.clear();
     const edge = (s: number, by = 16): number => Math.max(...[-by, 0, by].map((d) => g.half(s + d) + g.verge(s + d)));
     const cell = { a: [0, 0.5], b: [0.5, 0.5], bush: [0, 0], vine: [0.5, 0] } as const;
@@ -425,7 +440,7 @@ export class Canyon {
     for (const side of [-1, 1]) {
       const turn = side > 0 ? 0 : Math.PI;
       // The near cliffs: dark, broken, and never quite touching where you fly.
-      for (let s = -50; s < end; s += rng.range(23, 31)) {
+      for (let s = from(-50); s < end; s += rng.range(23, 31)) {
         if (g.inCave(s) > 0.02) continue;
         const pick = Math.floor(rng.next() * 3), k = rng.range(0.85, 1.2), tall = rng.range(0.7, 1.25), x = side * (edge(s) + this.reach[pick]! * k + rng.range(0, 3)), top = [30, 44, 60][pick]! * tall;
         this.crags[pick]!.add(s, pose(s, x, 0), [0, 0, 0], turn + rng.range(-0.1, 0.1), [k, tall, k]);
@@ -440,27 +455,28 @@ export class Canyon {
         }
       }
       // The next row back, taller and paler, seen through the gaps.
-      for (let s = -20; s < end; s += rng.range(48, 74)) {
+      for (let s = from(-20); s < end; s += rng.range(48, 74)) {
         if (g.inCave(s) > 0.02) continue;
         const pick = 1 + Math.floor(rng.next() * 2), k = rng.range(1.5, 2.2), x = side * (edge(s) + 46 + rng.range(0, 36));
         this.crags[pick]!.add(s, pose(s, x, 0), [0, 0, 0], turn + rng.range(-0.5, 0.5), [k, rng.range(1.5, 2.3), k]);
       }
-      for (let s = 40; s < end; s += rng.range(90, 150)) this.spire.add(s, pose(s, side * (edge(s) + rng.range(75, 210)), 0), [0, 0, 0], rng.range(0, 6), [1.2, rng.range(1, 1.7), 1.2]);
+      for (let s = from(40); s < end; s += rng.range(90, 150)) this.spire.add(s, pose(s, side * (edge(s) + rng.range(75, 210)), 0), [0, 0, 0], rng.range(0, 6), [1.2, rng.range(1, 1.7), 1.2]);
       // Ledges that hang out over the way, well above the highest you can fly.
-      for (let s = 130; s < end; s += rng.range(120, 210)) {
+      for (let s = from(130); s < end; s += rng.range(120, 210)) {
         if (g.inCave(s) > 0 || g.inCave(s + 30) > 0 || g.inCave(s - 30) > 0) continue;
         const y = rng.range(72, 86), x = side * (edge(s) + rng.range(-2, 5)), k = rng.range(0.9, 1.3);
         this.shelf.add(s, pose(s, x, y), [0, 0, 0], turn, [k * 1.3, k, k]);
         tree(s, x + side * -3, y, rng.range(1.2, 1.9));
         for (let i = 0; i < 4; i++) sprig(s, [x - side * rng.range(0, 13), y - 12.4, rng.range(-6, 10)], 9, 13, 'vine');
       }
-      for (let s = 60; s < end; s += rng.range(34, 60)) {
+      for (let s = from(60); s < end; s += rng.range(34, 60)) {
         if (g.inCave(s) > 0) continue;
         const big = rng.range(0.8, 3.4);
         this.boulder.add(s, pose(s, side * (edge(s) + rng.range(2, 40)), rng.range(56, 100)), [0, 0, 0], rng.range(0, 6), [big, big * rng.range(1, 1.7), big], [0, 0, 0, 0], rng.range(-0.5, 0.5));
       }
-      for (let s = 30; s < end; s += rng.range(26, 44)) if (g.inCave(s) === 0) this.mist.add(s, pose(s, side * (edge(s) + rng.range(-7, 12)), rng.range(-24, -14)), [0, 0, 0], 0, [rng.range(38, 72), rng.range(18, 34), 1], [0, 0, rng.next(), rng.range(0.45, 0.85)]);
+      for (let s = from(30); s < end; s += rng.range(26, 44)) if (g.inCave(s) === 0) this.mist.add(s, pose(s, side * (edge(s) + rng.range(-7, 12)), rng.range(-24, -14)), [0, 0, 0], 0, [rng.range(38, 72), rng.range(18, 34), 1], [0, 0, rng.next(), rng.range(0.45, 0.85)]);
     }
+    rng = new Rng(seed + 77777);
     // Leaves on what you can hit, too. They soften the top and the underside, and never hide an edge.
     for (const b of g.blocks) {
       const w = g.half(b.s0), from = Math.max(b.x0, -w), to = Math.min(b.x1, w), wide = to - from, some = (): number => from + wide * rng.next(), mid = (b.x0 + b.x1) / 2, { kind = 'rock' } = b;
@@ -493,20 +509,24 @@ export class Canyon {
       }
     }
     // Sunken rock under your flight. It never comes near the lowest you can fly, and it makes speed easy to feel.
-    for (let s = -30; s < end; s += rng.range(9, 17)) {
+    for (let s = from(-30); s < end; s += rng.range(9, 17)) {
       if (g.inCave(s) > 0.02 || g.verge(s) > 4) continue;
       const w = g.half(s), x = rng.range(-w - 4, w + 4), out = Math.abs(x) / w, top = rng.range(-14, -8.5) + out * rng.range(1, 4), k = rng.range(0.25, 0.8);
       this.sunk.add(s, pose(s, x, 0), [0, top, 0], rng.range(0, 6), [k, 1, k * rng.range(0.8, 1.4)]);
     }
     // The town stands on terraces, high over the cloud.
-    for (let s = -40; g.verge(s) > 4 || s < 0; s += 17) for (const side of [-1, 1]) for (const k of [0, 1, 2]) {
+    from(0);
+    if (town) for (let s = -212; g.verge(s) > 4; s += 17) for (const side of [-1, 1]) for (const k of [0, 1, 2]) {
       const w = g.half(s) + 3 + k * 22, r = rng.range(0.95, 1.1);
       this.terrace.add(s + k * 4, pose(s + k * 4, side * (w + 11), 0), [0, k * -0.05 - 0.3, 0], rng.range(0, 6), [r, 1, r]);
       if (rng.next() < 0.5) sprig(s, [side * (w + rng.range(2, 14)), -0.4, rng.range(-6, 6)], rng.range(5, 8), rng.range(2, 3.4), 'bush');
       if (k && rng.next() < 0.3) tree(s, side * (w + rng.range(4, 14)), -0.4, rng.range(0.8, 1.5));
     }
     // The old arches. You fly under every one.
-    for (let s = 700; s < end; s += rng.range(520, 860)) {
+    from(700);
+    for (let s = town ? -860 : 700; s < end; s += rng.range(520, 860)) {
+      // Not over the city: it has its own.
+      if (town && s > -330 && s < 560) continue;
       if ([-60, -20, 0, 20, 60].some((d) => g.inCave(s + d) > 0)) continue;
       const w = edge(s) + 10;
       this.arch.add(s, pose(s, 0, 74 - w * 0.6), [0, 0, 0], rng.range(-0.12, 0.12), [w, w * 0.72, w]);
@@ -568,6 +588,43 @@ export class Canyon {
     // Close to the camera it breaks into spray, so it never hides the ship.
     m.opacityNode = whole.mul(step(speck, smoothstep(5, 17, positionView.z.negate())));
     m.alphaTest = 0.4;
+    return m;
+  }
+  /** How bright the city's windows are, and the one building that is going up: which, and how high it has got. */
+  readonly lamps = uniform(1);
+  readonly rising = { part: uniform(-1), high: uniform(0) };
+  /** The city: worked stone, windows with someone home, and lights of its own. */
+  cityLook(): THREE.NodeMaterial {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false }), own: Shader = attribute('own', 'vec4'), win: Shader = attribute('win', 'vec4');
+    const mine = smoothstep(0.6, 0.4, win.w.sub(this.rising.part).abs()) as Shader, under = this.rising.high.sub(positionWorld.y) as Shader;
+    m.colorNode = Fn(() => {
+      const n = normalize(normalWorld) as Shader, p = positionWorld as Shader, { edge, haze, sun } = this.tint, flat = step(0.72, abs(n.y)) as Shader;
+      const at = mix(vec2(p.x.add(p.z).div(17), p.y.div(21)), p.xz.div(15), flat) as Shader, big: Shader = texture(stoneTexture(), at), fine: Shader = texture(stoneTexture(), at.mul(3.1).add(0.3));
+      const grain = big.r.mul(0.6).add(fine.r.mul(0.4)) as Shader, lit = dot(n, this.key) as Shader, sunny = smoothstep(-0.05, 0.6, lit.add(grain.sub(0.45).mul(0.55))) as Shader;
+      let paint = own.rgb.mul(mix(mix(vec3(0.34, 0.25, 0.4), haze, 0.16) as Shader, mix(vec3(1.05), sun, 0.5) as Shader, sunny)).mul(grain.mul(0.7).add(0.66)) as Shader;
+      paint = paint.add(edge.mul(big.g.mul(0.3).add(fine.g.mul(0.16))).mul(smoothstep(-0.1, 0.6, lit)).mul(0.6)).mul(float(1).sub(big.b.mul(0.4)));
+      // Windows: a few are lit, and the rest are dark glass.
+      const room = win.xy.div(vec2(2.3, 3.3)) as Shader, id = room.floor() as Shader, f = fract(room) as Shader, luck = fract(sin(dot(id.add(win.w.mul(7)), vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader;
+      const pane = step(0.3, f.x).mul(step(f.x, 0.7)).mul(step(0.24, f.y)).mul(step(f.y, 0.76)).mul(step(0.01, win.z)) as Shader, home = step(luck, win.z).mul(pane) as Shader;
+      paint = mix(paint, paint.mul(0.52), pane);
+      const away = length(p.sub(cameraPosition)) as Shader, seen = this.hazed(paint, 60, 900) as Shader;
+      const warm = vec3(1.5, 0.92, 0.5).mul(this.lamps).mul(home).mul(smoothstep(900, 120, away).mul(0.75).add(0.2)) as Shader;
+      const own2 = mix(mix(own.rgb, vec3(1, 0.93, 0.85), 0.3).mul(1.15), seen, smoothstep(150, 1000, away).mul(0.55)) as Shader;
+      return mix(seen.add(warm), own2, own.w).add(vec3(2.4, 1.5, 0.7).mul(smoothstep(3, 0, under)).mul(mine));
+    })();
+    m.opacityNode = mix(float(1), step(0, under), mine);
+    m.alphaTest = 0.5;
+    return m;
+  }
+  /** People, standing with the light behind them. The picture says where the light catches them. */
+  personLook(picture: THREE.Texture): THREE.NodeMaterial {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide, transparent: true }), own: Shader = attribute('own', 'vec4');
+    m.colorNode = Fn(() => {
+      const paint: Shader = texture(picture, vec2((uv() as Shader).x.mul(own.y).add(own.x), (uv() as Shader).y)), { dark, shade, sun, glow } = this.tint;
+      const body = mix(dark.mul(0.55), shade.mul(0.62), paint.g) as Shader;
+      return vec4(body.add(mix(glow, sun, 0.5).mul(paint.r).mul(1.05)).add(vec3(1.7, 1.05, 0.5).mul(paint.b)), paint.a);
+    })();
+    m.alphaTest = 0.04;
     return m;
   }
   /** Cave walls are part of the route, so they borrow the rock. */

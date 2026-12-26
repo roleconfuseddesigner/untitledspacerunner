@@ -1,9 +1,10 @@
 import { gapTo, THINGS, Wild } from './wild';
 import { approach, clamp } from '../sim/maths';
 import { Rng } from '../sim/rng';
-import { Flight, type Block, type Foe, type FoeKind, type LimbId, type Option, type Readout, type Spot, type Traits } from './flight';
-import { ARMOUR, type ArmourId, FEATS, type PartId, PARTS, strikesFor } from './base';
+import { Flight, type Block, type Foe, type FoeKind, type Option, type Readout, type Spot } from './flight';
+import { PLAIN, strikesFor, VOWS, wholeSet, type Slot, type SetId, type Worn } from './frames';
 import { type BuildingId, OPENS } from './town';
+import { HOMEWARD, LIMP, NEAR } from './voyage';
 import { BATTERY, BONUS_SLOTS, BONUSES, type BonusId, type Card, type CharmId, CHARMS, COPIES, EVOLVED, GOLD, LENS, MAGNET, mergeName, mergeText, NOVA, pairKey, PLATING, POWDER, POWER_REST, type PowerId, POWERS, RAM, RUSH, SEEKER, SLOTS, SLOW, TOP, type WeaponId, WEAPONS } from './cards';
 
 // The new core. Shoot a prize to make its number go up, then grab it before it's
@@ -25,10 +26,6 @@ const BOSS = 0.615;
 export const FAR_OFF = 430;
 /** When the drums beat, in seconds. On the last one it is here. */
 export const DRUMS: readonly number[] = [0, 0.7, 1.4, 1.85, 2.2, 2.45, 2.85];
-/** Where each part of a titan sits, how wide to aim, and how much of the titan's health it takes to break. */
-export const LIMBS: Record<LimbId, { x: number; y: number; r: number; share: number; gives: PartId }> = {
-  clawl: { x: -12.5, y: -5, r: 8, share: 0.17, gives: 'claw' }, clawr: { x: 12.5, y: -5, r: 8, share: 0.17, gives: 'claw' }, crown: { x: 0, y: 11.5, r: 7.5, share: 0.17, gives: 'horn' },
-};
 const CHARM_IDS = Object.keys(CHARMS) as CharmId[], STONES = new Set(Object.values(THINGS).map((t) => t.name));
 /** Metres in the first stretch. Later ones grow with your speed. */
 const FIRST = 9200;
@@ -77,6 +74,14 @@ export const short = (n: number): string => {
   return `${i && v < 10 ? Math.max(1, Math.floor(v * 10 + 1e-6) / 10) : Math.round(v)}${units[i]}`;
 };
 export interface Pickup { id: number; kind: PickupKind; x: number; y: number; s: number; count: number; filled: number; pop: number; gone: boolean }
+/** Ore in the cliff. Shoot it, and each piece that comes loose flies to you. */
+export interface Seam { id: number; s: number; x: number; y: number; side: 1 | -1; left: number; filled: number; pop: number }
+export const SEAM = { pieces: 4, reach: 5 } as const;
+/** Something you won, on its way to you. It is already yours: this is only the flight. */
+export interface Drop { kind: 'ore' | 'core'; x: number; y: number; d: number; vx: number; vy: number; vd: number; age: number; wait: number }
+/** Seconds your guns break stone, once a streak of kills sets them alight. */
+export const SURGE = 5;
+
 export interface Ring { x: number; y: number; d: number; wait: number; hit: number[]; wide: number }
 
 export class Core extends Flight {
@@ -104,22 +109,31 @@ export class Core extends Flight {
   fresh: BuildingId | null = null;
   /** The sun is down and you are on your way back. */
   homeward = false;
+  /** You are on your way back because you hit something. */
+  wrecked = false;
   /** Seconds left of the calm after a turn. */
   private lull = 0;
   titans = 0;
-  /** What is left of each titan's claws and crown, 1 down to 0. */
-  readonly shell = new Map<number, { id: LimbId; left: number }[]>();
-  /** Broken off this run. Yours for good, even if you crash. */
-  loot: Record<PartId, number> = { claw: 0, horn: 0, heart: 0 };
-  /** The armour you wear, and the tales you have already made true. Kept by whoever owns the game. */
-  armour: readonly ArmourId[] = [];
+  /** Won this run. Yours for good, even if you crash. */
+  loot = { ore: 0, cores: 0 };
+  seams: Seam[] = [];
+  drops: Drop[] = [];
+  /** How close a run of kills is to setting your guns alight, and how long they burn. */
+  streak = 0;
+  surge = 0;
+  private surgeRest = 0;
+  private breakIn = 0;
+  /** Seconds left of firing faster after a near miss. */
+  private edge = 0;
+  /** The ship you built, and the vows you have already kept. Kept by whoever owns the game. */
+  worn: Worn = PLAIN;
   feats: readonly CharmId[] = [];
-  /** Tales made true in this run, and how far along the rest are. */
+  /** Vows kept in this run, and how far along the rest are. */
   proved: CharmId[] = [];
   deeds: Record<CharmId, number> = { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 };
   private hitBy = new Set<string>();
-  private prowUsed = false;
-  private plateUsed = false;
+  private ploughed = false;
+  private risen = false;
   /** New cards you can still strike out of the deck in this run. */
   strikes = 0;
   /** Everything you have ever evolved or fused, and what is new in this run. Until then a card won't say what comes out. */
@@ -163,7 +177,7 @@ export class Core extends Flight {
   /** Stones sit further apart as you fly faster, but not by as much. So it still gets harder. */
   verge(s: number): number {
     if (!this.homeward && this.stage !== 1) return 0;
-    return 46 * clamp((TOWN_LONG + 40 - s) / 90, 0, 1);
+    return 46 * clamp((s < 0 ? s + 250 : TOWN_LONG + 40 - s) / 90, 0, 1);
   }
   /** The painted lands put living things in your way instead of stones. */
   wild = false;
@@ -172,7 +186,11 @@ export class Core extends Flight {
   protected spread(_s: number): number { return (this.wild ? 1.55 : 1.3) * (this.pacing / 78) ** 0.62; }
   has(b: BuildingId): boolean { return this.town.includes(b); }
   get slots(): number { return SLOTS + (this.has('dock') ? 1 : 0); }
-  get most(): number { return this.has('wall') ? 4 : 3; }
+  /** Whether you wear this piece, and which whole set you wear, if you do. */
+  wears(set: SetId, slot: Slot): boolean { return this.worn[slot] === set; }
+  get whole(): SetId | null { return wholeSet(this.worn); }
+  protected get rollRest(): number { return super.rollRest * (this.wears('kestrel', 'engine') ? 0.5 : 1); }
+  get most(): number { return 3 + (this.has('wall') ? 1 : 0) + (this.wears('bastion', 'hull') ? 1 : 0); }
   /** How far the sun has gone, from 0 at the start to 1 at sunset. */
   get day(): number { return Math.min(1, this.time / DAY); }
   get lastLight(): boolean { return this.time >= LAST_LIGHT && !this.homeward; }
@@ -183,10 +201,19 @@ export class Core extends Flight {
   /** How many times stronger than at the start your guns are. */
   get might(): number { return this.firepower / START; }
   /** Metres a second. It only ever goes up, until you glide home. */
-  protected get swift(): number { return this.homeward ? 90 : this.pacing * (this.slow > 0 ? 0.55 : 1); }
+  protected get swift(): number { return this.homeward ? 112 : this.pacing * (this.slow > 0 ? 0.55 : 1); }
   private get pacing(): number { return 78 + 128 * (this.time / DAY) ** 0.85 + (this.lastLight ? 15 : 0); }
+  /** Everything ready for a run from this seed, with you still on the pad. */
+  board(seed: number): void {
+    this.start(seed);
+    this.phase = 'ready';
+  }
+  /** Out of the city, and it is yours. */
+  away(): void { if (this.phase === 'ready') this.phase = 'running'; }
+  /** Metres a second when you leave the city. */
+  get cruise(): number { return this.pacing; }
   protected get calm(): number { return this.slow > 0 ? 0.35 : 1; }
-  protected get haste(): number { return (1 + (BATTERY[this.bonus('battery') - 1] ?? 0)) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1); }
+  protected get haste(): number { return (1 + (BATTERY[this.bonus('battery') - 1] ?? 0)) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1) * (this.edge > 0 ? 1.35 : 1); }
   /** A quick flip on the spot. */
   get loopTime(): number { return 0.42; }
   protected get swarm(): number { return (1 + this.heat * 0.42) * (this.lull > 0 ? 0.6 : 1) * (this.lastLight ? 1.4 : 1); }
@@ -201,37 +228,12 @@ export class Core extends Flight {
   }
   protected add(kind: FoeKind, x: number, y: number, holds = ''): Foe {
     const e = super.add(kind, x, y, holds);
-    if (kind === 'titan') {
-      e.r = 13;
-      this.shell.set(e.id, (Object.keys(LIMBS) as LimbId[]).map((id) => ({ id, left: 1 })));
-    }
+    if (kind === 'titan') e.r = 13;
     // The first titan is there to be beaten.
     e.max = e.hp *= this.grit * (kind === 'titan' && this.stage === 1 ? 0.75 : 1);
     return e;
   }
   /** Your guns grew, so everything alive is that much weaker to you. */
-  // ---- Breaking a titan ----
-
-  whole(e: Foe): LimbId[] { return (this.shell.get(e.id) ?? []).map((l) => l.id); }
-  protected armed(e: Foe, part: LimbId): boolean { return this.whole(e).includes(part); }
-  strike(e: Foe, damage: number, t: Traits = {}): void {
-    super.strike(e, damage, t);
-    if (e.kind === 'titan') this.chip(e, damage, 'x' in t ? (t as unknown as Spot) : this.me);
-  }
-  /** Whatever part you aim at takes the hit too. So where you fly decides what breaks. */
-  private chip(e: Foe, damage: number, at: { x: number; y: number }): void {
-    const parts = this.shell.get(e.id), l = parts?.find(({ id }) => Math.hypot(at.x - e.x - LIMBS[id].x, at.y - e.y - LIMBS[id].y) < LIMBS[id].r);
-    if (!parts || !l || (l.left -= damage / (e.max * LIMBS[l.id].share)) > 0) return;
-    this.shell.set(e.id, parts.filter((o) => o !== l));
-    const { gives, x, y } = LIMBS[l.id];
-    this.loot[gives]++;
-    this.effects.push({ kind: 'snap', x: e.x + x, y: e.y + y, d: e.d - 4, size: 5, colour: PARTS[gives].colour });
-    this.say(`${PARTS[gives].name} broken off`, true);
-    if (this.fury) this.rush = Math.max(this.rush, 4);
-  }
-  /** The whole set, worn. */
-  get fury(): boolean { return ARMOUR.every((a) => this.armour.includes(a.id)); }
-
   private strengthen(to: number): void {
     const k = this.firepower / to;
     this.firepower = to;
@@ -243,7 +245,7 @@ export class Core extends Flight {
   get done(): number { return clamp(this.s / (this.length * BOSS), 0, 1); }
   get need(): number { return 4 + this.level * 3.4; }
   /** Light you bring home: all you saved, and half of what was still on board. Home by sunset, and it's all of it, twice. */
-  get haul(): number { return Math.floor(this.homeward ? (this.saved + this.carried) * 2 : this.saved + this.carried / 2); }
+  get haul(): number { return Math.floor(this.homeward && !this.wrecked ? (this.saved + this.carried) * 2 : this.saved + this.carried / 2); }
   /** One shield left. */
   get last(): boolean { return this.hull === 1 && !this.homeward; }
   get boss(): Foe | undefined { return this.foes.find((e) => e.kind === 'titan'); }
@@ -266,14 +268,18 @@ export class Core extends Flight {
   }
   protected begin(): void {
     this.hull = this.most;
-    this.gun = { damage: 7, every: 0.12 };
-    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, coming: 0, loot: { claw: 0, horn: 0, heart: 0 }, proved: [], deeds: { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 }, hitBy: new Set(), prowUsed: false, plateUsed: false, strikes: strikesFor(this.feats.length), found: [], struckOut: new Set(), metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
-    this.shell.clear();
+    this.gun = { damage: this.wears('halberd', 'hull') ? 9.3 : 7, every: 0.12 };
+    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, wrecked: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, coming: 0, loot: { ore: 0, cores: 0 }, seams: [], drops: [], streak: 0, surge: 0, surgeRest: 0, breakIn: 0, edge: 0, proved: [], deeds: { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 }, hitBy: new Set(), ploughed: false, risen: false, strikes: strikesFor(this.feats.length), found: [], struckOut: new Set(), metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
     this.reload = { rockets: 0.4, drones: 0, laser: 0.6, lightning: 0.5, blades: 0, wave: 0 };
     this.harden();
     this.stock();
     // What the town gives you comes before the first stone.
     if (this.has('lookout')) this.power = this.need;
+  }
+  /** The Reliquary's wings: you choose your power before anything else happens. */
+  private vowed(): void {
+    if (this.special || !this.wears('reliquary', 'wings')) return;
+    this.show('Choose your double tap', this.some(POWER_IDS.map((id): Card => ({ sort: 'power', id })), this.hand));
   }
   /** Puts the prizes out along this stretch. */
   private stock(): void {
@@ -293,6 +299,102 @@ export class Core extends Flight {
       if (hole && s > this.length * BOSS * 0.45 && s < this.length * BOSS && !this.pickups.some((o) => o.kind === 'double')) Object.assign(p, { kind: 'double', count: 1 });
       this.pickups.push(p);
       if (hole) s = Math.max(s, hole.s);
+    }
+    this.seams = [];
+    for (let s = this.stage === 1 ? TOWN_LONG + 260 : 420, n = 0; s < this.length * BOSS; n++) {
+      // Always out by the wall, and never where a stone would hide it or catch you on the way in.
+      const side = rng.next() < 0.5 ? -1 : 1, x = side * (this.half(s) - 1), y = rng.range(9, 32);
+      if (this.inCave(s) > 0 || this.lane(x - side * 3, y, s, 90, 40) < 1.8) {
+        s += 26;
+        continue;
+      }
+      this.seams.push({ id: n, s, x, y, side, left: SEAM.pieces, filled: 0, pop: 0 });
+      s += rng.range(200, 380);
+    }
+  }
+  /** The seam your gun is pointing at. */
+  get mined(): Seam | null {
+    return this.seams.find((m) => m.left > 0 && m.s - this.s > 5 && m.s - this.s < 150 && Math.hypot(m.x - this.x, m.y - this.y) < SEAM.reach) ?? null;
+  }
+  private dig(m: Seam, damage: number): void {
+    m.filled += damage / (STEP_UP * (1 + this.heat * 0.12) * 0.62);
+    while (m.filled >= 1 && m.left > 0) {
+      m.filled--;
+      m.left--;
+      m.pop = 1;
+      this.loot.ore += this.rate;
+      const at = { x: m.x, y: m.y, d: m.s - this.s };
+      this.fx('chip', at, m.left ? 1 : 2.4);
+      for (let i = 0; i < Math.min(3, this.rate); i++) this.drop('ore', at, -m.side);
+    }
+  }
+  private drop(kind: Drop['kind'], at: Spot, way = 0): void {
+    if (this.drops.length > 40) return;
+    const core = kind === 'core';
+    this.drops.push({ kind, ...at, vx: way * this.rng.range(8, 20) + this.rng.range(-4, 4), vy: this.rng.range(core ? 8 : 4, 16), vd: core ? 10 : this.rng.range(-8, 14), age: 0, wait: core ? 0.9 : 0.3 });
+  }
+  /** Seams give when anything of yours hits them, and what comes loose finds its own way to you. */
+  private mine(dt: number): void {
+    for (const m of this.seams) {
+      const d = m.s - this.s;
+      if (m.left <= 0 || d < 0 || d > 180) continue;
+      m.pop = Math.max(0, m.pop - dt * 5);
+      for (const b of this.shots) if (b.life > 0 && b.d >= d && b.d - b.vd * dt < d + this.speed * dt && Math.hypot(b.x - m.x, b.y - m.y) < SEAM.reach) {
+        b.life = 0;
+        this.dig(m, b.damage);
+      }
+    }
+    this.seams = this.seams.filter((m) => m.s > this.s - 30);
+    for (const o of this.drops) {
+      o.age += dt;
+      const pull = Math.max(0, o.age - o.wait);
+      if (!pull) {
+        o.x += o.vx * dt;
+        o.y += o.vy * dt;
+        // Until it comes to you, it stays where it was won.
+        o.d = Math.max(9, o.d + (o.vd - this.speed * 0.55) * dt);
+        continue;
+      }
+      const k = approach(dt, Math.max(0.035, 0.34 - pull * 0.4));
+      o.x += (this.x - o.x) * k;
+      o.y += (this.y - o.y) * k;
+      o.d += (0 - o.d) * k;
+      if (Math.hypot(o.x - this.x, o.y - this.y, o.d) < 2.2 || pull > 1.4) {
+        o.age = Infinity;
+        this.fx(o.kind === 'core' ? 'relic' : 'gem', this.me, 1, o.kind === 'core' ? 0xffb45a : 0x8ff0e4);
+      }
+    }
+    this.drops = this.drops.filter((o) => o.age < Infinity);
+  }
+  /** A run of kills sets your guns alight: they break stone, and one shield mends. */
+  private blaze(dt: number): void {
+    this.surge = Math.max(0, this.surge - dt);
+    this.surgeRest = Math.max(0, this.surgeRest - dt);
+    this.streak = Math.max(0, this.streak - dt * 0.06);
+    if (this.surge <= 0) return;
+    if ((this.breakIn -= dt) > 0) return;
+    this.breakIn = 0.07;
+    let next: Block | null = null;
+    for (const b of this.blocks) {
+      const away = b.s0 - this.s;
+      if (away < 6 || away > 120 || (next && b.s0 > next.s0) || this.smashed.has(b.id) || b.cleared || !THINGS[b.kind ?? 'rock'].breaks) continue;
+      if (gapTo(b, this.x, this.y, (b.s0 + b.s1) / 2) < 7) next = b;
+    }
+    if (!next) return;
+    this.smashed.add(next.id);
+    this.fx('crumble', { x: clamp(this.x, next.x0, next.x1), y: clamp(this.y, next.y0, next.y1), d: next.s0 - this.s }, 8);
+  }
+  private stoke(by: number): void {
+    if (this.surge > 0 || this.surgeRest > 0 || this.homeward) return;
+    this.streak += by / (6.5 * this.swarm * (this.wears('halberd', 'engine') ? 0.67 : 1));
+    if (this.streak < 1) return;
+    this.streak = 0;
+    this.surge = SURGE * (this.whole === 'halberd' ? 2 : 1);
+    this.surgeRest = this.surge + 22;
+    this.fx('surge', this.me, 1, 0xffa63a);
+    if (this.hull < this.most) {
+      this.hull++;
+      this.fx('mend', this.me, 1, PICKUPS.shield.colour);
     }
   }
   private prize(id: number, kind: PickupKind, x: number, y: number, s: number): Pickup { return { id, kind, x, y, s, count: kind !== 'double' && this.bonus('twins') ? 2 : 1, filled: 0, pop: 0, gone: false }; }
@@ -334,11 +436,12 @@ export class Core extends Flight {
   /** Straight ahead, always. Only the Seeker bonus bends it. */
   protected fire(): boolean {
     const p = this.lined, n = this.barrels, curve = SEEKER[this.bonus('seeker') - 1], pierce = LENS[this.bonus('lens') - 1] ?? 0;
-    if (this.shots.length > 160 || (!p && !this.foes.some((e) => e.d < 150))) return false;
+    if (this.shots.length > 160 || (!p && !this.mined && this.surge <= 0 && !this.foes.some((e) => e.d < 150))) return false;
     for (let i = 0; i < n; i++) this.shots.push({
-      x: this.x + (i - (n - 1) / 2) * 0.8, y: this.y, d: 2, vx: 0, vy: 0, vd: 270, damage: this.gun.damage / n, life: 0.62, colour: p ? PICKUPS[p.kind].colour : 0xffe6b0,
+      x: this.x + (i - (n - 1) / 2) * 0.8, y: this.y, d: 2, vx: 0, vy: 0, vd: 270, damage: this.gun.damage / n, life: 0.62, colour: this.surge > 0 ? 0xffa63a : p ? PICKUPS[p.kind].colour : 0xffe6b0,
       hit: [], homing: !!curve && !p, ...curve, pierce, wide: KIND,
     });
+    if (this.wears('halberd', 'wings')) for (const side of [-1, 1]) this.shots.push({ x: this.x + side * 5, y: this.y, d: 1, vx: 0, vy: 0, vd: 270, damage: this.gun.damage * 0.4, life: 0.6, colour: 0xff9a6a, hit: [], homing: false, pierce, wide: KIND });
     return true;
   }
   /** What one step of a firepower prize adds. It grows with the clock, so falling behind never locks you out. */
@@ -400,6 +503,7 @@ export class Core extends Flight {
   protected killed(e: Foe): void {
     this.power += e.kind === 'mite' ? 0.8 : 2;
     this.deed('magpie');
+    this.stoke(e.kind === 'mite' ? 0.6 : e.kind === 'titan' ? 6 : 1);
     if (this.bonus('magpie') && this.deeds.magpie % 150 === 0 && this.hull < this.most) {
       this.hull++;
       this.fx('mend', this.me, 1, PICKUPS.shield.colour);
@@ -409,7 +513,8 @@ export class Core extends Flight {
     if (burst && e.kind !== 'titan') this.blast(e, burst.wide, burst.damage, {}, e);
     if (e.kind !== 'titan') return;
     this.titans++;
-    this.loot.heart++;
+    this.loot.cores++;
+    this.drop('core', e);
     if (this.hull === 1) this.deed('stand');
     if (!this.foes.some((o) => o !== e && o.kind === 'titan' && o.hp > 0)) this.over = 1.2;
   }
@@ -420,10 +525,19 @@ export class Core extends Flight {
     for (const e of this.foes) Object.assign(e, { mode: 'charge', vx: Math.sign(e.x || 1) * 45, vy: 70, vd: 40, timer: 9 });
     this.bullets = [];
     for (const side of this.heat < 3 ? [0] : [-1, 1]) {
-      // Far off and high up, so you see it long before it can touch you.
       const e = this.add('titan', side * 13, 26);
-      Object.assign(e, { d: FAR_OFF, y: 78, timer: DRUMS.at(-1)! + 1.2 });
+      Object.assign(e, { timer: DRUMS.at(-1)! + 1.2 });
+      this.climb(e, 0);
     }
+  }
+  /** It comes up behind the cliff, over the top, and down into your way. `t` runs from 0 to 1. */
+  private climb(e: Foe, t: number): void {
+    const side = Math.sign(e.ox) || (e.id % 2 ? 1 : -1), far = this.half(this.s + 200) + 34, up = clamp(t / 0.42, 0, 1), over = clamp((t - 0.56) / 0.44, 0, 1), k = over * over * (3 - 2 * over);
+    e.x = side * far * (1 - k) + e.ox * k;
+    // Hand over hand: it rises in heaves, and stops at the top to look at you.
+    e.y = (-24 + 98 * (up - Math.sin(up * Math.PI * 4) / 26)) * (1 - k) + e.oy * k + Math.sin(k * Math.PI) * 12;
+    e.d = 250 - 60 * up - 110 * k;
+    e.vx = e.vy = e.vd = 0;
   }
   /** The lands you can turn off to. Your town opens more. */
   get lands(): number[] { return LANDS.map((_, i) => i).filter((i) => !OPENS[i] || this.has(OPENS[i])); }
@@ -460,7 +574,8 @@ export class Core extends Flight {
     } else {
       this.deep++;
     }
-    this.prowUsed = false;
+    this.ploughed = false;
+    this.surge = 0;
     this.parting = null;
     this.rings = [];
     this.whirls = [];
@@ -479,17 +594,31 @@ export class Core extends Flight {
     this.homeward = true;
     this.parting = null;
     this.over = 0;
-    Object.assign(this, { land: 0, rings: [], whirls: [], pickups: [], s: 0 });
-    this.clear = TOWN_LONG + 900;
-    this.length = TOWN_LONG + 800;
+    this.homestretch(HOMEWARD);
+    this.safe = 99;
+    this.effects.push({ kind: 'stage', ...this.me, size: 9 });
+    this.say('Sunset', true);
+  }
+
+  /** The last of the canyon, the city at the end of it, and nothing in the way. The pad is at 0. */
+  private homestretch(s: number): void {
+    Object.assign(this, { land: 0, rings: [], whirls: [], drones: [], beam: 0, surge: 0, coming: 0, special: null, parting: null, blame: null });
+    this.clear = this.length = 0;
     this.onward();
+    this.s = s;
     this.blocks = [];
     this.holes = [];
     this.caves = [];
     this.pickups = [];
-    this.safe = 99;
-    this.effects.push({ kind: 'stage', ...this.me, size: 9 });
-    this.say('Sunset', true);
+    this.seams = [];
+    this.drops = [];
+  }
+  /** After a fall: out of the cloud, smoking, with home in sight. Whoever owns the game flies you in from here. */
+  limp(): void {
+    this.homeward = this.wrecked = true;
+    this.phase = 'ready';
+    this.homestretch(LIMP.s);
+    Object.assign(this, { x: 0, y: LIMP.y, vx: 0, vy: 0, speed: 96, hull: 1 });
   }
 
   // ---- Cards ----
@@ -690,8 +819,8 @@ export class Core extends Flight {
 
   protected hurt(by: string, from: Spot): void {
     if (this.safe > 0 || this.phase !== 'running') return;
-    if (this.armour.includes('prow') && !this.prowUsed && STONES.has(by)) {
-      this.prowUsed = true;
+    if (this.wears('bastion', 'wings') && !this.ploughed && STONES.has(by)) {
+      this.ploughed = true;
       this.safe = 1;
       return this.fx('mend', this.me, 1, 0xffc890);
     }
@@ -702,14 +831,14 @@ export class Core extends Flight {
     this.hitBy.add(by);
     if (this.hitBy.size > this.deeds.spite) this.deed('spite');
     if (this.bonus('spite')) this.sweep(70, CHARMS.spite.colour);
-    if (this.hull <= 0 && this.armour.includes('plate') && !this.plateUsed) {
-      this.plateUsed = true;
+    if (this.hull <= 0 && this.whole === 'bastion' && !this.risen) {
+      this.risen = true;
       this.hull = 1;
       this.sweep(90, 0xff5a6e);
     }
     this.mend = 0;
     // Long enough to get clear, so one mistake never costs two shields.
-    this.safe = 1.9;
+    this.safe = this.wears('bastion', 'engine') ? 3.8 : 1.9;
     this.blame = { x: clamp(from.x, this.x - 4, this.x + 4), y: clamp(from.y, this.y - 4, this.y + 4), d: 0, by, left: 1.4 };
     if (this.hull <= 0) this.die();
   }
@@ -717,15 +846,16 @@ export class Core extends Flight {
     const { special } = this;
     if (!special || this.ready < 1 || this.homeward) return false;
     this.ready = 0;
-    const { id, n } = special, { colour } = POWERS[id];
+    const { id, n } = special, { colour } = POWERS[id], twice = this.whole === 'reliquary' ? 2 : 1;
     this.fx('power', this.me, n, colour);
+    if (this.wears('reliquary', 'engine')) this.bullets = [];
     if (id === 'ram') {
-      this.boost = RAM[n - 1]!;
+      this.boost = RAM[n - 1]! * twice;
       this.safe = Math.max(this.safe, this.boost + 0.2);
     } else if (id === 'nova') {
-      this.sweep(NOVA[n - 1]!, colour);
-    } else if (id === 'rush') this.rush = RUSH[n - 1]!;
-    else this.slow = SLOW[n - 1]!;
+      this.sweep(NOVA[n - 1]! * twice, colour);
+    } else if (id === 'rush') this.rush = RUSH[n - 1]! * twice;
+    else this.slow = SLOW[n - 1]! * twice;
     return true;
   }
   /** Clears every shot and hits everything in sight. */
@@ -734,21 +864,23 @@ export class Core extends Flight {
     this.effects.push({ kind: 'burst', ...this.me, d: 26, size: 24, colour }, { kind: 'burst', ...this.me, d: 60, size: 34, colour });
     for (const e of this.foes) if (e.d < 135) this.strike(e, damage);
   }
-  /** One more step towards making a tale true. It counts from this moment on. */
+  /** One more step towards keeping a vow. It counts from this moment on. */
   private deed(id: CharmId): void {
-    const f = FEATS.find((o) => o.id === id)!;
+    const f = VOWS.find((o) => o.id === id)!;
     if (++this.deeds[id] !== f.need || this.feats.includes(id)) return;
     this.proved.push(id);
   }
   protected trick(kind: string): void {
     if (kind === 'near') {
       this.deed('daredevil');
+      if (this.wears('kestrel', 'hull')) this.edge = 2;
       if (this.bonus('daredevil')) this.ready = Math.min(1, this.ready + 0.12);
     }
     if (kind === 'roll') {
       this.deed('comet');
       if (this.bonus('comet')) this.blast({ ...this.me, d: 42 }, 13, 60);
-      if (this.armour.includes('wings')) {
+      if (this.whole === 'kestrel' && this.slow <= 0) this.slow = 0.6;
+      if (this.wears('kestrel', 'wings')) {
         const by = (o: Spot): boolean => o.d > -3 && o.d < 36 && Math.abs(o.x - this.x) < 17 && Math.abs(o.y - this.y) < 9;
         for (const e of this.foes) if (by(e)) this.strike(e, 45);
         for (const b of this.bullets) if (by(b)) b.life = 0;
@@ -766,7 +898,7 @@ export class Core extends Flight {
   protected tick(dt: number): void {
     this.lull = Math.max(0, this.lull - dt);
     if (this.homeward) {
-      if (this.s >= TOWN_LONG) this.phase = 'won';
+      if (this.s >= NEAR) this.phase = 'won';
       return;
     }
     const before = this.time - dt;
@@ -779,8 +911,9 @@ export class Core extends Flight {
     this.metres += this.speed * dt;
     this.rush = Math.max(0, this.rush - dt);
     this.slow = Math.max(0, this.slow - dt);
+    this.edge = Math.max(0, this.edge - dt);
     if (this.special && !this.rush && !this.slow && !this.boost && this.ready < 1) {
-      this.ready = Math.min(1, this.ready + dt / POWER_REST[this.special.n - 1]!);
+      this.ready = Math.min(1, this.ready + (dt * (this.wears('reliquary', 'hull') ? 1.5 : 1)) / POWER_REST[this.special.n - 1]!);
       // The ship itself tells you, so you never have to look for it.
       if (this.ready >= 1) this.fx('ready', this.me, 1, POWERS[this.special.id].colour);
     }
@@ -794,11 +927,20 @@ export class Core extends Flight {
       this.coming += dt;
       for (const t of DRUMS) if (t > was && t <= this.coming) this.fx(t === last ? 'titan' : 'drum', { x: this.x, y: this.y + 6, d: 60 }, 0.5 + t / last);
       this.foes = this.foes.filter((e) => e.kind === 'titan' || e.y < 75);
+      for (const e of this.foes) if (e.kind === 'titan') {
+        this.climb(e, Math.min(1, this.coming / last));
+        // It is not here yet, so nothing can hurt it.
+        e.hp = e.max;
+        if (this.coming >= last) this.fx('slam', { x: e.x, y: e.y - 10, d: e.d }, 9, 0xd8a08a);
+        else if (this.rng.next() < dt * 14) this.fx('rubble', { x: e.x, y: e.y - 8, d: e.d }, 1);
+      }
       if (this.coming > last) this.coming = 0;
     }
     this.breath = Math.max(0, this.breath - dt);
     if (this.blame && (this.blame.left -= dt) <= 0) this.blame = null;
     this.prizes(dt);
+    this.mine(dt);
+    this.blaze(dt);
     this.arms(dt);
     for (const l of this.links) l.rest = Math.max(0, l.rest - dt);
     const { parting } = this;
@@ -806,6 +948,8 @@ export class Core extends Flight {
       if (this.s >= parting.s) this.onto(parting.ways.find((w) => Math.hypot(w.x - this.x, w.y - this.y) < TURN) ?? null);
     } else if ((this.over > 0 && (this.over -= dt) <= 0) || this.s > this.length - PARTING - 60) this.part(!this.boss);
     if (this.phase !== 'running' || this.parting) return;
+    if (this.stage === 1 && !this.special && this.s > TOWN_LONG * 0.5) this.vowed();
+    if (this.phase !== 'running') return;
     if (this.power >= this.need && this.breath <= 0 && this.over <= 0 && this.coming === 0) this.levelUp();
   }
 
@@ -842,12 +986,12 @@ export class Core extends Flight {
       for (const x of this.beams) {
         for (const e of this.foes) if (e.d > 2 && e.d < 130 && Math.hypot(e.x - x, e.y - this.y) < e.r + 1.3) {
           e.hp -= 85 * this.heft('laser') * dt;
-          if (e.kind === 'titan') this.chip(e, 85 * this.heft('laser') * dt, { x, y: this.y });
           e.flash = 1;
           this.landed('laser', e);
           if (this.rng.next() < dt * 20) this.fx('hit', e, 1);
         }
         for (const p of this.pickups) if (!p.gone && p.s > this.s && p.s < this.s + 130 && Math.hypot(p.x - x, p.y - this.y) < 4) this.feed(p, 60 * dt);
+        for (const m of this.seams) if (m.left > 0 && m.s > this.s && m.s < this.s + 130 && Math.hypot(m.x - x, m.y - this.y) < SEAM.reach) this.dig(m, 60 * dt);
       }
     }
     if (due('lightning', 1)) for (let i = 0; i < (this.gold('lightning') ? 2 : 1); i++) this.jump({ ...me, d: 2 + i * 45 }, this.shown('lightning'));
@@ -857,7 +1001,6 @@ export class Core extends Flight {
     for (const b of [...this.blades, ...this.whirls]) {
       for (const e of this.foes) if (Math.hypot(e.x - b.x, e.y - b.y, e.d - b.d) < e.r + (this.gold('blades') ? 5.2 : 2.6)) {
         e.hp -= 95 * this.heft('blades') * dt;
-        if (e.kind === 'titan') this.chip(e, 95 * this.heft('blades') * dt, b);
         e.flash = 1;
         if (this.rng.next() < dt * 24) this.fx('hit', e, 1);
         this.landed('blades', e);
@@ -909,8 +1052,7 @@ export class Core extends Flight {
 
   readout(): Readout { return { lives: this.hull, most: this.most, big: '', small: '', timer: 0, target: 0 }; }
   ending(): string {
-    const t = `${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`, n = this.titans;
-    if (this.homeward) return `Home by sunset${n ? `, ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}. All your light, doubled`;
-    return `${this.lastHit} got you after ${t}${n ? `. ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}`;
+    const n = this.titans, t = `${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`;
+    return `${this.homeward && !this.wrecked ? 'Home with the sun' : t}${n ? `, ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}`;
   }
 }

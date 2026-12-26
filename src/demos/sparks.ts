@@ -9,6 +9,7 @@ import type { Route } from './route';
 
 interface Bit { kind: number; streak: boolean; x: number; y: number; s: number; vx: number; vy: number; vs: number; age: number; life: number; from: number; to: number; colour: Light; seed: number }
 const HOT = light(0xff7a30, 3), CREAM = light(0xffe6b0, 2.6), RED = light(0xff2a48, 3.4), ICE = light(0xaef0ff, 3), GOLD = light(0xffc04a, 3), WHITE = light(0xfff2e0, 3);
+const ORE = light(0x8ff0e4, 2.2);
 
 export class Sparks {
   shake = 0;
@@ -64,7 +65,7 @@ export class Sparks {
         }
       } else if (e.kind === 'blast' || e.kind === 'crush' || e.kind === 'slam') {
         this.boom(x, y, s, e.kind === 'slam' ? 5 : Math.max(2, e.size * 0.8), fly, c ?? GOLD, e.d < 16);
-        this.shake = Math.min(1.2, this.shake + 0.22);
+        this.shake = Math.min(1.35, this.shake + (e.size > 6 ? 1.2 : 0.22));
       } else if (e.kind === 'smash') {
         this.spray(x, y, s, 30, 34, CREAM, g.speed * 0.7, 0.6);
         this.bit(CARD.ring, x, y, s, 0.3, 2, 14, CREAM, g.speed);
@@ -105,6 +106,25 @@ export class Sparks {
         this.bit(CARD.ring, x, y, s, 0.55, 1.4, 9, c ?? WHITE, g.speed);
         this.bit(CARD.glow, x, y, s - 1, 0.5, 9, 3, c ?? WHITE, g.speed);
         this.spray(x, y, s, 16, 15, c ?? WHITE, g.speed, 0.5);
+      } else if (e.kind === 'chip') {
+        this.spray(x, y, s, 7 + e.size * 7, 22, ORE, g.speed * 0.3, 0.5);
+        this.bit(CARD.ring, x, y, s, 0.3, 1, 2 + e.size * 2.4, ORE, 0);
+      } else if (e.kind === 'gem') {
+        this.bit(CARD.star, x, y, s + 1, 0.22, 2.6, 0.5, ORE, g.speed);
+      } else if (e.kind === 'relic') {
+        this.bit(CARD.ring, x, y, s + 1, 0.55, 1, 11, c ?? GOLD, g.speed + 8);
+        this.spray(x, y, s, 26, 24, c ?? GOLD, g.speed, 0.7);
+        this.flash = Math.max(this.flash, 0.4);
+      } else if (e.kind === 'crumble') {
+        this.boom(x, y, s, 4.5, 0, GOLD, e.d < 22);
+        for (let i = 0; i < 4; i++) this.bit(CARD.smoke, x + (this.any() - 0.5) * 12, y + (this.any() - 0.5) * 9, s, 0.9, 5, 13, [0.42, 0.26, 0.28], 0, (this.any() - 0.5) * 9, -8 - this.any() * 14);
+        this.shake = Math.min(1.1, this.shake + 0.34);
+      } else if (e.kind === 'rubble') this.bit(CARD.smoke, x + (this.any() - 0.5) * 26, y + (this.any() - 0.5) * 12, s, 1.1, 6, 16, [0.5, 0.32, 0.34], 0, (this.any() - 0.5) * 8, -10);
+      else if (e.kind === 'surge') {
+        for (let i = 0; i < 3; i++) this.bit(CARD.ring, x, y, s + 2, 0.45 + i * 0.1, 2, 16 + i * 10, c ?? GOLD, g.speed + 20 + i * 45);
+        this.spray(x, y, s + 2, 44, 40, c ?? GOLD, g.speed + 25, 0.7);
+        this.flash = 0.5;
+        this.shake = Math.max(this.shake, 0.7);
       } else if (e.kind === 'power') {
         for (let i = 0; i < 3; i++) this.bit(CARD.ring, x, y, s + 2, 0.45 + i * 0.12, 2, 26 + i * 16, c ?? WHITE, g.speed + 30 + i * 60);
         this.spray(x, y, s + 3, 40, 46, c ?? WHITE, g.speed + 30, 0.6);

@@ -15,7 +15,7 @@ import { THINGS } from './wild';
 export interface Mood { sky: number; high: number; sun: number; near: number; rock: number; dark: number; floor: number; glint: number }
 /** What every land turns into once the sun is down. Edges stay bright, so stone always reads. */
 const NIGHT: Mood = { sky: 0x3a2468, high: 0x08081f, sun: 0xff6a4a, near: 0x7a3a6c, rock: 0x33285e, dark: 0x100e2e, floor: 0x2a2458, glint: 0xffc89a };
-const EVERY = 4, AHEAD = 1000, BEFORE = 80;
+const EVERY = 4, AHEAD = 1000, BEFORE = 1200;
 const ROWS = [0, 5, 12, 21, 32, 46, 64] as const;
 
 /** Where the middle of the route runs, in metres. */
@@ -148,6 +148,8 @@ export class Route {
   }
 
   spot(s: number, x: number, y: number): Vec3 { return this.path.spot(s, x, y); }
+  /** The painter of this land, for the city and the people in it. */
+  get painter(): Canyon | null { return this.canyon; }
   thin(on: boolean): void { this.canyon?.thin(on); }
   turn(s: number): number { return Flight.heading(s); }
   /** The rock of a painted land, for anything else built there. */

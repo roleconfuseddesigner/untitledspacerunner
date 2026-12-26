@@ -67,7 +67,7 @@ describe('The new core', () => {
       expect(g.hull).toBe(2 - i);
     }
     expect(g.phase).toBe('lost');
-    expect(g.ending()).toContain('An enemy shot');
+    expect(g.lastHit).toBe('An enemy shot');
   });
   it('shoots straight ahead, until you find the Seeker', () => {
     const shot = (seek: number): { x: number; hits: boolean } => {

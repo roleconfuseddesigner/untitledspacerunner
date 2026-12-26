@@ -33,8 +33,6 @@ export const TRAITS: Record<Trait, { name: string; colour: number }> = {
   bomb: { name: 'Bomb', colour: 0x7dffb0 }, wind: { name: 'Wind', colour: 0xd9c8ff },
 };
 
-/** The parts of a titan that can break off. */
-export type LimbId = 'clawl' | 'clawr' | 'crown';
 export type FoeKind = 'mite' | 'gunner' | 'ram' | 'jailer' | 'titan';
 export interface Foe {
   id: number; kind: FoeKind; x: number; y: number; d: number; vx: number; vy: number; vd: number;
@@ -136,6 +134,8 @@ export abstract class Flight {
   protected caveAt: readonly number[] = [0.3, 0.62];
   /** Metres before the first stone. */
   protected clear = 300;
+  /** Seconds until you can flick again. */
+  protected get rollRest(): number { return ROLL.rest; }
   /** Seconds a loop takes. */
   get loopTime(): number { return LOOP.time; }
   /** How fast your own gun fires, and how fast everything else moves. */
@@ -198,7 +198,7 @@ export abstract class Flight {
     if (this.rest.roll > 0) return;
     this.rolling = ROLL.time;
     this.rollWay = { x: Math.sign(x) || 1, y: 0 };
-    this.rest.roll = ROLL.rest;
+    this.rest.roll = this.rollRest;
     this.safe = Math.max(this.safe, ROLL.time + 0.08);
     this.fx('roll', this.me, 1);
     this.trick('roll');
@@ -338,7 +338,7 @@ export abstract class Flight {
     this.tick(dt);
     for (const e of this.foes) if (e.hp <= 0) this.kill(e);
     this.foes = this.foes.filter((e) => e.hp > 0 && e.d > -14);
-    if (this.phase === 'running' && this.s >= this.length) this.phase = 'won';
+    if (this.phase === 'running' && this.length > 0 && this.s >= this.length) this.phase = 'won';
   }
 
   private fly(dt: number): void {
@@ -539,13 +539,10 @@ export abstract class Flight {
       // Two clear attacks, in turn: a fan with gaps, then a ring with a hole.
       e.timer = 1.7;
       const turn = Math.floor(e.age / 1.7) % 4;
-      // Claws throw the fan and the crown throws the ring, so what you break stops shooting.
-      if (turn < 3) { for (let i = -3; i <= 3; i++) if (i === 0 || this.armed(e, i < 0 ? 'clawl' : 'clawr')) this.spit(e, i * 9, turn === 1 ? Math.abs(i) * 3 : 0);
-      } else if (this.armed(e, 'crown')) for (let i = 0; i < 14; i++) if (i % 7 !== Math.floor(e.age) % 7) this.spit(e, Math.cos(i * 0.449) * 10, Math.sin(i * 0.449) * 10);
+      if (turn < 3) { for (let i = -3; i <= 3; i++) this.spit(e, i * 9, turn === 1 ? Math.abs(i) * 3 : 0);
+      } else for (let i = 0; i < 14; i++) if (i % 7 !== Math.floor(e.age) % 7) this.spit(e, Math.cos(i * 0.449) * 10, Math.sin(i * 0.449) * 10);
     } else e.timer = 1;
   }
-  /** Whether a titan still has the part that makes this attack. */
-  protected armed(_e: Foe, _part: LimbId): boolean { return true; }
   private spit(e: Foe, ox: number, oy: number): void {
     const v = this.sting, t = e.d / v;
     this.bullets.push({ x: e.x, y: e.y, d: e.d - e.r, vx: (this.x + ox - e.x) / t, vy: (this.y + oy - e.y) / t, vd: -v, life: 3.2, near: false });

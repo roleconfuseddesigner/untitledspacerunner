@@ -34,10 +34,8 @@
 .demos section { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: calc(var(--top) + 20px) calc(var(--right) + 20px) calc(var(--bottom) + 20px) calc(var(--left) + 20px); background: rgb(var(--dusk) / 74%); }
 .demos section h1, .demos section h2 { margin: 0; font-size: 34px; font-weight: 800; line-height: 1.12; letter-spacing: -0.02em; }
 .demos section p { margin: 0 0 8px; font-size: 18px; line-height: 1.4; }
-.demos #menu { background: linear-gradient(#5a3a6a, #2a1c40); }
 .demos #list, .demos #ask > div { display: flex; flex-direction: column; gap: 10px; }
 .demos section button, .demos section a { display: block; width: 100%; min-height: 52px; padding: 12px 16px; text-align: left; color: #fff; background: rgb(255 255 255 / 10%); border-left: 5px solid var(--c, rgb(255 255 255 / 45%)); font-size: 18px; font-weight: 650; text-decoration: none; cursor: pointer; }
-.demos section button:active:not(.card, .who, #strike, #back, #again) { background: rgb(255 255 255 / 22%); }
 .demos section button strong { display: block; font-size: 22px; font-weight: 800; line-height: 1.25; }
 .demos section button span { display: block; margin-top: 2px; font-size: 17px; font-weight: 500; line-height: 1.35; }
 .demos section a { min-height: 44px; padding: 8px 16px; }
@@ -59,12 +57,6 @@
 .demos #tags b svg { width: 0.72em; height: 0.72em; color: var(--c); filter: drop-shadow(0 1px 1px rgb(var(--dusk) / 95%)); }
 .demos #tags b.most { color: #ffe9a0; }
 .demos svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.demos #list button { background: #fff; color: #2a1c40; border-left-width: 0; text-align: center; }
-.demos #list button strong { font-size: 27px; }
-.demos #older { min-height: 44px; text-align: center; border: 0; background: none; font-size: 17px; }
-.demos #look { display: flex; align-items: center; justify-content: center; min-height: 50px; margin-top: 10px; font-size: 18px; font-weight: 700; color: #fff; text-decoration: none; background: rgb(255 255 255 / 12%); }
-.demos #demos button, .demos #past a { min-height: 44px; padding: 7px 16px; margin-bottom: 6px; }
-.demos #demos button strong { font-size: 18px; }
 
 @keyframes rise { from { transform: scaleY(0); fill: #fff; } }
 
