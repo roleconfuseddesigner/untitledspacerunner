@@ -48,6 +48,9 @@ const DEALS: Scene[][] = [
   ['geysers', 'islands', 'worm', 'geysers', 'headland', 'ridge', 'gate', 'islands', 'fall'],
   ['worm', 'trees', 'fall', 'log', 'geysers', 'trees', 'bridge', 'ridge', 'worm'],
   ['islands', 'gate', 'worm', 'bridge', 'islands', 'headland', 'log', 'geysers'],
+  // The Drowned City, then the Standing Storm.
+  ['bridge', 'gate', 'fall', 'headland', 'islands', 'log', 'gate'],
+  ['bridge', 'islands', 'gate', 'ridge', 'headland', 'log'],
 ];
 const CAVE: Scene[] = ['headland', 'ridge', 'teeth'];
 

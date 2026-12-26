@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, color, exp, float, Fn, length, max, mix, positionLocal, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, attribute, color, exp, float, Fn, length, max, mix, positionLocal, positionView, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import type { Vec3 } from '../sim/track';
 import { PALETTE } from './look';
 import { noiseTexture } from './noise';
@@ -80,8 +80,10 @@ export class Trail {
       const body = smoothstep(0.02, 0.1, inside), mid = smoothstep(0.42, 0.48, inside), core = smoothstep(0.8, 0.86, inside.add(cooling.mul(0.4)));
       const paint = mix(mix(color(0xcf6470), color(0xff9c90), mid), mix(color(0xffc8b8), vec3(1.7, 1.35, 1.2), cooling), core);
       const glow = exp(max(abs(x).sub(0.2), 0).mul(-4)).mul(cooling).mul(0.5);
-      const gone = smoothstep(14, 34, back.add(lick.r.sub(0.5).mul(16))).oneMinus();
-      return vec4(paint, max(body.mul(gone).mul(0.9), glow));
+      const gone = smoothstep(11, 27, back.add(lick.r.sub(0.5).mul(13))).oneMinus();
+      // It thins out right in front of your eyes, so it never hides the way.
+      const clear = smoothstep(3, 9, positionView.z.negate());
+      return vec4(paint, max(body.mul(gone).mul(0.9), glow).mul(clear));
     })();
     return m;
   }

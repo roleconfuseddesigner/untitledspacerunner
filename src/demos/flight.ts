@@ -40,6 +40,8 @@ export interface Foe {
   burn: number; chill: number; frozen: number; wet: number; flash: number; aim: { x: number; y: number };
   /** What it carries, in demos where that matters. */
   holds: string;
+  /** Nothing can hurt it while this is set. */
+  shut?: boolean;
 }
 const FOES: Record<FoeKind, { hp: number; r: number; name: string }> = {
   mite: { hp: 14, r: 1.7, name: 'A dart' }, gunner: { hp: 46, r: 2.4, name: 'A gunner' }, ram: { hp: 56, r: 2.5, name: 'A charger' },
@@ -169,6 +171,11 @@ export abstract class Flight {
   protected looped(): void { /* Only some demos use the loop. */ }
   protected landed(_by: string, _e: Foe): void { /* A shot from something named has hit. */ }
   protected killed(_e: Foe): void { /* As above. */ }
+  protected steered(_e: Foe, _dt: number): boolean { return false; }
+  /** Whether this enemy knows where you are. */
+  protected sees(_e: Foe): boolean { return true; }
+  /** How far your shots reach, from 0 to 1. */
+  protected get reach(): number { return 1; }
   protected trick(_kind: string, _at?: Spot): void { /* As above. */ }
   protected abstract spawn(wave: number): void;
   abstract readout(): Readout;
@@ -334,8 +341,10 @@ export abstract class Flight {
     this.time += dt;
     this.fly(dt);
     this.stone();
+    const shut = this.foes.filter((e) => e.shut).map((e) => [e, e.hp] as const);
     this.fight(dt);
     this.tick(dt);
+    for (const [e, hp] of shut) e.hp = Math.max(e.hp, hp);
     for (const e of this.foes) if (e.hp <= 0) this.kill(e);
     this.foes = this.foes.filter((e) => e.hp > 0 && e.d > -14);
     if (this.phase === 'running' && this.length > 0 && this.s >= this.length) this.phase = 'won';
@@ -400,7 +409,7 @@ export abstract class Flight {
     }
   }
 
-  protected hurt(by: string, from: Spot): void {
+  hurt(by: string, from: Spot): void {
     if (this.safe > 0 || this.phase !== 'running') return;
     this.safe = 1.3;
     this.lastHit = by;
@@ -420,7 +429,7 @@ export abstract class Flight {
 
   // ---- The fight ----
 
-  protected add(kind: FoeKind, x: number, y: number, holds = ''): Foe {
+  add(kind: FoeKind, x: number, y: number, holds = ''): Foe {
     const f = FOES[kind], hp = f.hp * (1 + this.heat * this.tough) * (kind === 'titan' ? this.giant : 1), od = kind === 'titan' ? 74 : kind === 'mite' ? this.rng.range(34, 52) : this.rng.range(46, 62);
     const e: Foe = {
       id: this.nextId++, kind, x, y, d: 190, vx: 0, vy: 0, vd: 0, hp, max: hp, r: f.r, ox: x, oy: y, od, timer: this.rng.range(1.2, 2.6), age: 0, mode: 'hold',
@@ -430,7 +439,7 @@ export abstract class Flight {
     return e;
   }
   /** A bunch of the same thing, spread around one spot. */
-  protected flock(kind: FoeKind, n: number, holds = ''): void {
+  flock(kind: FoeKind, n: number, holds = ''): void {
     const w = this.half(this.s + 190) * 0.6, x = this.rng.range(-w, w), y = this.rng.range(12, 30);
     for (let i = 0; i < n; i++) this.add(kind, clamp(x + (i - (n - 1) / 2) * 6.5, -w - 6, w + 6), y + Math.sin(i * 1.9) * 5, holds);
   }
@@ -479,6 +488,8 @@ export abstract class Flight {
       e.vx = e.vy = 0;
       return;
     }
+    // Some move by rules of their own.
+    if (this.steered(e, dt)) return;
     const steer = (tx: number, ty: number, td: number, lag: number): void => {
       const k = approach(dt, 0.25);
       e.vx += (clamp((tx - e.x) / lag, -50, 50) - e.vx) * k;
@@ -500,7 +511,7 @@ export abstract class Flight {
       steer(tx, ty, e.od, 0.35);
     }
     e.timer -= dt;
-    if (e.d < 110 && e.age > 1) this.act(e);
+    if (e.d < 110 && e.age > 1 && (e.mode !== 'hold' || this.sees(e))) this.act(e);
     e.x += e.vx * dt;
     e.y += e.vy * dt;
     e.d += e.vd * dt;
@@ -576,7 +587,7 @@ export abstract class Flight {
     }
     this.bullets = this.bullets.filter((b) => b.life > 0 && b.d > -26);
     for (const p of this.shots) {
-      p.life -= dt;
+      p.life -= dt / this.reach;
       if (p.homing) {
         const t = this.nearest(p, 120);
         if (t) {
@@ -692,6 +703,6 @@ export abstract class Flight {
     this.trick('kill', e);
   }
 
-  protected say(text: string, good = false): void { this.words.push({ text, good }); }
-  protected fx(kind: string, at: Spot, size: number, colour?: number): void { if (this.effects.length < 300) this.effects.push({ kind, x: at.x, y: at.y, d: at.d, size, colour }); }
+  say(text: string, good = false): void { this.words.push({ text, good }); }
+  fx(kind: string, at: Spot, size: number, colour?: number): void { if (this.effects.length < 300) this.effects.push({ kind, x: at.x, y: at.y, d: at.d, size, colour }); }
 }

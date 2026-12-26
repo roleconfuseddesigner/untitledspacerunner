@@ -4,6 +4,8 @@ import { Rng } from '../sim/rng';
 import { Flight, type Block, type Foe, type FoeKind, type Option, type Readout, type Spot } from './flight';
 import { PLAIN, strikesFor, VOWS, wholeSet, type Slot, type SetId, type Worn } from './frames';
 import { type BuildingId, OPENS } from './town';
+import type { FolkId } from './folk';
+import { type Realm, realmOf } from './realm';
 import { HOMEWARD, LIMP, NEAR } from './voyage';
 import { BATTERY, BONUS_SLOTS, BONUSES, type BonusId, type Card, type CharmId, CHARMS, COPIES, EVOLVED, GOLD, LENS, MAGNET, mergeName, mergeText, NOVA, pairKey, PLATING, POWDER, POWER_REST, type PowerId, POWERS, RAM, RUSH, SEEKER, SLOTS, SLOW, TOP, type WeaponId, WEAPONS } from './cards';
 
@@ -59,8 +61,9 @@ const DEAL: PickupKind[] = ['guns', 'light', 'guns', 'guns', 'shield', 'guns', '
 
 /** Lands you can turn off into. Each looks different and favours one kind of enemy. */
 export const LANDS = [
-  { name: 'Dusk canyon', likes: null, colour: 0xff8ad0 }, { name: 'Ice fields', likes: 'gunner', colour: 0x8ae6ff },
+  { name: 'The Long March', likes: null, colour: 0xff8ad0 }, { name: 'Ice fields', likes: 'gunner', colour: 0x8ae6ff },
   { name: 'Green valley', likes: 'mite', colour: 0x9dff9a }, { name: 'Gold dunes', likes: 'ram', colour: 0xffd25a },
+  { name: 'The Drowned City', likes: null, colour: 0x4ae0d0 }, { name: 'The Standing Storm', likes: null, colour: 0x9a9cff },
 ] as const;
 export interface Turn { x: number; y: number; land: number }
 /** 1234 becomes 1.2k, so a number is never more than four characters long. */
@@ -142,6 +145,14 @@ export class Core extends Flight {
   /** Seconds since a titan was first seen, or 0. It ends when it is here. */
   coming = 0;
   metres = 0;
+  /** What is different about the world you are in. */
+  realm: Realm | null = null;
+  /** Worlds you can turn off to. Kept by whoever owns the game. Unset, the old town decides. */
+  opened: readonly number[] | null = null;
+  /** Who has come home. Kept by whoever owns the game. Unset, everything is unlocked. */
+  freed: readonly FolkId[] | null = null;
+  /** The world whose own boss you are after. There, it comes at the end of the very first stretch. */
+  hunt: number | null = null;
   links: Link[] = [];
   /** Blades left spinning where something was hit. */
   whirls: (Spot & { left: number })[] = [];
@@ -182,6 +193,18 @@ export class Core extends Flight {
   protected wilds(): Wild | null { return this.wild ? new Wild(this.land, this.rng, this.opening) : null; }
   private opening = false;
   protected spread(_s: number): number { return (this.wild ? 1.55 : 1.3) * (this.pacing / 78) ** 0.62; }
+  /** Its own boss waits at the end of this stretch, instead of a titan. */
+  get theirs(): boolean { return !!this.realm?.boss && (this.hunt === this.land || this.deep % 2 === 0); }
+  floor(s: number): number { return this.homeward ? 0 : this.realm?.floor?.(this, s) ?? 0; }
+  roof(s: number): number { return (this.homeward ? null : this.realm?.roof?.(this, s)) ?? super.roof(s); }
+  protected steered(e: Foe, dt: number): boolean {
+    const boss = this.realm?.boss;
+    if (!boss || e.holds !== boss.id) return false;
+    if (this.coming <= 0) boss.move(this, e, dt);
+    return true;
+  }
+  protected sees(e: Foe): boolean { return this.realm?.sees?.(this, e) ?? true; }
+  protected get reach(): number { return this.realm?.reach?.(this) ?? 1; }
   has(b: BuildingId): boolean { return this.town.includes(b); }
   get slots(): number { return SLOTS + (this.has('dock') ? 1 : 0); }
   /** Whether you wear this piece, and which whole set you wear, if you do. */
@@ -224,7 +247,7 @@ export class Core extends Flight {
     this.pace = [this.swift, 0];
     this.rhythm = [3.7 * quick, 3.7 * quick];
   }
-  protected add(kind: FoeKind, x: number, y: number, holds = ''): Foe {
+  add(kind: FoeKind, x: number, y: number, holds = ''): Foe {
     const e = super.add(kind, x, y, holds);
     if (kind === 'titan') e.r = 13;
     // The first titan is there to be beaten.
@@ -260,6 +283,7 @@ export class Core extends Flight {
     this.clear = OPENING;
     this.length = FIRST;
     this.land = 0;
+    this.realm = this.wild ? realmOf(0) : null;
     this.opening = true;
     super.start(seed);
     this.opening = false;
@@ -271,6 +295,7 @@ export class Core extends Flight {
     this.reload = { rockets: 0.4, drones: 0, laser: 0.6, lightning: 0.5, blades: 0, wave: 0 };
     this.harden();
     this.stock();
+    this.realm?.lay?.(this);
     // What the town gives you comes before the first stone.
     if (this.has('lookout')) this.power = this.need;
   }
@@ -401,6 +426,7 @@ export class Core extends Flight {
     if (this.parting || this.homeward || (this.stage === 1 && this.s < TOWN_LONG - 160)) return;
     const n = (k: number): number => Math.max(1, Math.round(k * this.swarm)), { likes } = LANDS[this.land]!;
     // The land you are in sends extra of what lives there.
+    if (this.realm?.spawn?.(this, wave)) return;
     if (likes && wave % 3 === 2) this.flock(likes, n(likes === 'mite' ? 4 : 1.2));
     if (wave % 4 === 0) this.flock('mite', n(5));
     else if (wave % 4 === 1) this.flock('gunner', n(1.2));
@@ -522,6 +548,7 @@ export class Core extends Flight {
     // Everything small gets out of its way.
     for (const e of this.foes) Object.assign(e, { mode: 'charge', vx: Math.sign(e.x || 1) * 45, vy: 70, vd: 40, timer: 9 });
     this.bullets = [];
+    if (this.theirs) return this.realm!.boss!.arrive(this);
     for (const side of this.heat < 3 ? [0] : [-1, 1]) {
       const e = this.add('titan', side * 13, 26);
       Object.assign(e, { timer: DRUMS.at(-1)! + 1.2 });
@@ -538,7 +565,7 @@ export class Core extends Flight {
     e.vx = e.vy = e.vd = 0;
   }
   /** The lands you can turn off to. Your town opens more. */
-  get lands(): number[] { return LANDS.map((_, i) => i).filter((i) => !OPENS[i] || this.has(OPENS[i])); }
+  get lands(): number[] { return this.opened ? [...this.opened] : LANDS.map((_, i) => i).filter((i) => i < OPENS.length && (!OPENS[i] || this.has(OPENS[i]))); }
   /** The titan is gone, so the ways part. The stones make room, and nothing attacks. */
   private part(beaten: boolean): void {
     const s = this.s + PARTING, lands = this.lands.filter((i) => i !== this.land), first = Math.floor(this.rng.next() * lands.length);
@@ -568,6 +595,7 @@ export class Core extends Flight {
       this.deep = 1;
       this.turns++;
       this.land = way.land;
+      this.realm = this.wild ? realmOf(way.land) : null;
       this.lull = 16;
     } else {
       this.deep++;
@@ -583,6 +611,7 @@ export class Core extends Flight {
     this.harden();
     this.onward();
     this.stock();
+    this.realm?.lay?.(this);
     this.safe = 2.5;
     this.effects.push({ kind: 'stage', ...this.me, size: this.stage });
   }
@@ -600,7 +629,7 @@ export class Core extends Flight {
 
   /** The last of the canyon, the city at the end of it, and nothing in the way. The pad is at 0. */
   private homestretch(s: number): void {
-    Object.assign(this, { land: 0, rings: [], whirls: [], drones: [], beam: 0, surge: 0, coming: 0, special: null, parting: null, blame: null });
+    Object.assign(this, { land: 0, realm: null, rings: [], whirls: [], drones: [], beam: 0, surge: 0, coming: 0, special: null, parting: null, blame: null });
     this.clear = this.length = 0;
     this.onward();
     this.s = s;
@@ -815,7 +844,7 @@ export class Core extends Flight {
 
   // ---- You ----
 
-  protected hurt(by: string, from: Spot): void {
+  hurt(by: string, from: Spot): void {
     if (this.safe > 0 || this.phase !== 'running') return;
     if (this.wears('bastion', 'wings') && !this.ploughed && STONES.has(by)) {
       this.ploughed = true;
@@ -869,6 +898,7 @@ export class Core extends Flight {
     this.proved.push(id);
   }
   protected trick(kind: string): void {
+    this.realm?.trick?.(this, kind);
     if (kind === 'near') {
       this.deed('daredevil');
       if (this.wears('kestrel', 'hull')) this.edge = 2;
@@ -926,7 +956,9 @@ export class Core extends Flight {
       for (const t of DRUMS) if (t > was && t <= this.coming) this.fx(t === last ? 'titan' : 'drum', { x: this.x, y: this.y + 6, d: 60 }, 0.5 + t / last);
       this.foes = this.foes.filter((e) => e.kind === 'titan' || e.y < 75);
       for (const e of this.foes) if (e.kind === 'titan') {
-        this.climb(e, Math.min(1, this.coming / last));
+        const at = Math.min(1, this.coming / last), { boss } = this.realm ?? {};
+        if (boss && e.holds === boss.id) boss.come(this, e, at);
+        else this.climb(e, at);
         // It is not here yet, so nothing can hurt it.
         e.hp = e.max;
         if (this.coming >= last) this.fx('slam', { x: e.x, y: e.y - 10, d: e.d }, 9, 0xd8a08a);
@@ -936,6 +968,7 @@ export class Core extends Flight {
     }
     this.breath = Math.max(0, this.breath - dt);
     if (this.blame && (this.blame.left -= dt) <= 0) this.blame = null;
+    this.realm?.tick?.(this, dt);
     this.prizes(dt);
     this.mine(dt);
     this.blaze(dt);

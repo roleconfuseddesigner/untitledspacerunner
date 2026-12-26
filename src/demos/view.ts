@@ -10,6 +10,7 @@ import { approach, clamp, lerp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
 import { DRAWN, PALETTES } from './canyon';
 import { POWERS } from './cards';
+import { type RealmView, realmView } from './realmview';
 import { Core, LANDS, PICKUPS, TOWN_LONG } from './core';
 import { Flight, TRAITS } from './flight';
 import { Portals } from './portal';
@@ -52,6 +53,8 @@ const MOODS: Mood[] = [
   { sky: 0x4a8ad0, high: 0x16285c, sun: 0xeaf6ff, near: 0xa8d8f0, rock: 0x4a7ab8, dark: 0x1c2c62, floor: 0x5a8ec8, glint: 0xe0f8ff },
   { sky: 0x3aa08a, high: 0x123c50, sun: 0xfff6b0, near: 0xa0dca0, rock: 0x3a8a72, dark: 0x143c4a, floor: 0x4a9a70, glint: 0xf0ffb0 },
   { sky: 0xe09a48, high: 0x4a3a72, sun: 0xfff0b8, near: 0xf4c88a, rock: 0x8f8450, dark: 0x36344e, floor: 0xc0a060, glint: 0xfff0b8 },
+  { sky: 0x9a8cb4, high: 0x4a5c94, sun: 0xfff0dc, near: 0xc79aa8, rock: 0x6c8090, dark: 0x0a1c26, floor: 0x1c5a68, glint: 0xffd0b8 },
+  { sky: 0x4a4a86, high: 0x1c1c44, sun: 0xe4ecc0, near: 0x5e5a90, rock: 0x5a5468, dark: 0x0c0a18, floor: 0x24224a, glint: 0xc8c0ff },
 ];
 
 const C = (): Carver => new Carver();
@@ -180,6 +183,9 @@ export class View {
   site: BuildingId = 'storm';
   /** Who has come to live here, and who has something new to say. */
   here: readonly PersonId[] = [];
+  /** What only one world shows. Each is made the first time you go there. */
+  private readonly realms = new Map<number, RealmView | null>();
+  private realm: RealmView | null = null;
   private readonly shot: Shot = { eye: [0, 12, -17], to: [0, 20, 150], fov: 54 };
   private city: THREE.Mesh | null = null;
   private stands = '';
@@ -192,7 +198,7 @@ export class View {
     this.ship = new Ship(drawn);
     this.trails = [new Trail(drawn), new Trail(drawn)];
     this.route = new Route(this.scene, this.look.mood, this.look.back, painted, drawn);
-    this.portals = this.route.rock && new Portals(this.scene, this.route.rock);
+    this.portals = this.route.rock && new Portals(this.scene, this.route.rock, drawn);
     const shell = shellMaterial(drawn), glow = lightMaterial();
     glow.userData.pen = 'glow';
     this.parts = Object.fromEntries((Object.keys(SHAPES) as Shape[]).map((k) => [k, new Parts(this.scene, MANY[k], along(k, ((painted && MACHINES[k]) || SHAPES[k])().geometry()), shell)])) as Record<Shape, Parts>;
@@ -222,6 +228,7 @@ export class View {
       else this.route.paint(MOODS[g.land]!);
     }
     this.route.build(g);
+    if (this.painted && g instanceof Core) this.enter(g);
     if (this.drawn) ink(this.scene);
     if (g instanceof Core && g.verge(0) > 0) this.settle(g.town);
     this.leg = g.leg;
@@ -233,6 +240,13 @@ export class View {
     this.bank = this.hurt = 0;
   }
 
+  private enter(g: Core): void {
+    const land = g.realm ? g.land : -1;
+    if (land >= 0 && !this.realms.has(land)) this.realms.set(land, realmView(land, { scene: this.scene, route: this.route, sparks: this.sparks, post: this.post, camera: this.camera, drawn: this.drawn }));
+    this.realm = this.realms.get(land) ?? null;
+    for (const v of this.realms.values()) v?.show(v === this.realm);
+    this.realm?.reset(g);
+  }
   /** Puts pieces on the ship as it stands, to keep or only to see. */
   wear(w: Worn): void { this.ship.wear(w); }
   /** Builds the city as it is now. A new building rises out of the ground. */
@@ -363,6 +377,7 @@ export class View {
       }
       if (voyage && dt > 0) this.fumes(g, voyage);
     }
+    if (g instanceof Core) this.realm?.update(g, dt, this.time);
     if (g instanceof Core) this.portals?.update(g, this.route, this.time);
     this.placeShip(g, dt);
     this.fall(g, dt);
@@ -426,7 +441,9 @@ export class View {
       if (!t.group.visible) return;
       const points: TrailPoint[] = Array.from({ length: Trail.points }, (_, i) => {
         const o = p[Math.min(p.length - 1, Math.round((i / (Trail.points - 1)) * 20))]!, cr = Math.cos(o.roll), sr = Math.sin(o.roll), out = (k ? 1 : -1) * ENGINE.x, s = g.s - (g.s - o.s) * 0.5 - ENGINE.z, a = Flight.heading(s);
-        return { centre: this.route.spot(s, g.x + (o.x - g.x) * 0.55 + out * cr, o.y + out * sr), right: [cr * Math.cos(a) * 0.62, sr * 0.62, cr * Math.sin(a) * 0.62] as Vec3 };
+        // Diving leaves the flame above you, right in front of your eyes. So it may sink as it likes, but hardly rise.
+        const up = o.y - p[0]!.y, y = p[0]!.y + (up > 0 ? 0.45 * Math.tanh(up / 2) : up);
+        return { centre: this.route.spot(s, g.x + (o.x - g.x) * 0.55 + out * cr, y + out * sr), right: [cr * Math.cos(a) * 0.62, sr * 0.62, cr * Math.sin(a) * 0.62] as Vec3 };
       });
       t.update(points, ZERO);
     });
@@ -459,6 +476,8 @@ export class View {
     // Hand over hand, while it climbs.
     const up = g instanceof Core && g.coming > 0;
     for (const e of g.foes) {
+      // A world's own boss is drawn by that world.
+      if (g instanceof Core && e.kind === 'titan' && e.holds) continue;
       route.pose(pose, g.s + e.d, e.x, e.y);
       const ice = e.frozen > 0, tint = ice ? 0x9fe8ff : e.burn > 0 ? 0xffb090 : PALE, extra = e.flash > 0 ? e.flash * (e.kind === 'titan' ? 0.16 : 1) : -clamp((e.d - 90) / 160, 0, 0.75), lean = clamp(-e.vx * 0.02, -0.7, 0.7);
       if (e.kind === 'titan') for (const l of ['clawl', 'clawr', 'crown'] as const) put(l, pose, 0, 0, 0, 1, tint, extra, lean + (l === 'crown' ? 0 : Math.sin(time * (up ? 6 : 2.1) + (l === 'clawl' ? 0 : up ? Math.PI : 2)) * (up ? 0.3 : 0.07)));

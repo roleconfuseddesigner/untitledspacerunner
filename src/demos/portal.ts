@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { abs, atan, cos, float, Fn, length, max, min, mix, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec4 } from 'three/tsl';
 import type { Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
-import { brokenRing, PALETTES, type Palette } from './canyon';
+import { brokenRing, DRAWN, PALETTES, type Palette } from './canyon';
 import { TURN, type Core } from './core';
 import { leaves, skyline } from './paint';
 import type { Route } from './route';
@@ -25,7 +25,7 @@ class Portal {
   /** Where you are, seen from the ring. */
   private readonly from = uniform(new THREE.Vector2());
   private land = -1;
-  constructor(scene: THREE.Scene, rock: THREE.Material, seed: number) {
+  constructor(scene: THREE.Scene, rock: THREE.Material, seed: number, private readonly drawn: boolean) {
     const card = new THREE.Mesh(new THREE.PlaneGeometry(2 * CARD, 2 * CARD), this.look(seed));
     this.ring = new THREE.Mesh(brokenRing(), rock);
     card.renderOrder = 4;
@@ -35,7 +35,7 @@ class Portal {
     scene.add(this.group);
   }
   show(land: number, at: readonly [number, number, number], turn: number, size: number, from: { x: number; y: number }, t: number): void {
-    if (land !== this.land) for (const k of Object.keys(this.tint) as (keyof Palette)[]) (this.tint[k] as unknown as { value: THREE.Color }).value.set(PALETTES[land]![k]);
+    if (land !== this.land) for (const k of Object.keys(this.tint) as (keyof Palette)[]) (this.tint[k] as unknown as { value: THREE.Color }).value.set((this.drawn ? DRAWN : PALETTES)[land]![k]);
     this.land = land;
     this.group.visible = true;
     this.group.position.set(...at);
@@ -91,7 +91,7 @@ class Portal {
 
 export class Portals {
   private readonly two: Portal[];
-  constructor(scene: THREE.Scene, rock: THREE.Material) { this.two = [0, 1].map((i) => new Portal(scene, rock, i)); }
+  constructor(scene: THREE.Scene, rock: THREE.Material, drawn = false) { this.two = [0, 1].map((i) => new Portal(scene, rock, i, drawn)); }
   update(g: Core, route: Route, t: number): void {
     this.two.forEach((p, i) => {
       const w = g.parting?.ways[i];

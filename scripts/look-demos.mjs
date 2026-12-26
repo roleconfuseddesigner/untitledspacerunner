@@ -42,6 +42,20 @@ for (const shot of shots) {
     }
     if (extra === 'pause') { for (const id of ['rockets', 'laser', 'drones']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'merge', id: 'rockets', with: 'laser' }); g.gain({ sort: 'bonus', id: 'lens' }); g.gain({ sort: 'power', id: 'ram' }); for (let i = 0; i < 90; i++) g.step(); document.getElementById('pause').click(); return; }
     if (extra === 'armour') { g.worn = { hull: 'halberd', wings: 'reliquary', engine: 'bastion' }; window.__view.wear(g.worn); for (const id of ['rockets', 'laser']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); while (g.s < to) { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = 20; g.step(); } g.safe = 0; g.foes = []; g.bullets = []; g.effects.length = 0; return; }
+    // `world4`: turned off into that land, then flown to the metres you ask for. `boss4-2.5`: that land's own boss, that long after the drums start.
+    if (/^(world|boss)\d/.test(extra)) {
+      const land = Number(extra.match(/\d+/)[0]), step = () => { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = 20; g.vx = g.vy = 0; g.step(); g.effects.length = 0; };
+      g.time = Math.max(g.time, 90); g.hunt = extra.startsWith('boss') ? land : null; g.onto(land ? { x: 0, y: 0, land } : null);
+      if (extra.startsWith('boss')) {
+        const wait = Number(extra.split('-')[1] ?? 4); g.s = g.length * 0.615 + 5;
+        for (let i = 0; i < 1200 && !(g.coming > 0); i++) step();
+        for (let t = g.time; g.time < t + wait;) { step(); if (Math.round(g.time * 60) % 12 === 0) window.__view.draw(g, 0.2, true); }
+        g.safe = 0; return;
+      }
+      window.__view.reset(g);
+    }
+    // `dive` and `climb`: halfway through a hard pull down or up, to see what the flame hides.
+    if (extra === 'dive' || extra === 'climb') { const way = extra === 'dive' ? -1 : 1; for (let i = 0; i < 9000 && g.s < to; i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = 20; g.step(); g.effects.length = 0; } g.y = 22 - way * 14; for (let i = 0; i < 22; i++) { g.drag(0, way * 1.3); g.step(); window.__view.draw(g, 1 / 60, true); } return; }
     // `coming-1.4`: that long after the titan is first seen. `last`: one shield left.
     if (extra.startsWith('coming-') || extra === 'last') {
       const go = (stop) => { for (let i = 0; i < 60 * 200 && !stop(); i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 0.2; g.hull = 3; g.x = 0; g.y = 20; g.vx = g.vy = 0; g.step(); if (i % 30 === 0) window.__view.draw(g, 0.02, false); g.effects.length = 0; } };
