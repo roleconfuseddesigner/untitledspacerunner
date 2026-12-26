@@ -342,6 +342,29 @@ The owner's picture showed upgrades as collectible cards: painted anime pictures
 - **Fonts**: Alegreya for names, Alegreya Sans for small text because plain letters are easier with dyslexia. Both are bundled.
 - **No calendar rewards**, ever: no login streaks, daily or weekly quests. The owner wants an old-school game to pick up whenever.
 
+## Loud: the owner said the UI never reaches mecha anime
+
+- **The owner's own pictures** replace the code-painted ones. `scripts/cut-cards.py` cuts their sheet into the game. `npm run cards <name>` only repaints what you name, so it can't overwrite them by accident.
+- **Shouted words** are Dela Gothic One: heavy, slanted, inked, hard red shadow. Paper stays for things you hold; ink is for things that happen.
+- **Cut-ins.** Gold, merges, forging and a titan's arrival get a slashed picture band. The world holds for the big ones (1 s). In flight it is thin, high up and 0.6 s, so it never covers your ship.
+- **Hands** slam in over drawn focus lines, and the pictures fill the cards.
+
+## Feel, asked for by the owner
+
+- **Losing a shield** shakes hard, freezes 0.12 s and flashes to ink. The last shield adds a red heartbeat at the edges and smoke from one engine.
+- **Titans are announced.** 2.85 s: small ones flee, drums speed up, the titan grows from the horizon. No cards can interrupt it.
+- **Vibration** uses the browser's own call, or the iPhone's switch trick. iPhones offer no official way in a browser, and newer iOS versions may ignore it. Only the App Store version can promise it.
+- **Reduced motion** switches off shake, flashes and card movement.
+
+## The base, first slice
+
+- **Titans break where you aim**: two claws and a crown. A broken part stops attacking and comes home with you, even if you lose.
+- **Molt**, a hermit crab in a crashed engine, turns parts into three armour pieces. Each changes how you play and shows on the ship. All three together have a set bonus.
+- **The Liar**, a sky pufferfish who puffs up with every fib, claims six feats. Do one for real in a run and it becomes a card in your deck for good.
+- **Striking cards out** is earned with tales: 1, 2 then 3 a run. It only works on new cards, so it steers luck without removing it.
+- **The town is a place.** Buildings stand on a floating island on the menu.
+- **Nothing disgusting, ever.** The Liar was first a fly. The owner hated it, so: no insects, slime, gore or gross-out jokes.
+
 ## Cards, asked for by the owner
 - **Your own gun shoots straight ahead.** Only the Seeker bonus bends it. A small cross
   shows where it points and turns gold when it would hit.

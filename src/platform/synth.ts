@@ -290,6 +290,11 @@ export class Synth {
         this.tone({ type: 'sawtooth', from: 147, to: 110, cutoff: 900, attack: 0.012, hold: 0.42, decay: 0.3, gain: 0.12 });
         this.hiss({ from: 1800, to: 700, filter: 'bandpass', attack: 0.01, hold: 0.4, decay: 0.3, gain: 0.11 });
         break;
+      case 'drum':
+        // A skin the size of a house, hit harder each time.
+        this.tone({ from: 96, to: 34, decay: 0.42, gain: 0.3 * Math.min(1.3, size) });
+        this.hiss({ from: 420, to: 60, decay: 0.12, gain: 0.16 * size });
+        break;
       case 'bossArrive':
         for (const n of [38, 45, 50, 53]) {
           this.tone({ type: 'sawtooth', from: hz(n), cutoff: 420, attack: 1.1, hold: 0.7, decay: 1.8, gain: 0.075 });

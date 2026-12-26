@@ -10,8 +10,9 @@ Mood images are in `reference/`. Match them.
 Major change of direction. Read `docs/DIRECTION.md`: it overrides older docs.
 The free flight game (open map, real turning, first finished biome "the Rift") is built, in `src/roam/`, and lives at `/roam/`.
 The new core (`src/demos/core.ts`, with `town.ts`) is at `/demos/`, above the four rough demos it grew out of. The painted look is a demo at `/demos/?canyon` (`canyon.ts`, `cliffs.ts`, `wild.ts`, `portal.ts`), waiting for the owner's feedback.
-Waiting for the owner's feedback. Do not build the base, more planets or
-finished art without it. The first game stays playable at the main address.
+The first slice of the base (Molt, the Liar, armour, feats, breakable titans) is built:
+`base.ts`, `village.ts`. Waiting for the owner's feedback before growing it, or
+starting more planets, a skill tree or the app.
 
 ## Stack
 Three.js, TypeScript, Vite. WebGPU with a WebGL2 fallback, plus a URL option
@@ -31,7 +32,9 @@ to force WebGL2. Hosted on GitHub Pages.
   and offline). Build first. Screenshots go to `artifacts/`. Playwright isn't a
   project dependency; if it's installed globally, prefix with
   `NODE_PATH=$(npm root -g)`.
-- `npm run cards [names]`: repaint the card pictures and paper, into `src/demos/art/`
+- `npm run cards <names>`: paint pictures by code, into `src/demos/art/`. Never use it
+  on a picture the owner drew.
+- `python3 scripts/cut-cards.py <sheet.png>`: cut the owner's picture sheet into the game
 - `npm run backdrop`: retake the menu's background from the build
 - `npm run icons`: redraw the Home Screen icons
 
@@ -59,6 +62,8 @@ Headless Chrome shows WebGPU as a blank screenshot. Use the `-drawn.png`
 pictures from the browser check instead.
 
 ## Working rules
+- Nothing disgusting, ever: no insects, slime, gore or gross-out jokes, in art,
+  names or writing. Characters are charming first.
 - Never reward coming back by the calendar: no login streaks, daily or weekly quests,
   timers or passive income. It is a game to pick up when there is time to kill.
 - The owner is a senior product designer, not a game developer. Use plain

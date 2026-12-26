@@ -40,6 +40,13 @@ for (const shot of shots) {
       g.effects.length = 0; g.words.length = 0; g.levelUp(); return;
     }
     if (extra === 'pause') { for (const id of ['rockets', 'laser', 'drones']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'merge', id: 'rockets', with: 'laser' }); g.gain({ sort: 'bonus', id: 'lens' }); g.gain({ sort: 'power', id: 'ram' }); for (let i = 0; i < 90; i++) g.step(); document.getElementById('pause').click(); return; }
+    if (extra === 'armour') { g.armour = ['wings', 'prow', 'plate']; for (const id of ['rockets', 'laser']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); while (g.s < to) { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = 20; g.step(); } g.safe = 0; g.foes = []; g.bullets = []; g.effects.length = 0; return; }
+    // `coming-1.4`: that long after the titan is first seen. `last`: one shield left.
+    if (extra.startsWith('coming-') || extra === 'last') {
+      const go = (stop) => { for (let i = 0; i < 60 * 200 && !stop(); i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 0.2; g.hull = 3; g.x = 0; g.y = 20; g.vx = g.vy = 0; g.step(); if (i % 30 === 0) window.__view.draw(g, 0.02, false); g.effects.length = 0; } };
+      if (extra === 'last') { go(() => g.s > to); g.hull = 1; g.safe = 0; return; }
+      const [, wait] = extra.split('-'); go(() => g.coming > 0); go(() => g.coming === 0 || g.coming > Number(wait)); if (g.coming === 0) { const t = g.time; go(() => g.time > t + Number(wait) - 2.85); } g.safe = 9; return;
+    }
     // A simple autopilot: head for the roomiest nearby spot.
     for (let t = 0; t < 9000 && (g.s < to || extra === 'stone') && !['won', 'lost'].includes(g.phase); t++) {
       if (g.phase === 'paused') g.resume();
@@ -71,7 +78,7 @@ for (const shot of shots) {
     // Hold still on the way in, to look at one thing.
     if (extra.startsWith('thing-') || extra === 'still') { if (g.phase === 'choosing') g.choose(0); g.foes = []; g.bullets = []; g.blame = null; for (let i = 0; i < 20; i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; } else document.getElementById('end').style.display = '';
   }, [Number(metres), extra]);
-  if (/^(pause|end|thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
+  if (/^(armour|coming|last|pause|end|thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
   // A few real frames, so sparks and the camera settle.
   await page.waitForTimeout(demo === 'menu' ? 300 : 700);
   await page.screenshot({ path: `${out}/${shot.replace(/:/g, '-')}.png` });

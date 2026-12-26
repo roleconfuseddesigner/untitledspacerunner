@@ -1,9 +1,10 @@
-import { gapTo, Wild } from './wild';
+import { gapTo, THINGS, Wild } from './wild';
 import { approach, clamp } from '../sim/maths';
 import { Rng } from '../sim/rng';
-import { Flight, type Block, type Foe, type FoeKind, type Option, type Readout, type Spot } from './flight';
+import { Flight, type Block, type Foe, type FoeKind, type LimbId, type Option, type Readout, type Spot, type Traits } from './flight';
+import { ARMOUR, type ArmourId, FEATS, type PartId, PARTS, strikesFor } from './base';
 import { type BuildingId, OPENS } from './town';
-import { BONUS_SLOTS, BONUS_TOP, BONUSES, type BonusId, type Card, GOLD, MERGE_AT, mergeName, POWER_REST, POWER_TOP, type PowerId, POWERS, SLOTS, WEAPON_TOP, type WeaponId, WEAPONS } from './cards';
+import { BONUS_SLOTS, BONUS_TOP, BONUSES, type BonusId, type Card, type CharmId, CHARMS, GOLD, MERGE_AT, mergeName, POWER_REST, POWER_TOP, type PowerId, POWERS, SLOTS, WEAPON_TOP, type WeaponId, WEAPONS } from './cards';
 
 // The new core. Shoot a prize to make its number go up, then grab it before it's
 // gone. What you grab is yours for the whole run. Enemies grow with the clock and
@@ -22,6 +23,15 @@ export const MOST = 5;
 export const SHOWN = 5;
 /** Where the titan waits, as a share of the stretch. */
 const BOSS = 0.615;
+/** A titan is seen this far off, and comes in to a drum roll. */
+export const FAR_OFF = 430;
+/** When the drums beat, in seconds. On the last one it is here. */
+export const DRUMS: readonly number[] = [0, 0.7, 1.4, 1.85, 2.2, 2.45, 2.85];
+/** Where each part of a titan sits, how wide to aim, and how much of the titan's health it takes to break. */
+export const LIMBS: Record<LimbId, { x: number; y: number; r: number; share: number; gives: PartId }> = {
+  clawl: { x: -12.5, y: -5, r: 8, share: 0.17, gives: 'claw' }, clawr: { x: 12.5, y: -5, r: 8, share: 0.17, gives: 'claw' }, crown: { x: 0, y: 11.5, r: 7.5, share: 0.17, gives: 'horn' },
+};
+const CHARM_IDS = Object.keys(CHARMS) as CharmId[], STONES = new Set(Object.values(THINGS).map((t) => t.name));
 /** Metres in the first stretch. Later ones grow with your speed. */
 const FIRST = 9200;
 /** Metres to the first stone, once you leave the town. */
@@ -99,6 +109,25 @@ export class Core extends Flight {
   /** Seconds left of the calm after a turn. */
   private lull = 0;
   titans = 0;
+  /** What is left of each titan's claws and crown, 1 down to 0. */
+  readonly shell = new Map<number, { id: LimbId; left: number }[]>();
+  /** Broken off this run. Yours for good, even if you crash. */
+  loot: Record<PartId, number> = { claw: 0, horn: 0, heart: 0 };
+  /** The armour you wear, and the tales you have already made true. Kept by whoever owns the game. */
+  armour: readonly ArmourId[] = [];
+  feats: readonly CharmId[] = [];
+  /** Tales made true in this run, and how far along the rest are. */
+  proved: CharmId[] = [];
+  deeds: Record<CharmId, number> = { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 };
+  private hitBy = new Set<string>();
+  private prowUsed = false;
+  private plateUsed = false;
+  /** New cards you can still strike out of the deck in this run. */
+  strikes = 0;
+  private struckOut = new Set<string>();
+  private dealt: { title: string; hand: Card[] } = { title: '', hand: [] };
+  /** Seconds since a titan was first seen, or 0. It ends when it is here. */
+  coming = 0;
   metres = 0;
   links: Link[] = [];
   /** Blades left spinning where something was hit. */
@@ -106,7 +135,7 @@ export class Core extends Flight {
   /** The town behind you. Kept by whoever owns the game. */
   town: readonly BuildingId[] = [];
   weapons: { id: WeaponId; n: number; gold?: boolean }[] = [];
-  bonuses: { id: BonusId; n: number }[] = [];
+  bonuses: { id: BonusId | CharmId; n: number }[] = [];
   /** What a double tap does, once you have picked one. */
   special: { id: PowerId; n: number } | null = null;
   /** Seconds left of the two powers that last. */
@@ -156,7 +185,7 @@ export class Core extends Flight {
   protected get swift(): number { return this.homeward ? 90 : this.pacing * (this.slow > 0 ? 0.55 : 1); }
   private get pacing(): number { return 78 + 128 * (this.time / DAY) ** 0.85 + (this.lastLight ? 15 : 0); }
   protected get calm(): number { return this.slow > 0 ? 0.35 : 1; }
-  protected get haste(): number { return (1 + 0.2 * this.bonus('battery')) * (this.rush > 0 ? 3 : 1); }
+  protected get haste(): number { return (1 + 0.2 * this.bonus('battery')) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1); }
   /** A quick flip on the spot. */
   get loopTime(): number { return 0.42; }
   protected get swarm(): number { return (1 + this.heat * 0.42) * (this.lull > 0 ? 0.6 : 1) * (this.lastLight ? 1.4 : 1); }
@@ -171,11 +200,37 @@ export class Core extends Flight {
   }
   protected add(kind: FoeKind, x: number, y: number, holds = ''): Foe {
     const e = super.add(kind, x, y, holds);
+    if (kind === 'titan') {
+      e.r = 13;
+      this.shell.set(e.id, (Object.keys(LIMBS) as LimbId[]).map((id) => ({ id, left: 1 })));
+    }
     // The first titan is there to be beaten.
     e.max = e.hp *= this.grit * (kind === 'titan' && this.stage === 1 ? 0.75 : 1);
     return e;
   }
   /** Your guns grew, so everything alive is that much weaker to you. */
+  // ---- Breaking a titan ----
+
+  whole(e: Foe): LimbId[] { return (this.shell.get(e.id) ?? []).map((l) => l.id); }
+  protected armed(e: Foe, part: LimbId): boolean { return this.whole(e).includes(part); }
+  strike(e: Foe, damage: number, t: Traits = {}): void {
+    super.strike(e, damage, t);
+    if (e.kind === 'titan') this.chip(e, damage, 'x' in t ? (t as unknown as Spot) : this.me);
+  }
+  /** Whatever part you aim at takes the hit too. So where you fly decides what breaks. */
+  private chip(e: Foe, damage: number, at: { x: number; y: number }): void {
+    const parts = this.shell.get(e.id), l = parts?.find(({ id }) => Math.hypot(at.x - e.x - LIMBS[id].x, at.y - e.y - LIMBS[id].y) < LIMBS[id].r);
+    if (!parts || !l || (l.left -= damage / (e.max * LIMBS[l.id].share)) > 0) return;
+    this.shell.set(e.id, parts.filter((o) => o !== l));
+    const { gives, x, y } = LIMBS[l.id];
+    this.loot[gives]++;
+    this.effects.push({ kind: 'snap', x: e.x + x, y: e.y + y, d: e.d - 4, size: 5, colour: PARTS[gives].colour });
+    this.say(`${PARTS[gives].name} broken off`, true);
+    if (this.fury) this.rush = Math.max(this.rush, 4);
+  }
+  /** The whole set, worn. */
+  get fury(): boolean { return ARMOUR.every((a) => this.armour.includes(a.id)); }
+
   private strengthen(to: number): void {
     const k = this.firepower / to;
     this.firepower = to;
@@ -188,9 +243,11 @@ export class Core extends Flight {
   get need(): number { return 4 + this.level * 3.4; }
   /** Light you bring home: all you saved, and half of what was still on board. Home by sunset, and it's all of it, twice. */
   get haul(): number { return Math.floor(this.homeward ? (this.saved + this.carried) * 2 : this.saved + this.carried / 2); }
+  /** One shield left. */
+  get last(): boolean { return this.hull === 1 && !this.homeward; }
   get boss(): Foe | undefined { return this.foes.find((e) => e.kind === 'titan'); }
   count(id: WeaponId): number { return this.weapons.find((w) => w.id === id)?.n ?? 0; }
-  bonus(id: BonusId): number { return this.bonuses.find((b) => b.id === id)?.n ?? 0; }
+  bonus(id: BonusId | CharmId): number { return this.bonuses.find((b) => b.id === id)?.n ?? 0; }
   gold(id: WeaponId): boolean { return !!this.weapons.find((w) => w.id === id)?.gold; }
   tint(id: WeaponId): number { return this.gold(id) ? GOLD : WEAPONS[id].colour; }
   /** What it is merged with. */
@@ -209,7 +266,8 @@ export class Core extends Flight {
   protected begin(): void {
     this.hull = this.most;
     this.gun = { damage: 7, every: 0.12 };
-    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
+    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, coming: 0, loot: { claw: 0, horn: 0, heart: 0 }, proved: [], deeds: { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 }, hitBy: new Set(), prowUsed: false, plateUsed: false, strikes: strikesFor(this.feats.length), struckOut: new Set(), metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
+    this.shell.clear();
     this.reload = { rockets: 0.4, drones: 0, laser: 0.6, lightning: 0.5, blades: 0, wave: 0 };
     this.harden();
     this.stock();
@@ -236,7 +294,7 @@ export class Core extends Flight {
       if (hole) s = Math.max(s, hole.s);
     }
   }
-  private prize(id: number, kind: PickupKind, x: number, y: number, s: number): Pickup { return { id, kind, x, y, s, count: 1, filled: 0, pop: 0, gone: false }; }
+  private prize(id: number, kind: PickupKind, x: number, y: number, s: number): Pickup { return { id, kind, x, y, s, count: kind !== 'double' && this.bonus('twins') ? 2 : 1, filled: 0, pop: 0, gone: false }; }
 
   protected spawn(wave: number): void {
     if (this.parting || this.homeward || (this.stage === 1 && this.s < TOWN_LONG - 160)) return;
@@ -330,6 +388,7 @@ export class Core extends Flight {
     p.gone = true;
     const n = p.count;
     this.highest = Math.max(this.highest, n);
+    if (n >= MOST) this.deed('twins');
     this.fx('grab', this.me, n, PICKUPS[p.kind].colour);
     if (p.kind === 'guns') this.strengthen(this.firepower + n * this.notch);
     else if (p.kind === 'double') this.strengthen(this.firepower * (n >= MOST ? 3 : 2));
@@ -339,17 +398,32 @@ export class Core extends Flight {
   /** What you kill pays you straight away. Nothing is left lying about. */
   protected killed(e: Foe): void {
     this.power += e.kind === 'mite' ? 0.8 : 2;
+    this.deed('magpie');
+    if (this.bonus('magpie') && this.deeds.magpie % 150 === 0 && this.hull < this.most) {
+      this.hull++;
+      this.say('Shield back', true);
+    }
     this.carried += (e.kind === 'titan' ? 30 : e.kind === 'mite' ? 0.15 : 0.4) * this.rate;
     const n = this.bonus('powder');
     if (n && e.kind !== 'titan') this.blast(e, 6 + n * 5, 20 * n, {}, e);
     if (e.kind !== 'titan') return;
     this.titans++;
+    this.loot.heart++;
+    if (this.hull === 1) this.deed('stand');
     if (!this.foes.some((o) => o !== e && o.kind === 'titan' && o.hp > 0)) this.over = 1.2;
   }
   /** Deep in, they come in pairs. */
   protected arrive(): void {
-    if (this.heat < 3) return super.arrive();
-    for (const side of [-1, 1]) this.add('titan', side * 13, 26);
+    this.coming = 0.001;
+    // Everything small gets out of its way.
+    for (const e of this.foes) Object.assign(e, { mode: 'charge', vx: Math.sign(e.x || 1) * 45, vy: 70, vd: 40, timer: 9 });
+    this.bullets = [];
+    this.say('Something big is coming');
+    for (const side of this.heat < 3 ? [0] : [-1, 1]) {
+      // Far off and high up, so you see it long before it can touch you.
+      const e = this.add('titan', side * 13, 26);
+      Object.assign(e, { d: FAR_OFF, y: 78, timer: DRUMS.at(-1)! + 1.2 });
+    }
   }
   /** The lands you can turn off to. Your town opens more. */
   get lands(): number[] { return LANDS.map((_, i) => i).filter((i) => !OPENS[i] || this.has(OPENS[i])); }
@@ -370,7 +444,7 @@ export class Core extends Flight {
     this.over = 0;
     if (!beaten) return this.say('It got away');
     this.hull = Math.min(this.most, this.hull + 1);
-    this.deal('Titan down', true);
+    this.deal('Titan down!', true);
   }
   /** Straight on, unless you flew through one of the turns. */
   private onto(way: Turn | null): void {
@@ -387,6 +461,7 @@ export class Core extends Flight {
       this.deep++;
       this.say(`Deeper. Light x${this.rate}`, true);
     }
+    this.prowUsed = false;
     this.parting = null;
     this.rings = [];
     this.whirls = [];
@@ -425,8 +500,8 @@ export class Core extends Flight {
     this.breath = BREATH;
     this.level++;
     // The second card of a run gives your double tap something to do.
-    if (this.level === 2 && !this.special) return this.show('Pick your double tap', this.some(POWER_IDS.map((id): Card => ({ sort: 'power', id })), this.hand));
-    this.deal('Choose an upgrade', this.level % 4 === 0);
+    if (this.level === 2 && !this.special) return this.show('Double tap', this.some(POWER_IDS.map((id): Card => ({ sort: 'power', id })), this.hand));
+    this.deal('Level up!', this.level % 4 === 0);
   }
   private get hand(): number { return this.has('observatory') ? 4 : 3; }
   private some<T>(from: T[], n: number): T[] {
@@ -448,8 +523,9 @@ export class Core extends Flight {
     return [
       ...IDS.filter((id) => (this.count(id) ? this.count(id) < WEAPON_TOP || this.gold(id) : room && (id !== 'lightning' || this.has('storm')) && (id !== 'wave' || this.has('bell')))).map((id): Card => ({ sort: 'weapon', id })),
       ...BONUS_IDS.filter((id) => (this.bonus(id) ? this.bonus(id) < BONUS_TOP : space)).map((id): Card => ({ sort: 'bonus', id })),
+      ...(space ? CHARM_IDS.filter((id) => !this.bonus(id) && (this.feats.includes(id) || this.proved.includes(id))).map((id): Card => ({ sort: 'charm', id })) : []),
       ...(this.special && this.special.n < POWER_TOP ? [{ sort: 'power', id: this.special.id } as Card] : []),
-    ];
+    ].filter((c) => !this.struckOut.has(c.id));
   }
   /** Deals a hand. Gold always shows, merges come from titans and every fourth card, and one card always builds on what you have. */
   private deal(title: string, merges: boolean): void {
@@ -473,10 +549,28 @@ export class Core extends Flight {
   private show(title: string, hand: Card[]): void {
     // Nothing to choose between is no reason to stop.
     if (hand.length < 2) return void (hand[0] && this.gain(hand[0]));
+    this.dealt = { title, hand };
     this.ask({ title, note: '', style: 'cards', options: hand.map((c) => this.face(c)), pick: (i) => this.gain(hand[i]!) });
   }
   /** How a card looks. */
+  /** Only cards you don't have yet, and only if something can take its place. */
+  canStrike(i: number): boolean {
+    const c = this.dealt.hand[i];
+    return this.phase === 'choosing' && this.strikes > 0 && !!c && ((c.sort === 'weapon' && !this.count(c.id)) || ((c.sort === 'bonus' || c.sort === 'charm') && !this.bonus(c.id))) && this.spare.length > 0;
+  }
+  private get spare(): Card[] { return this.deck.filter((c) => !this.dealt.hand.some((h) => h.sort === c.sort && h.id === c.id)); }
+  /** Takes a card out of the deck for the rest of the run, and deals another in its place. */
+  strikeOut(i: number): boolean {
+    if (!this.canStrike(i)) return false;
+    const { title, hand } = this.dealt, next = [...hand], left = this.spare;
+    this.strikes--;
+    this.struckOut.add(hand[i]!.id);
+    next[i] = left[Math.floor(this.rng.next() * left.length)]!;
+    this.show(title, next);
+    return true;
+  }
   face(c: Card): Option {
+    if (c.sort === 'charm') return { ...CHARMS[c.id], icon: c.id, sort: 'Tall tale', tag: 'New' };
     const level = (n: number, top: number): string => (n === 0 ? 'New' : n + 1 === top ? 'Max' : `x${n + 1}`);
     if (c.sort === 'gold') {
       const { gold, goldText, bonus } = WEAPONS[c.id];
@@ -558,6 +652,11 @@ export class Core extends Flight {
       if (own) own.n++;
       else if (this.bonuses.length < BONUS_SLOTS) this.bonuses.push({ id: c.id, n: 1 });
       ({ colour } = BONUSES[c.id]);
+    } else if (c.sort === 'charm') {
+      if (this.bonuses.length < BONUS_SLOTS) this.bonuses.push({ id: c.id, n: 1 });
+      if (c.id === 'twins') for (const p of this.pickups) if (p.kind !== 'double') p.count = Math.max(2, p.count);
+      ({ colour } = CHARMS[c.id]);
+      big = 4;
     } else if (c.sort === 'power') {
       if (this.special) this.special.n++;
       else {
@@ -581,8 +680,26 @@ export class Core extends Flight {
 
   // ---- You ----
 
+  protected hurt(by: string, from: Spot): void {
+    if (this.safe > 0 || this.phase !== 'running') return;
+    if (this.armour.includes('prow') && !this.prowUsed && STONES.has(by)) {
+      this.prowUsed = true;
+      this.safe = 1;
+      return this.say('Your prow took it', true);
+    }
+    super.hurt(by, from);
+  }
   protected struck(by: string, from: Spot): void {
     this.hull--;
+    this.hitBy.add(by);
+    if (this.hitBy.size > this.deeds.spite) this.deed('spite');
+    if (this.bonus('spite')) this.sweep(70, CHARMS.spite.colour);
+    if (this.hull <= 0 && this.armour.includes('plate') && !this.plateUsed) {
+      this.plateUsed = true;
+      this.hull = 1;
+      this.sweep(90, 0xff5a6e);
+      this.say('Get up', true);
+    }
     this.mend = 0;
     // Long enough to get clear, so one mistake never costs two shields.
     this.safe = 1.9;
@@ -599,14 +716,39 @@ export class Core extends Flight {
       this.boost = 1.1 + n * 0.4;
       this.safe = Math.max(this.safe, this.boost + 0.2);
     } else if (id === 'nova') {
-      this.bullets = [];
-      this.effects.push({ kind: 'burst', ...this.me, d: 26, size: 24, colour }, { kind: 'burst', ...this.me, d: 60, size: 34, colour });
-      for (const e of this.foes) if (e.d < 135) this.strike(e, 70 + 60 * n);
+      this.sweep(70 + 60 * n, colour);
     } else if (id === 'rush') this.rush = 3 + n;
     else this.slow = 2.5 + n;
     return true;
   }
+  /** Clears every shot and hits everything in sight. */
+  private sweep(damage: number, colour: number): void {
+    this.bullets = [];
+    this.effects.push({ kind: 'burst', ...this.me, d: 26, size: 24, colour }, { kind: 'burst', ...this.me, d: 60, size: 34, colour });
+    for (const e of this.foes) if (e.d < 135) this.strike(e, damage);
+  }
+  /** One more step towards making a tale true. It counts from this moment on. */
+  private deed(id: CharmId): void {
+    const f = FEATS.find((o) => o.id === id)!;
+    if (++this.deeds[id] !== f.need || this.feats.includes(id)) return;
+    this.proved.push(id);
+    this.say(`New card: ${CHARMS[id].name}`, true);
+  }
   protected trick(kind: string): void {
+    if (kind === 'near') {
+      this.deed('daredevil');
+      if (this.bonus('daredevil')) this.ready = Math.min(1, this.ready + 0.12);
+    }
+    if (kind === 'roll') {
+      this.deed('comet');
+      if (this.bonus('comet')) this.blast({ ...this.me, d: 42 }, 13, 60);
+      if (this.armour.includes('wings')) {
+        const by = (o: Spot): boolean => o.d > -3 && o.d < 36 && Math.abs(o.x - this.x) < 17 && Math.abs(o.y - this.y) < 9;
+        for (const e of this.foes) if (by(e)) this.strike(e, 45);
+        for (const b of this.bullets) if (by(b)) b.life = 0;
+        this.effects.push({ kind: 'burst', ...this.me, d: 8, size: 9, colour: 0xffc890 });
+      }
+    }
     if (kind !== 'roll' && kind !== 'loop') return;
     for (let i = 0; i < this.shown('wave'); i++) this.ripple(i * 0.13);
   }
@@ -637,6 +779,13 @@ export class Core extends Flight {
       this.hull++;
       this.say('Shield back', true);
     }
+    if (this.coming > 0) {
+      const was = this.coming === 0.001 ? -1 : this.coming, last = DRUMS.at(-1)!;
+      this.coming += dt;
+      for (const t of DRUMS) if (t > was && t <= this.coming) this.fx(t === last ? 'titan' : 'drum', { x: this.x, y: this.y + 6, d: 60 }, 0.5 + t / last);
+      this.foes = this.foes.filter((e) => e.kind === 'titan' || e.y < 75);
+      if (this.coming > last) this.coming = 0;
+    }
     this.breath = Math.max(0, this.breath - dt);
     if (this.blame && (this.blame.left -= dt) <= 0) this.blame = null;
     this.prizes(dt);
@@ -647,7 +796,7 @@ export class Core extends Flight {
       if (this.s >= parting.s) this.onto(parting.ways.find((w) => Math.hypot(w.x - this.x, w.y - this.y) < TURN) ?? null);
     } else if ((this.over > 0 && (this.over -= dt) <= 0) || this.s > this.length - PARTING - 60) this.part(!this.boss);
     if (this.phase !== 'running' || this.parting) return;
-    if (this.power >= this.need && this.breath <= 0 && this.over <= 0) this.levelUp();
+    if (this.power >= this.need && this.breath <= 0 && this.over <= 0 && this.coming === 0) this.levelUp();
   }
 
   /** Every weapon does its own thing. Its number is how many of it there are. */
@@ -683,6 +832,7 @@ export class Core extends Flight {
       for (const x of this.beams) {
         for (const e of this.foes) if (e.d > 2 && e.d < 130 && Math.hypot(e.x - x, e.y - this.y) < e.r + 1.3) {
           e.hp -= 85 * this.heft('laser') * dt;
+          if (e.kind === 'titan') this.chip(e, 85 * this.heft('laser') * dt, { x, y: this.y });
           e.flash = 1;
           this.landed('laser', e);
           if (this.rng.next() < dt * 20) this.fx('hit', e, 1);
@@ -697,6 +847,7 @@ export class Core extends Flight {
     for (const b of [...this.blades, ...this.whirls]) {
       for (const e of this.foes) if (Math.hypot(e.x - b.x, e.y - b.y, e.d - b.d) < e.r + (this.gold('blades') ? 4.6 : 2.6)) {
         e.hp -= 95 * this.heft('blades') * dt;
+        if (e.kind === 'titan') this.chip(e, 95 * this.heft('blades') * dt, b);
         e.flash = 1;
         if (this.rng.next() < dt * 24) this.fx('hit', e, 1);
         this.landed('blades', e);

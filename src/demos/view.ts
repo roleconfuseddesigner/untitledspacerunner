@@ -41,8 +41,9 @@ const MOODS: Mood[] = [
 ];
 
 const C = (): Carver => new Carver();
+const BONE = { colour: 0xe2c6a4, rim: 0.14, rimColour: 0x2a1220 } as const, CRIMSON = { colour: 0x9c1f34, rim: 0.14, rimColour: 0xffa07a } as const;
 /** Simple shapes, one draw call for each. */
-const SHAPES = {
+export const SHAPES = {
   mite: () => C().crystal([[-1.3, 0, 0], [0.2, 1.5, 0.5], [1.6, 0, 0]], { colour: 0xd05a6a }),
   // The void worm lies along x: plates like black shell, with a fin on each.
   wormhead: () => C().crystal([[-1.2, 0.9, 0.9], [0, 1.25, 1.2], [1, 1.05, 1], [1.5, 0.7, 0.66]], { colour: 0x2a1624, sides: 8, rim: 0.08, rimColour: 0xffa07a })
@@ -62,6 +63,15 @@ const SHAPES = {
   },
   titan: () => C().crystal([[-6, 3, 3], [-1, 9, 10], [3, 6, 7], [5, 0, 2]], { sides: 7, colour: 0x7a3a6a, rim: 0.2 })
     .pair((c, k) => c.blade([k * 6, 5, -1], [k * 15, 17, -4], [0, 0, 1], 3, 1.2, { colour: 0xc0606a, rim: 0.15 }).blade([k * 6, -4, 0], [k * 13, -14, 3], [0, 0, 1], 2.4, 1, { colour: 0x9a4a6a, rim: 0.15 })),
+  clawl: () => C().crystal([[-1, 1.3, 1.2, -10, 0], [3.6, 2.7, 2.3, -12.8, -4.6], [9, 0, 0, -11, -10]], { sides: 6, colour: 0xc0606a }),
+  clawr: () => C().crystal([[-1, 1.3, 1.2, 10, 0], [3.6, 2.7, 2.3, 12.8, -4.6], [9, 0, 0, 11, -10]], { sides: 6, colour: 0xc0606a }),
+  crown: () => C().blade([0, 8, 0], [0, 18, 0], [1, 0, 0], 3, 1.4, { colour: 0xffd0a0 }),
+  // Molt's armour, in the ship's own size.
+  wings: () => C().pair((c, k) => c.crystal([[-0.5, 0.2, 0.12, k * 1.15, 0.12], [0.1, 0.34, 0.17, k * 1.35, 0.13], [0.7, 0.2, 0.12, k * 1.5, 0.1]], { ...CRIMSON, sides: 5, rim: 0.03 })
+    .blade([k * 1.5, 0.12, -0.3], [k * 2.75, 0.5, 0.75], [0, 0, 1], 0.3, 0.12, { ...BONE, rim: 0.03 }).blade([k * 1.4, 0.08, 0.3], [k * 2.3, 0.62, 1.35], [0, 0, 1], 0.24, 0.1, { ...BONE, rim: 0.03 }).blade([k * 1.7, 0.05, -0.7], [k * 3, -0.2, -0.5], [0, 0, 1], 0.24, 0.1, { ...BONE, rim: 0.03 })),
+  prow: () => C().crystal([[-1.7, 0.16, 0.12, 0, 0.12], [-1.2, 0.36, 0.24, 0, 0.16], [-0.6, 0.2, 0.14, 0, 0.22]], { ...CRIMSON, sides: 6, rim: 0.03 })
+    .pair((c, k) => c.blade([k * 0.26, 0.16, -1.2], [k * 0.86, 0.3, -1.9], [0, 0, 1], 0.24, 0.14, { ...BONE, rim: 0.03 }).blade([k * 0.8, 0.28, -1.8], [k * 0.44, 0.44, -3], [1, 0, 0], 0.17, 0.12, { ...BONE, rim: 0.03 })),
+  plate: () => C().crystal([[-0.3, 0.34, 0.1, 0, 0.3], [0.3, 0.5, 0.2, 0, 0.34], [0.95, 0.3, 0.1, 0, 0.32]], { ...CRIMSON, sides: 6, rim: 0.03 }).pair((c, k) => c.blade([k * 0.3, 0.4, 0.4], [k * 0.7, 1.15, 1.2], [0, 0, 1], 0.26, 0.1, { ...BONE, rim: 0.03 })),
   mate: () => C().crystal([[-1.6, 0, 0], [-0.2, 0.42, 0.34], [1, 0.3, 0.26]], { colour: PALE, rim: 0.05 }).pair((c, k) => c.blade([k * 0.3, 0, 0.1], [k * 1.35, 0.12, 0.9], [0, 0, 1], 0.42, 0.1, { colour: 0xb8b0c8, rim: 0 })),
   cell: () => C().crystal([[-0.5, 0.42, 0.42], [-0.4, 0.5, 0.5], [0.4, 0.5, 0.5], [0.5, 0.42, 0.42]], { sides: 4, colour: PALE, rim: 0, place: ([x, y, z]) => [(x - y) * 1, (x + y) * 1, z] }),
   barrel: () => C().crystal([[-1.9, 0.26, 0.26], [-1.6, 0.3, 0.3], [0, 0.2, 0.2]], { sides: 6, colour: 0xd8d0e0, rim: 0.04 }),
@@ -74,17 +84,40 @@ type Shape = keyof typeof SHAPES;
 const along = (k: string, g: THREE.BufferGeometry): THREE.BufferGeometry => (k.startsWith('worm') ? g.rotateY(Math.PI / 2) : g);
 /** The old city's machines, for the painted look: black shells, a warm edge, and one red eye. Same size, same meaning. */
 const DRONE = { colour: 0x2b1721, rim: 0.07, rimColour: 0xe07a62 } as const, FIN = { colour: 0x3d1f28, rim: 0.05, rimColour: 0xe07a62 } as const;
-const MACHINES: Partial<Record<Shape, () => Carver>> = {
+/** An arm and three talons, reaching for you. */
+const claw = (k: number): Carver => C().crystal([[-1, 1.3, 1.2, k * 10, 0], [1.6, 1.9, 1.7, k * 12.4, -3], [3.6, 2.7, 2.3, k * 12.8, -4.6], [5, 1.4, 1.3, k * 12.6, -5]], { ...DRONE, sides: 6, rim: 0.16 })
+  .crystal([[1.4, 2.1, 1, k * 12.9, -1.6], [3.6, 2.6, 1, k * 13.2, -2.8]], { ...CRIMSON, sides: 5 })
+  .blade([k * 11, -5, 4], [k * 8.6, -9.6, 9], [1, 0, 0], 0.9, 0.7, BONE).blade([k * 12.8, -5.6, 4.4], [k * 11.6, -11, 9.6], [1, 0, 0], 0.9, 0.7, BONE).blade([k * 14.6, -4.8, 4], [k * 15, -10, 9], [1, 0, 0], 0.9, 0.7, BONE);
+export const MACHINES: Partial<Record<Shape, () => Carver>> = {
   mite: () => C().crystal([[-1, 0.3, 0.3], [-0.3, 0.95, 0.85], [0.5, 0.75, 0.65], [0.85, 0.35, 0.3]], { ...DRONE, sides: 6 })
     .pair((c, k) => c.blade([k * 0.7, 0.1, 0], [k * 2.1, 0.7, -0.7], [0, 0, 1], 0.42, 0.14, FIN).blade([k * 0.6, -0.3, 0], [k * 1.4, -1.1, -0.2], [0, 0, 1], 0.3, 0.12, FIN)),
   gunner: () => C().crystal([[-1.7, 0.7, 0.7], [-0.6, 2, 1.8], [0.7, 1.8, 1.6], [1.3, 0.9, 0.8]], { ...DRONE, sides: 7 }).crystal([[0.9, 0.42, 0.42, 0, -1.2], [2.9, 0.26, 0.26, 0, -1.2]], { ...DRONE, sides: 5 })
     .pair((c, k) => c.blade([k * 1.5, 0.3, -0.3], [k * 4.7, 0.9, -1.6], [0, 0, 1], 1, 0.26, FIN).blade([k * 1.2, 1.1, -0.4], [k * 2.7, 2.7, -1.2], [0, 0, 1], 0.6, 0.2, FIN).blade([k * 1.1, -1, -0.3], [k * 2.4, -2.6, -0.6], [0, 0, 1], 0.55, 0.2, FIN)),
   ram: () => C().crystal([[-2.3, 0.8, 0.7], [-0.4, 2, 1.2], [1.6, 1.1, 0.8], [4, 0, 0]], { ...DRONE, sides: 6 })
     .pair((c, k) => c.blade([k * 1, 0, -0.6], [k * 4.1, 0.5, 1.9], [0, 0, 1], 1, 0.24, FIN).blade([k * 0.8, 0.6, -1], [k * 1.8, 2.5, -2.2], [0, 0, 1], 0.7, 0.2, FIN)),
-  titan: () => C().crystal([[-6, 3, 3], [-2, 8.4, 8], [2, 7, 6.6], [4.6, 3.4, 3.2]], { ...DRONE, sides: 9, rim: 0.2 }).crystal([[-2.6, 10.4, 10.4], [-1.6, 11.2, 11.2], [-0.8, 10.4, 10.4]], { ...FIN, sides: 14, rim: 0.14 })
-    .pair((c, k) => c.blade([k * 7, 3, -1], [k * 19, 8, -5], [0, 0, 1], 4, 1.2, { ...FIN, rim: 0.16 }).blade([k * 6, 6, -1], [k * 12, 18, -4], [0, 0, 1], 2.6, 1, { ...FIN, rim: 0.16 }).blade([k * 6, -4, 0], [k * 13, -15, 3], [0, 0, 1], 2.6, 1, { ...FIN, rim: 0.16 })),
+  // A horned mask with one eye. Its claws and crown are separate, so they can break off.
+  titan: () => {
+    const c = C().crystal([[-7, 2, 2], [-3, 7.4, 7], [1.4, 6.6, 6.2], [3.8, 4.2, 4]], { ...DRONE, sides: 8, rim: 0.2 });
+    // A ring of black blades turns behind it.
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.22, x = Math.cos(a), y = Math.sin(a), far = i % 2 ? 12.4 : 15;
+      c.blade([x * 8, y * 8, -4], [x * far, y * far, -5.5], [-y, x, 0], 1.7, 0.5, { ...FIN, rim: 0.12 });
+    }
+    return c.pair((d, k) => d
+      // Brow, cheek plate and fangs: the face you can read from far away.
+      .blade([k * 0.4, 1.7, 5.4], [k * 7.6, 6.6, 3], [0, 1, 0.2], 1.5, 0.7, BONE)
+      .blade([k * 5.6, 1.2, 3.4], [k * 3, -7.6, 4], [1, 0, 0], 2.2, 0.8, CRIMSON)
+      .blade([k * 1.2, -3.2, 4.8], [k * 1.7, -7.6, 5.6], [1, 0, 0], 0.7, 0.45, BONE)
+      .blade([k * 3.1, -3, 4.4], [k * 3.5, -6.2, 5.2], [1, 0, 0], 0.6, 0.4, BONE)
+      // Shoulders.
+      .crystal([[-3.4, 1.4, 1.2, k * 8.6, 3.2], [-0.4, 3, 2.6, k * 9, 3.4], [2, 1.6, 1.4, k * 9, 3.2]], { ...CRIMSON, sides: 6, rim: 0.16 }));
+  },
+  clawl: () => claw(-1),
+  clawr: () => claw(1),
+  crown: () => C().crystal([[-1.4, 1.5, 1.6, 0, 7.6], [0.8, 1.9, 2.1, 0, 7.8], [2.4, 0.9, 1, 0, 7.4]], { ...CRIMSON, sides: 6, rim: 0.14 }).blade([0, 8.6, 1], [0, 15.4, -0.5], [0, 0, 1], 1.4, 0.7, BONE)
+    .pair((c, k) => c.blade([k * 1.6, 8, 0.6], [k * 8.4, 12.4, 0.4], [0, 1, 0], 1.6, 1, BONE).blade([k * 7.6, 11.4, 0.4], [k * 9.8, 19, 1.6], [1, 0, 0], 1.3, 0.8, BONE)),
 };
-const MANY: Record<Shape, number> = { wormhead: 4, wormpart: 80, blade: 40, mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
+const MANY: Record<Shape, number> = { wormhead: 4, wormpart: 80, blade: 40, mite: 130, gunner: 70, ram: 70, jailer: 6, titan: 4, clawl: 4, clawr: 4, crown: 4, wings: 1, prow: 1, plate: 1, mate: 40, cell: 90, barrel: 60, tower: 40, giant: 24, arm: 24 };
 
 /** The world in plain shapes. Never changes the rules. */
 export class View {
@@ -108,6 +141,9 @@ export class View {
   private lean = { x: 0, y: 0 };
   private bank = 0;
   private hurt = 0;
+  private readonly still = matchMedia('(prefers-reduced-motion: reduce)');
+  /** Red at the edges: steady on your last shield, and with every drum. */
+  private danger = 0;
   private time = 0;
   private size = { w: 1, h: 1 };
 
@@ -167,12 +203,12 @@ export class View {
       cam.back = lerp(cam.back, g.boost > 0 ? 3 : 0, approach(dt, 0.12));
     }
     const wide = g instanceof Wear ? Math.max(0, g.width - 5) * 0.5 : 0, back = look.back + wide + cam.back, soft = (v: number, most: number): number => most * Math.tanh(v / most);
-    const roof = g.roof(g.s - back) - 1.5, side = g.half(g.s - back) - 1.5, shake = this.sparks.shake ** 2 * 0.7;
+    const roof = g.roof(g.s - back) - 1.5, side = g.half(g.s - back) - 1.5, shake = Math.min(2.6, this.sparks.shake ** 2 * 0.8) * (this.still.matches ? 0.2 : 1);
     const eye = this.route.spot(g.s - back, clamp(g.x + soft(cam.x - g.x, 3.4), -side, side), Math.min(roof, g.y + look.high + wide * 0.4 + soft(cam.y - g.y, 2.6)));
     camera.position.set(eye[0] + Math.sin(this.time * 71) * shake, eye[1] + Math.sin(this.time * 83) * shake, eye[2]);
     const to = this.route.spot(g.s + 42, g.x * 0.86, g.y * 0.92 + 1.4);
     camera.lookAt(...to);
-    camera.rotateZ(cam.roll);
+    camera.rotateZ(cam.roll + Math.sin(this.time * 59) * shake * 0.016);
     camera.fov = 76 + (g.boost > 0 ? 8 : 0) + Math.min(20, (g.speed - 68) * 0.2);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
@@ -186,11 +222,22 @@ export class View {
     this.sparks.update(g, dt, (fire, at) => this.glows(g, fire, at));
     const { mood } = this.post;
     mood.flash = this.sparks.flash * 0.4;
-    mood.ink = 0;
+    // One black and white frame when it matters, held for a blink.
+    mood.ink = this.still.matches ? 0 : this.sparks.ink > 0 ? 1 : 0;
     mood.hurt = this.hurt;
     mood.rush = g.boost > 0 ? 0.8 : g instanceof Core && g.rush > 0 ? 0.45 : g.rolling > 0 ? 0.5 : 0;
     mood.lines = clamp((g.speed - 66) / 60, 0, 0.5) + g.skim * 0.35;
-    mood.danger = 0;
+    let edge = 0;
+    if (g instanceof Core && g.phase !== 'lost') {
+      // Like a heartbeat: two beats and a rest.
+      const beat = (this.time * 1.15) % 1, thump = Math.exp(-beat * 9) + 0.7 * Math.exp(-Math.abs(beat - 0.22) * 12);
+      if (g.last) edge = 0.95 + 0.85 * Math.min(1, thump);
+      if (g.effects.some((e) => e.kind === 'drum' || (e.kind === 'titan' && g.boss))) this.danger = 1.7;
+      // One engine is hurt, and trails thin smoke well behind you.
+      if (g.last && dt > 0 && Math.random() < dt * 20) this.sparks.bit(CARD.smoke, g.x + ENGINE.x, g.y + 0.1, g.s - 4, 0.45, 0.3, 1.5, [0.2, 0.13, 0.17], g.speed * 0.8, 0, 6);
+    }
+    this.danger = Math.max(0, this.danger - dt * 3.6);
+    mood.danger = Math.max(edge, this.danger);
     this.post.render(this.scene, camera);
   }
 
@@ -226,10 +273,11 @@ export class View {
       (shape === 'lamp' ? lamp : shape === 'hoop' ? ring : parts[shape]).add(joint(pose2, from, x, y, z, roll, pitch, yaw), ZERO, size, size, size * long, colour, shape === 'lamp' ? 1 : extra);
     for (const e of g.foes) {
       route.pose(pose, g.s + e.d, e.x, e.y);
-      const ice = e.frozen > 0, tint = ice ? 0x9fe8ff : e.burn > 0 ? 0xffb090 : PALE, extra = e.flash > 0 ? e.flash : -clamp((e.d - 90) / 160, 0, 0.75), lean = clamp(-e.vx * 0.02, -0.7, 0.7);
+      const ice = e.frozen > 0, tint = ice ? 0x9fe8ff : e.burn > 0 ? 0xffb090 : PALE, extra = e.flash > 0 ? e.flash * (e.kind === 'titan' ? 0.16 : 1) : -clamp((e.d - 90) / 160, 0, 0.75), lean = clamp(-e.vx * 0.02, -0.7, 0.7);
+      if (e.kind === 'titan') for (const l of g instanceof Core ? g.whole(e) : ['clawl', 'clawr', 'crown'] as const) put(l, pose, 0, 0, 0, 1, tint, extra, lean + (l === 'crown' ? 0 : Math.sin(time * 2.1 + (l === 'clawl' ? 0 : 2)) * 0.07));
       put(e.kind, pose, 0, 0, 0, 1, tint, extra, e.kind === 'jailer' ? 0 : lean, 0, e.kind === 'jailer' ? time * 0.7 : 0);
       if (e.kind === 'jailer') put('mate', pose, 0, 0, 0, 1.5, TRAITS[e.holds as 'fire']?.colour ?? PALE, 0.2, 0, 0, time);
-      else put('lamp', pose, 0, e.kind === 'titan' ? 2 : 0.3, e.kind === 'mite' ? 0.9 : e.r * (e.kind === 'ram' ? 0.8 : 0.62), (e.kind === 'titan' ? 2 : 0.55) * (this.painted ? 1.35 : 1), e.mode === 'aim' ? 0xffffff : ice ? 0xbff4ff : 0xff3a50, 0);
+      else put('lamp', pose, 0, e.kind === 'titan' ? -0.6 : 0.3, e.kind === 'titan' ? 4.4 : e.kind === 'mite' ? 0.9 : e.r * (e.kind === 'ram' ? 0.8 : 0.62), (e.kind === 'titan' ? 1.7 : 0.55) * (this.painted ? 1.35 : 1), e.mode === 'aim' ? 0xffffff : ice ? 0xbff4ff : 0xff3a50, 0);
       const k = g instanceof Wear ? KINDS[e.holds] : undefined;
       if (k) for (const [x, y] of k.cells) put('cell', pose, (x - 0.5) * 1.5, y * 1.5 + 2.6, 0.6, 1.45, k.colour, 0.12);
       // Wounded things show it: a small bar would be one more thing to read.
@@ -324,6 +372,8 @@ export class View {
     route.pose(pose, g.s, g.x, g.y);
     const roll = this.bank * 0.8, c = Math.cos(roll), n = Math.sin(roll);
     const on = (shape: 'barrel' | 'lamp' | 'cell', x: number, y: number, z: number, size: number, colour: number, extra = 0): void => put(shape, pose, x * c - y * n, x * n + y * c, z, size, colour, extra, roll);
+    if (g.looping <= 0) for (const id of g.armour) put(id, pose, 0, 0, 0, 1, PALE, 0, roll);
+    if (g.armour.includes('plate') && g.looping <= 0) on('lamp', 0, 0.56, 0.35, 0.26 + 0.05 * Math.sin(time * 6), 0xff4a5e);
     for (let i = 0; i < g.shown('rockets'); i++) {
       const side = i % 2 ? 1 : -1, row = Math.floor(i / 2);
       on('cell', side * (1.25 + row * 0.62), 0.42, 0.3, 0.52, g.tint('rockets'));

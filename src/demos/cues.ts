@@ -5,7 +5,7 @@ const GAP: Partial<Record<CueKind, number>> = { gun: 0.15, hit: 0.09, boom: 0.05
 const SOUND: Record<string, CueKind> = {
   boom: 'boom', blast: 'boom', crush: 'smash', slam: 'smash', smash: 'smash', hurt: 'shieldLost', hit: 'hit', arc: 'bolts', throw: 'missiles', spit: 'enemyShot', gun: 'gun', roll: 'boost', loop: 'boost', tight: 'magnet',
   count: 'doorUp', grab: 'treasure', laser: 'beamFire', beam: 'bolts', burst: 'boost', stage: 'bossDown',
-  join: 'fusion', power: 'overdrive', off: 'clang', cash: 'nova', trick: 'shard', titan: 'bossArrive', rune: 'overdrive', shout: 'overdrive', wake: 'repair', muzzle: 'rocket', freeze: 'bubble', crack: 'smash', aim: 'beamWarn',
+  join: 'fusion', power: 'overdrive', off: 'clang', cash: 'nova', trick: 'shard', titan: 'bossArrive', drum: 'drum', snap: 'smash', rune: 'overdrive', shout: 'overdrive', wake: 'repair', muzzle: 'rocket', freeze: 'bubble', crack: 'smash', aim: 'beamWarn',
 };
 
 /** Decides which sounds a moment deserves. */
@@ -24,7 +24,7 @@ export class DemoCues {
         this.chain = now - this.chainAt < 2.5 ? this.chain + 1 : 0;
         this.chainAt = now;
       }
-      out.push({ kind, size: kind === 'treasure' ? e.size : kind === 'boom' ? Math.min(5, 0.6 + e.size * 0.4) : kind === 'smash' ? 2.5 : 1, pan: Math.max(-1, Math.min(1, (e.x - g.x) / 40)), step: kind === 'doorUp' ? e.size - 2 : this.chain, delay: 0 });
+      out.push({ kind, size: kind === 'treasure' ? e.size : kind === 'boom' ? Math.min(5, 0.6 + e.size * 0.4) : kind === 'smash' ? 2.5 : kind === 'drum' ? e.size : 1, pan: Math.max(-1, Math.min(1, (e.x - g.x) / 40)), step: kind === 'doorUp' ? e.size - 2 : this.chain, delay: 0 });
     }
     return out;
   }

@@ -10,7 +10,7 @@ export type CueKind =
   | 'shard' | 'levelUp' | 'newCards' | 'flick' | 'chosen' | 'fusion' | 'fork' | 'shieldLost' | 'crash'
   | 'overdrive' | 'bubble' | 'magnet' | 'repair' | 'nova' | 'missiles' | 'bolts' | 'pulse' | 'graze'
   | 'doorUp' | 'sparkle' | 'treasure'
-  | 'beamWarn' | 'beamFire' | 'bossArrive' | 'coreOpen' | 'bossDown' | 'boost';
+  | 'drum' | 'beamWarn' | 'beamFire' | 'bossArrive' | 'coreOpen' | 'bossDown' | 'boost';
 
 export interface Cue {
   kind: CueKind;

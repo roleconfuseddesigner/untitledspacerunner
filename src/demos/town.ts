@@ -1,6 +1,9 @@
 // The town you fly out of. Every run brings light home, and light puts up
 // buildings. Each one adds something new to a run. None is a plain percentage.
 
+import { ARMOUR, type ArmourId, FEATS, type PartId, type Stores } from './base';
+import type { CharmId } from './cards';
+
 export type BuildingId = 'storm' | 'lookout' | 'bell' | 'smith' | 'observatory' | 'wall' | 'dock';
 export const TOWN: readonly { id: BuildingId; name: string; text: string; cost: number; colour: number }[] = [
   { id: 'storm', name: 'Storm tower', text: 'Adds Lightning to the cards', cost: 120, colour: 0xffe14d },
@@ -15,8 +18,8 @@ export const TOWN: readonly { id: BuildingId; name: string; text: string; cost: 
 /** Which building opens each land, in the order of LANDS. The first two are open from the start. */
 export const OPENS: readonly (BuildingId | null)[] = [null, null, 'lookout', 'observatory'];
 
-export interface Home { light: number; built: BuildingId[]; best: number; guns: number }
-export const newHome = (): Home => ({ light: 0, built: [], best: 0, guns: 0 });
+export interface Home extends Stores { built: BuildingId[]; best: number; guns: number; feats: CharmId[] }
+export const newHome = (): Home => ({ light: 0, built: [], best: 0, guns: 0, parts: { claw: 0, horn: 0, heart: 0 }, armour: [], feats: [] });
 /** The ship's own guns can always be made better. There is no last level. */
 export const GUNS_ADD = 20;
 export const gunsCost = (home: Home): number => Math.round((60 * 1.28 ** home.guns) / 10) * 10;
@@ -32,7 +35,8 @@ export function readHome(text: string | null): Home {
   try {
     const v = JSON.parse(text ?? 'null') as Partial<Home> | null, good = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : 0);
     if (!v || typeof v !== 'object') return newHome();
-    return { light: Math.floor(good(v.light)), built: TOWN.map((b) => b.id).filter((id) => Array.isArray(v.built) && v.built.includes(id)), best: good(v.best), guns: Math.min(500, Math.floor(good(v.guns))) };
+    const some = <T extends string>(all: readonly T[], got: unknown): T[] => all.filter((id) => Array.isArray(got) && got.includes(id)), part = (id: PartId): number => Math.min(9999, Math.floor(good((v.parts as Partial<Record<PartId, number>> | undefined)?.[id])));
+    return { parts: { claw: part('claw'), horn: part('horn'), heart: part('heart') }, armour: some<ArmourId>(ARMOUR.map((a) => a.id), v.armour), feats: some<CharmId>(FEATS.map((f) => f.id), v.feats), light: Math.floor(good(v.light)), built: TOWN.map((b) => b.id).filter((id) => Array.isArray(v.built) && v.built.includes(id)), best: good(v.best), guns: Math.min(500, Math.floor(good(v.guns))) };
   } catch { return newHome(); }
 }
 export function build(home: Home, id: BuildingId): boolean {

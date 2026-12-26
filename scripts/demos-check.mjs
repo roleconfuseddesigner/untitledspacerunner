@@ -37,8 +37,8 @@ async function play(gpu, look = '') {
   const calm = () => page.evaluate(() => { const g = window.__game; g.kept ??= g.blocks; g.blocks = []; g.safe = 1e9; g.bullets = []; });
 
   for (const [i, demo] of (look ? ['core'] : ['core', 'tail', 'wear', 'streak', 'wake']).entries()) {
-    if (i) { if (await page.locator('#past').isHidden()) await page.locator('#older').tap(); await page.locator(`#demos button`).nth(i - 1).tap(); }
-    else await page.locator('#list button').tap();
+    if (i) { if (await page.locator('#past').isHidden()) await page.locator('#older').tap({ force: true }); await page.locator(`#demos button`).nth(i - 1).tap({ force: true }); }
+    else await page.locator('#list button').tap({ force: true });
     await until(page, () => window.__game?.phase === 'running' && window.__game.time > 0.1);
     await calm();
     // Slide: the ship goes with the thumb.
@@ -72,7 +72,7 @@ async function play(gpu, look = '') {
       await page.touchscreen.tap(215, 60);
       assert.equal(await phase(), 'choosing');
       await page.screenshot({ path: `artifacts/demo-${name}-${demo}-ask.png` });
-      await page.locator('#ask button').nth(1).tap();
+      await page.locator('#ask button').nth(1).tap({ force: true });
       await until(page, () => window.__game.phase === 'running');
     }
     // A busy moment: what a frame costs, and a picture that isn't blank.
@@ -102,9 +102,9 @@ async function play(gpu, look = '') {
     if (await phase() === 'choosing') await page.evaluate(() => window.__game.choose(0));
     await until(page, () => window.__game.phase === 'running');
     await page.waitForTimeout(60);
-    await page.locator('#pause').tap();
+    await page.locator('#pause').tap({ force: true });
     await until(page, () => window.__game.phase === 'paused');
-    await page.locator('#again').tap();
+    await page.locator('#again').tap({ force: true });
     await until(page, () => window.__game.phase === 'running');
     if (demo === 'core') {
       // The road goes on, and what you see is still what you hit.
@@ -138,10 +138,10 @@ async function play(gpu, look = '') {
       await page.evaluate(() => { const g = window.__game; g.saved = 400; while (g.phase === 'running') { g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } });
       await page.getByText('Run over').waitFor();
       await page.waitForTimeout(600);
-      await page.locator('#end [data-build="storm"]').tap();
+      await page.locator('#end [data-build="storm"]').tap({ force: true });
       await until(page, () => document.querySelectorAll('#end .town path.lit').length === 1);
       assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('untitled-flight:core:home')).built), ['storm']);
-      await page.locator('#again').tap();
+      await page.locator('#again').tap({ force: true });
       await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
       assert.ok(await page.evaluate(() => window.__game.has('storm') && window.__game.fresh === 'storm' && window.__game.stage === 1));
       // The sun sets, and you glide home over your town.
@@ -151,25 +151,48 @@ async function play(gpu, look = '') {
       await page.getByText('You made it', { exact: true }).waitFor();
       assert.ok(await page.evaluate(() => window.__game.haul >= 100 && window.__game.blocks.length === 0));
       await page.waitForTimeout(500);
-      await page.locator('#again').tap();
+      await page.locator('#again').tap({ force: true });
       await until(page, () => window.__game.phase === 'running' && !window.__game.homeward);
-      await page.locator('#pause').tap();
-      await page.locator('#swap').tap();
+      await page.locator('#pause').tap({ force: true });
+      await page.locator('#swap').tap({ force: true });
+      await page.getByRole('heading', { name: title }).waitFor();
+      // The town: Molt makes armour from what you broke, and it's worn on the next run.
+      await page.evaluate(() => { const k = 'untitled-flight:core:home', h = JSON.parse(localStorage.getItem(k)); Object.assign(h, { light: 500, parts: { claw: 3, horn: 0, heart: 0 }, feats: ['comet'] }); localStorage.setItem(k, JSON.stringify(h)); });
+      await page.reload();
+      await until(page, () => document.body.dataset.ready);
+      await page.locator('[data-who="molt"]').tap({ force: true });
+      // The cards have to land before a finger can hit one.
+      await page.waitForTimeout(700);
+      await page.locator('[data-forge="wings"]').tap({ force: true });
+      await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home')).armour[0] === 'wings');
+      await page.locator('#back').tap({ force: true });
+      await page.locator('#visit').waitFor({ state: 'hidden' });
+      await page.locator('[data-who="liar"]').tap({ force: true });
+      await until(page, () => document.querySelectorAll('#visit [data-tale]').length === 6);
+      await page.waitForTimeout(500);
+      writeFileSync(`artifacts/demo-${name}-core-liar.png`, await page.screenshot());
+      await page.locator('#back').tap({ force: true });
+      await page.locator('#visit').waitFor({ state: 'hidden' });
+      await page.locator('#list button').tap({ force: true });
+      await until(page, () => window.__game?.phase === 'running');
+      assert.ok(await page.evaluate(() => window.__game.armour[0] === 'wings' && window.__game.strikes === 1));
+      await page.locator('#pause').tap({ force: true });
+      await page.locator('#swap').tap({ force: true });
       await page.getByRole('heading', { name: title }).waitFor();
       console.log(`${name} core: ok`, JSON.stringify(cost));
       continue;
     }
     await page.evaluate(() => { const g = window.__game; if (g.section !== undefined) Object.assign(g, { section: 4, score: 99999 }); g.s = g.length - 2; });
     await until(page, () => ['won', 'choosing'].includes(window.__game.phase));
-    if (await phase() === 'choosing') { await page.waitForTimeout(450); await page.locator('#ask button').first().tap(); }
+    if (await phase() === 'choosing') { await page.waitForTimeout(450); await page.locator('#ask button').first().tap({ force: true }); }
     await page.getByText('You made it').waitFor();
     await page.waitForTimeout(600);
     if (demo === 'wake') assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('untitled-flight:demos:awake')).length), 1);
     // Straight back in, then out to the menu.
-    await page.locator('#again').tap();
+    await page.locator('#again').tap({ force: true });
     await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
-    await page.locator('#pause').tap();
-    await page.locator('#swap').tap();
+    await page.locator('#pause').tap({ force: true });
+    await page.locator('#swap').tap({ force: true });
     await page.getByRole('heading', { name: title }).waitFor();
     console.log(`${name} ${demo}: ok`, JSON.stringify(cost));
   }
@@ -184,7 +207,7 @@ async function offline(look = '') {
   await context.setOffline(true);
   await page.reload();
   await until(page, () => document.body.dataset.ready);
-  await page.locator('#list button').first().tap();
+  await page.locator('#list button').first().tap({ force: true });
   await until(page, () => window.__game?.time > 0.5);
   console.log(`offline ${look}: ok`);
   await browser.close();

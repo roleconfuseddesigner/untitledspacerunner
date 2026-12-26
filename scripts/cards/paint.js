@@ -1,5 +1,7 @@
 // Runs in a browser page. Paints every card picture and every piece of paper with code.
 import { Ship } from '/src/render/ship.ts';
+import { MACHINES } from '/src/demos/view.ts';
+import { town } from '/scripts/cards/people.js';
 
 // ---- Tools ----
 let seed = 1;
@@ -144,7 +146,43 @@ const PLACES = {
 };
 for (const [id, b] of Object.entries(PLACES)) ART[id] = (c, t) => { sky(c, t, { moon: id === 'smith' ? null : [500, 190, 130], low: 0.6 }); const s = b.size ?? 112, x = 320, base = 590; for (let i = 0; i < 6; i++) { const w = R(30, 70), h = R(120, 330), X = i < 3 ? R(-20, 170) : R(480, 660); poly(c, [[X, base + 60], [X + 6, base - h], [X + w / 2, base - h - R(10, 50)], [X + w - 6, base - h], [X + w, base + 60]], mixc(t[2], t[3], 0.5)); } solid(c, b.f, x, base, s, [0.42, 0.2, 0], STONE, { line: 5.5, far: 26 }); const tall = Math.max(...b.f.flatMap((f) => f.p.map((p) => p[1]))); c.save(); b.top(c, x, base - tall * s * 0.98, s); c.restore(); for (let i = 0; i < 5; i++) cloud(c, R(0, W), H - R(-10, 40), R(240, 400), t[4], t[3]); motes(c, '#ff9aa6', 9, 8); };
 
+// ---- The titan, made of the very pieces you shoot off it ----
+/** A carved part as faces, keeping its own colours. The warm outline copies are left out. */
+const carved = (g) => {
+  const p = g.getAttribute('position'), n = g.getAttribute('normal'), k = g.getAttribute('look'), out = [], seen = new Map(), mats = [];
+  for (let i = 0; i < p.count; i += 3) {
+    if (k.getW(i) === 1) continue;
+    const s = [k.getX(i), k.getY(i), k.getZ(i)].map((v) => Math.round((12.92 * v < 0.04 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255)), hex = `#${s.map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')}`;
+    if (!seen.has(hex)) { seen.set(hex, mats.length); mats.push([mixc(hex, '#12081c', 0.45), mixc(hex, '#5a2a4a', 0.12), mixc(hex, '#ffd2a8', 0.42)]); }
+    out.push({ p: [0, 1, 2].map((q) => [p.getX(i + q), p.getY(i + q), p.getZ(i + q)]), n: [n.getX(i), n.getY(i), n.getZ(i)], mat: seen.get(hex) });
+  }
+  return { out, mats };
+};
+const beast = (c, x, y, s, turn, line = 5, only = ['titan', 'clawl', 'clawr', 'crown']) => {
+  const faces = [], mats = [];
+  for (const id of only) { const { out, mats: m } = carved(MACHINES[id]().geometry()); faces.push(...out.map((f) => ({ ...f, p: f.p.map((v) => v.map((q) => q / 10)), mat: f.mat + mats.length }))); mats.push(...m); }
+  solid(c, faces, x, y, s, turn, mats, { line, far: 11 });
+};
+const ringed = (c, x, y, r, w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); };
+Object.assign(ART, {
+  titan(c, t) { bursting(c, t, 340, 320, { inner: 150 }); beast(c, 340, 330, 178, [0.1, 0.06, 0.05], 6); glow(c, 345, 345, 150, '#ff2a48', 0.9); star(c, 345, 345, 66, '#ff4a5e', 12, 0.6); star(c, 345, 345, 38, '#fff0e6', 10, 0.6); motes(c, t[4], 14); },
+  magpie(c, t) { sky(c, t, { moon: [440, 250, 190], low: 0.7 }); const body = [[150, 380], [250, 270], [360, 220], [430, 190], [520, 220], [600, 236], [520, 260], [470, 330], [380, 410], [260, 440], [90, 560], [60, 520]]; poly(c, body.map(([x, y]) => [340 + (x - 340) * 1.05, 340 + (y - 340) * 1.06]), INK); poly(c, body, '#2c3560'); poly(c, [[330, 330], [450, 280], [470, 330], [380, 410], [300, 420]], '#fdf6ea'); poly(c, [[250, 270], [360, 220], [390, 300], [300, 60], [170, 30]], INK); poly(c, [[262, 266], [356, 232], [300, 76], [184, 46]], '#4a62a8'); for (let i = 0; i < 4; i++) slash(c, 200 + i * 28, 66 + i * 12, 290 + i * 22, 250, 6, '#a8c8ff'); star(c, 478, 224, 12, '#fff', 8, 0.6); solid(c, crystal(1, 0.62), 616, 262, 46, upright, [['#c07a1a', '#ffc23a', '#fff2b0']], { line: 5 }); star(c, 616, 262, 20, '#fff', 4, 0.2); motes(c, t[4], 14); },
+  comet(c, t) { rushing(c, t, 40, 640, 660, 60, { heavy: 1.2, bend: 60 }); for (const [w, col] of [[230, t[2]], [150, t[3]], [80, t[4]]]) slash(c, 470, 220, -40, 720, w, col, 60, 0.12); star(c, 470, 220, 190, t[3], 13, 0.6); star(c, 470, 220, 130, t[4], 12, 0.65); solid(c, crystal(1, 0.95, 7), 470, 220, 88, [0.6, 0.5, 0.3], [['#5a2034', '#a8483c', '#ffc890']], { line: 7 }); motes(c, t[4], 20); },
+  twins(c, t) { bursting(c, t, 340, 330, { inner: 120 }); for (const [x, y, s, a] of [[238, 360, 158, 0.18], [444, 300, 158, -0.12]]) solid(c, crystal(1.25, 0.62, 6), x, y, s, [0.5, -1.3, a], [['#b0641a', '#ffb52e', '#fff0a8']], { line: 8 }); for (const [x, y, r] of [[180, 220, 40], [520, 170, 52], [340, 520, 30]]) sparkle(c, x, y, r, '#fff'); motes(c, t[4], 14); },
+  spite(c, t) { bursting(c, t, 340, 330, { inner: 100, count: 1.3 }); star(c, 340, 330, 280, INK, 15, 0.56); star(c, 340, 330, 262, t[3], 15, 0.56); star(c, 340, 330, 190, t[4], 13, 0.6); const p = [[340, 130], [480, 180], [472, 340], [340, 520], [208, 340], [200, 180]], crack = [[340, 130], [366, 220], [322, 300], [372, 380], [340, 520]]; for (const [side, dx] of [[[p[1], p[2]], 26], [[p[5], p[4]], -26]]) { const q = [crack[0], ...side, ...crack.slice(1).reverse()].map(([x, y]) => [x + dx, y]); poly(c, q.map(([x, y]) => [x + (x - 340 - dx) * 0.09, y + (y - 325) * 0.05]), INK); poly(c, q, dx > 0 ? '#b8283e' : '#ff8a7a'); } motes(c, t[4], 20); },
+  daredevil(c, t) { rushing(c, t, 340, 760, 340, -80, { heavy: 1.2 }); for (const k of [-1, 1]) { const w = [[340 + k * 118, -20], [340 + k * 150, 200], [340 + k * 104, 330], [340 + k * 160, 480], [340 + k * 120, 700], [340 + k * 400, 700], [340 + k * 400, -20]]; poly(c, w.map(([x, y]) => [x - k * 12, y]), INK); poly(c, w, '#5a2c4a'); poly(c, w.map(([x, y], i) => [i > 4 ? x : x + k * 34, y]), '#38183a'); for (let i = 0; i < 9; i++) { const y = R(120, 560); slash(c, 340 + k * R(96, 118), y, 340 + k * R(60, 160), y + R(90, 180), 6, '#fff2c0'); } } jet(c, 326, 420, 300, 640, 24, t[3]); jet(c, 354, 420, 380, 640, 24, t[3]); solid(c, shipFaces, 340, 340, 92, [0, 0.5, 1.25], NIGHT, { line: 6, rim: t[4] }); motes(c, t[4], 16); },
+  stand(c, t) { bursting(c, t, 340, 420, { inner: 90 }); for (const [w, h, col] of [[210, 420, t[2]], [150, 330, t[3]], [90, 230, t[4]]]) for (let i = -2; i <= 2; i++) slash(c, 340 + i * w * 0.42, 560, 340 + i * w * 0.62 + R(-14, 14), 560 - h * (1 - Math.abs(i) * 0.2), w * 0.36, col, R(-20, 20), 0.25); for (const k of [-1, 1]) jet(c, 340 + k * 64, 480, 340 + k * 90, 720, 28, t[4]); solid(c, shipFaces, 340, 400, 112, [0, 0.55, 0.12], NIGHT, { line: 6, rim: t[4] }); motes(c, t[4], 22); },
+  wings(c, t) { bursting(c, t, 340, 340, { inner: 120 }); beast(c, 340, 330, 180, [0, 0.1, 0], 6, ['clawl', 'clawr']); solid(c, shipFaces, 340, 330, 70, [0, 0.6, 0], NIGHT, { line: 5, rim: t[4] }); motes(c, t[4], 14); },
+  prow(c, t) { rushing(c, t, 340, 740, 340, -60); beast(c, 340, 640, 250, [0, 0.15, 0], 6, ['crown']); motes(c, t[4], 14); },
+  plate(c, t) { bursting(c, t, 340, 330, { inner: 140 }); for (const [r, col] of [[214, INK], [200, '#5c1226'], [170, '#a8203a']]) { const q = Array.from({ length: 8 }, (_, i) => [340 + Math.cos(i * 0.785 + 0.39) * r, 330 + Math.sin(i * 0.785 + 0.39) * r]); poly(c, q, col); } glow(c, 340, 330, 170, '#ff5a5e', 1); solid(c, crystal(1.05, 0.8, 7), 340, 330, 112, [0.4, -1.2, 0.2], [['#8a1230', '#ff3a52', '#ffd0b8']], { line: 7 }); for (let i = 0; i < 8; i++) { const a = i * 0.785; ringed(c, 340 + Math.cos(a) * 184, 330 + Math.sin(a) * 184, 7, 8, '#ffcf9a'); } sparkle(c, 300, 270, 34, '#fff'); motes(c, t[4], 12); },
+});
+const FOLK = town({ R, TAU, INK, brush, slash, poly, glow, star, sparkle, cloud, solid, lathe, box, crystal, mixc, PLACES, STONE, shipFaces, jet, NIGHT });
+/** Painted on nothing: the island, its buildings, and who lives there. Sizes are the canvas, then the file. */
+export const CUTOUTS = { isle: [860, 740, 860], molt: [500, 540, 380], liar: [470, 490, 380], hero: [600, 660, 420], ...Object.fromEntries(Object.keys(PLACES).map((id) => [`place-${id}`, [400, 460, 230]])) };
+export function cutout(name) { const [w, h] = CUTOUTS[name], raw = make(w, h), c = raw.getContext('2d'); seed = hash(name); FOLK[name](c); const out = make(w, h), o = out.getContext('2d'); o.filter = 'url(#hand)'; o.drawImage(raw, 0, 0); o.filter = 'none'; o.globalCompositeOperation = 'source-atop'; grain(o, w, h, 900); return out; }
+
 export const LIST = {
+  titan: ['titan', 'red'], magpie: ['magpie', 'ice'], comet: ['comet', 'orange'], twins: ['twins', 'gold'], spite: ['spite', 'red'], daredevil: ['daredevil', 'teal'], stand: ['stand', 'orange'], wings: ['wings', 'dusk'], prow: ['prow', 'violet'], plate: ['plate', 'steel'],
   rockets: ['rockets', 'orange'], drones: ['drones', 'green'], laser: ['laser', 'pink'], lightning: ['lightning', 'yellow'], blades: ['blades', 'ice'], wave: ['wave', 'violet'],
   ...Object.fromEntries(['rockets', 'drones', 'laser', 'lightning', 'blades', 'wave'].map((k) => [`${k}-gold`, [k, 'gold']])),
   powder: ['powder', 'red'], seeker: ['seeker', 'green'], lens: ['lens', 'pink'], battery: ['battery', 'yellow'], magnet: ['magnet', 'ice'], plating: ['plating', 'violet'],

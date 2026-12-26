@@ -432,7 +432,7 @@ describe('The town', () => {
   });
   it('survives a broken save', () => {
     for (const bad of [null, '', '{', '[]', '5', '{"light":-4,"built":"x"}', '{"light":null,"built":["nope"]}']) expect(readHome(bad)).toEqual(newHome());
-    expect(readHome('{"light":50.9,"built":["wall","nope"],"best":12}')).toEqual({ light: 50, built: ['wall'], best: 12, guns: 0 });
+    expect(readHome('{"light":50.9,"built":["wall","nope"],"best":12}')).toEqual({ ...newHome(), light: 50, built: ['wall'], best: 12 });
   });
   it('changes what a run is', () => {
     const cards = (town: Core['town']): Set<string> => {

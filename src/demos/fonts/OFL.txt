@@ -1,3 +1,6 @@
+Alegreya, Alegreya Sans and Dela Gothic One are all under the licence below.
+Dela Gothic One: Copyright 2020 The Dela Gothic Project Authors (https://github.com/syakuzen/DelaGothic)
+
 Copyright 2011 The Alegreya Project Authors (https://github.com/huertatipografica/Alegreya)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

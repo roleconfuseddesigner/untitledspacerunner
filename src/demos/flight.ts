@@ -33,6 +33,8 @@ export const TRAITS: Record<Trait, { name: string; colour: number }> = {
   bomb: { name: 'Bomb', colour: 0x7dffb0 }, wind: { name: 'Wind', colour: 0xd9c8ff },
 };
 
+/** The parts of a titan that can break off. */
+export type LimbId = 'clawl' | 'clawr' | 'crown';
 export type FoeKind = 'mite' | 'gunner' | 'ram' | 'jailer' | 'titan';
 export interface Foe {
   id: number; kind: FoeKind; x: number; y: number; d: number; vx: number; vy: number; vd: number;
@@ -42,7 +44,7 @@ export interface Foe {
   holds: string;
 }
 const FOES: Record<FoeKind, { hp: number; r: number; name: string }> = {
-  mite: { hp: 14, r: 1.7, name: 'A mite' }, gunner: { hp: 46, r: 2.4, name: 'A gunner' }, ram: { hp: 56, r: 2.5, name: 'A charger' },
+  mite: { hp: 14, r: 1.7, name: 'A dart' }, gunner: { hp: 46, r: 2.4, name: 'A gunner' }, ram: { hp: 56, r: 2.5, name: 'A charger' },
   jailer: { hp: 60, r: 3, name: 'A jailer' }, titan: { hp: 850, r: 10, name: 'The titan' },
 };
 
@@ -440,8 +442,6 @@ export abstract class Flight {
       if (this.s > this.length * this.titanAt && !big && !this.titanCame) {
         this.titanCame = true;
         this.arrive();
-        this.fx('titan', { x: 0, y: 26, d: 120 }, 1);
-        this.say('A titan blocks the way', true);
       } else this.spawn(this.wave++);
     }
     for (const e of this.foes) this.move(e, slow);
@@ -455,7 +455,11 @@ export abstract class Flight {
   protected fire(): boolean { return this.shoot({ x: this.x, y: this.y, d: 2 }, this.gun.damage, {}, 0xffe6b0); }
 
   /** The big one comes. */
-  protected arrive(): void { this.add('titan', 0, 26); }
+  protected arrive(): void {
+    this.add('titan', 0, 26);
+    this.fx('titan', { x: 0, y: 26, d: 120 }, 1);
+    this.say('A titan blocks the way', true);
+  }
   /** How fast their shots fly, in metres a second. */
   protected get sting(): number { return 62; }
 
@@ -533,10 +537,13 @@ export abstract class Flight {
       // Two clear attacks, in turn: a fan with gaps, then a ring with a hole.
       e.timer = 1.7;
       const turn = Math.floor(e.age / 1.7) % 4;
-      if (turn < 3) for (let i = -3; i <= 3; i++) this.spit(e, i * 9, turn === 1 ? Math.abs(i) * 3 : 0);
-      else for (let i = 0; i < 14; i++) if (i % 7 !== Math.floor(e.age) % 7) this.spit(e, Math.cos(i * 0.449) * 10, Math.sin(i * 0.449) * 10);
+      // Claws throw the fan and the crown throws the ring, so what you break stops shooting.
+      if (turn < 3) { for (let i = -3; i <= 3; i++) if (i === 0 || this.armed(e, i < 0 ? 'clawl' : 'clawr')) this.spit(e, i * 9, turn === 1 ? Math.abs(i) * 3 : 0);
+      } else if (this.armed(e, 'crown')) for (let i = 0; i < 14; i++) if (i % 7 !== Math.floor(e.age) % 7) this.spit(e, Math.cos(i * 0.449) * 10, Math.sin(i * 0.449) * 10);
     } else e.timer = 1;
   }
+  /** Whether a titan still has the part that makes this attack. */
+  protected armed(_e: Foe, _part: LimbId): boolean { return true; }
   private spit(e: Foe, ox: number, oy: number): void {
     const v = this.sting, t = e.d / v;
     this.bullets.push({ x: e.x, y: e.y, d: e.d - e.r, vx: (this.x + ox - e.x) / t, vy: (this.y + oy - e.y) / t, vd: -v, life: 3.2, near: false });

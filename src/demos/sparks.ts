@@ -12,6 +12,8 @@ const HOT = light(0xff7a30, 3), CREAM = light(0xffe6b0, 2.6), RED = light(0xff2a
 
 export class Sparks {
   shake = 0;
+  /** Seconds left of a black and white frame. */
+  ink = 0;
   flash = 0;
   private readonly fire: Fire;
   private bits: Bit[] = [];
@@ -23,7 +25,7 @@ export class Sparks {
     this.bits = [];
     this.bolts = [];
     this.rays = [];
-    this.shake = this.flash = 0;
+    this.shake = this.flash = this.ink = 0;
   }
   private any(): number { return (this.seed = (this.seed * 16807 + 11) % 2147483647) / 2147483647; }
 
@@ -55,11 +57,14 @@ export class Sparks {
       const s = g.s + e.d, c = e.colour === undefined ? null : light(e.colour, 3), { x, y } = e;
       if (e.kind === 'boom') {
         this.boom(x, y, s, e.size, fly, HOT, e.d < 16 && e.size < 8);
-        this.shake = Math.min(1.3, this.shake + e.size * 0.05);
-        if (e.size > 8) this.flash = 1;
+        this.shake = Math.min(1.3, this.shake + e.size * 0.075);
+        if (e.size > 8) {
+          this.flash = 1;
+          this.ink = 0.09;
+        }
       } else if (e.kind === 'blast' || e.kind === 'crush' || e.kind === 'slam') {
         this.boom(x, y, s, e.kind === 'slam' ? 5 : Math.max(2, e.size * 0.8), fly, c ?? GOLD, e.d < 16);
-        this.shake = Math.min(1.2, this.shake + 0.16);
+        this.shake = Math.min(1.2, this.shake + 0.22);
       } else if (e.kind === 'smash') {
         this.spray(x, y, s, 30, 34, CREAM, g.speed * 0.7, 0.6);
         this.bit(CARD.ring, x, y, s, 0.3, 2, 14, CREAM, g.speed);
@@ -67,8 +72,11 @@ export class Sparks {
       } else if (e.kind === 'hurt') {
         this.bit(CARD.ring, x, y, s, 0.3, 1, 7, RED, g.speed);
         this.spray(x, y, s, 12, 26, RED, g.speed);
-        this.shake = Math.max(this.shake, e.size);
+        // A lost shield is the hardest knock there is.
+        this.shake = Math.max(this.shake, e.size * 1.9);
         this.flash = Math.max(this.flash, e.size * 0.3);
+        if (e.size === 1) this.ink = 0.07;
+        if (e.size === 1) for (let i = 0; i < 2; i++) this.bit(CARD.ring, x, y, s, 0.4 + i * 0.15, 2, 20 + i * 16, RED, g.speed);
       } else if (e.kind === 'hit') {
         this.bit(CARD.star, x + this.any() * 2 - 1, y + this.any() * 2 - 1, s - 1.5, 0.1, 1.6, 0.4, CREAM, g.speed);
         this.spray(x, y, s, 2, 16, CREAM, g.speed, 0.25);
@@ -101,10 +109,22 @@ export class Sparks {
         this.spray(x, y, s + 4, 60, 60, GOLD, g.speed + 60, 0.7);
         this.flash = 0.9;
         this.shake = 1;
-      } else if (e.kind === 'rune' || e.kind === 'shout' || e.kind === 'titan') {
+      } else if (e.kind === 'snap') {
+        // A piece as big as your ship comes off.
+        this.boom(x, y, s, 6, fly, c ?? GOLD, false);
+        this.spray(x, y, s, 46, 48, c ?? GOLD, fly, 0.9);
+        for (let i = 0; i < 3; i++) this.bit(CARD.ring, x, y, s, 0.4 + i * 0.12, 3, 26 + i * 16, i % 2 ? WHITE : c ?? GOLD, fly);
+        this.shake = 1.3;
+        this.ink = 0.08;
+      } else if (e.kind === 'drum') this.shake = Math.max(this.shake, 0.45 + e.size * 0.35);
+      else if (e.kind === 'rune' || e.kind === 'shout' || e.kind === 'titan') {
         this.bit(CARD.ring, x, y, s, 0.6, 3, 34, c ?? WHITE, g.speed * 0.9);
         this.spray(x, y, s, 30, 34, c ?? WHITE, g.speed * 0.9, 0.7);
         this.flash = Math.max(this.flash, 0.45);
+        if (e.kind === 'titan') {
+          this.shake = Math.max(this.shake, 1.35);
+          this.ink = 0.08;
+        }
       } else if (e.kind === 'wake') {
         this.bit(CARD.glow, x, y, s, 0.6, 9, 3, c ?? WHITE);
         this.spray(x, y, s, 12, 14, c ?? WHITE, 0, 0.8);
@@ -137,6 +157,7 @@ export class Sparks {
     this.hear(g);
     this.shake = Math.max(0, this.shake - dt * 2.4);
     this.flash = Math.max(0, this.flash - dt * 3.4);
+    this.ink = Math.max(0, this.ink - dt);
     fire.begin();
     if (g.phase === 'running' && this.any() < 0.7) this.bit(STREAK.soft, (this.any() - 0.5) * 50, 3 + this.any() * 40, g.s + 190, 2.6, 0.07, 0.07, light(0xffe8dc, 0.5), 0, 0, 0, true);
     for (const b of this.bits) {

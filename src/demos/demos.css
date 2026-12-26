@@ -37,7 +37,7 @@
 .demos #menu { background: linear-gradient(#5a3a6a, #2a1c40); }
 .demos #list, .demos #ask > div { display: flex; flex-direction: column; gap: 10px; }
 .demos section button, .demos section a { display: block; width: 100%; min-height: 52px; padding: 12px 16px; text-align: left; color: #fff; background: rgb(255 255 255 / 10%); border-left: 5px solid var(--c, rgb(255 255 255 / 45%)); font-size: 18px; font-weight: 650; text-decoration: none; cursor: pointer; }
-.demos section button:active { background: rgb(255 255 255 / 22%); }
+.demos section button:active:not(.card, .who, #strike, #back, #again) { background: rgb(255 255 255 / 22%); }
 .demos section button strong { display: block; font-size: 22px; font-weight: 800; line-height: 1.25; }
 .demos section button span { display: block; margin-top: 2px; font-size: 17px; font-weight: 500; line-height: 1.35; }
 .demos section a { min-height: 44px; padding: 8px 16px; }

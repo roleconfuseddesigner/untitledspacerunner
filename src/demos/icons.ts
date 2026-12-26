@@ -1,9 +1,23 @@
-import type { BonusId, PowerId, WeaponId } from './cards';
+import type { ArmourId, PartId } from './base';
+import type { BonusId, CharmId, PowerId, WeaponId } from './cards';
 import type { PickupKind } from './core';
 import { TOWN, type BuildingId } from './town';
 
 /** One line drawing each, on a 24 by 24 grid. */
-const DRAWINGS: Record<WeaponId | BonusId | PowerId | PickupKind | 'merge', string> = {
+const DRAWINGS: Record<WeaponId | BonusId | PowerId | PickupKind | CharmId | PartId | ArmourId | 'merge' | 'strike', string> = {
+  strike: 'M4 4l16 16M20 4 4 20',
+  claw: 'M5 21C3 13 6 6 14 2c-3 5-3 8-2 11M12 21c-1-5 1-10 8-14-2 5-2 8-4 14',
+  horn: 'M4 20c9 1 16-6 15-18-3 6-8 9-15 10z',
+  heart: 'M12 21C4 15 2 11 3 7c1-4 7-5 9 0 2-5 8-4 9 0 1 4-1 8-9 14zM12 7l-2 5h4l-2 5',
+  wings: 'M12 6v13M12 8C9 4 5 3 1 4c1 3 1 6 3 8-1 2 0 4 2 5 2 1 4 0 6-2M12 8c3-4 7-5 11-4-1 3-1 6-3 8 1 2 0 4-2 5-2 1-4 0-6-2',
+  prow: 'M12 1l3 11-3 10-3-10zM9 12C5 11 3 8 3 4M15 12c4-1 6-4 6-8',
+  plate: 'M5 4h14l1 8c-1 5-4 8-8 10-4-2-7-5-8-10zM12 8l-2 4h4l-2 5',
+  daredevil: 'M2 12c4-6 16-6 20 0-4 6-16 6-20 0zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M12 2v2M12 20v2',
+  twins: 'M8 4l4 6-4 6-4-6zM16 8l4 6-4 6-4-6z',
+  spite: 'M12 2l2.5 6 6-2-3 5.5 5 3.5-6 1 1 6-5.5-3.5L6.5 22l1-6-6-1 5-3.5-3-5.5 6 2z',
+  comet: 'M16 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10M11 9l-9 9M13 13l-7 8M9 5 3 11',
+  stand: 'M12 2C7 7 5 10 5 14a7 7 0 0 0 14 0c0-3-1-5-3-7 0 3-1 4-2 4 0-4 0-6-2-9z',
+  magpie: 'M3 9c3-5 8-6 11-3l6-2-3 5c1 6-4 10-9 10l-5 3 2-6c-2-2-3-4-2-7zM13 9h.1',
   merge: 'M4 3c0 7 8 6 8 13v5M20 3c0 7-8 6-8 13M8.5 18l3.5 3.5 3.5-3.5',
   rockets: 'M12 2c3 3 4 6 4 10v5H8v-5c0-4 1-7 4-10zM8 12l-4 5v3l4-3M16 12l4 5v3l-4-3M12 20v2',
   drones: 'm12 4 4 10-4-2.5L8 14zM4 13l2.5 2.5L4 18l-2.5-2.5zM20 13l2.5 2.5L20 18l-2.5-2.5z',
