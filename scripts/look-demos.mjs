@@ -45,7 +45,7 @@ for (const shot of shots) {
     // `world4`: turned off into that land, then flown to the metres you ask for. `boss4-2.5`: that land's own boss, that long after the drums start.
     if (/^(world|boss)\d/.test(extra)) {
       const land = Number(extra.match(/\d+/)[0]), step = () => { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = 20; g.vx = g.vy = 0; g.step(); g.effects.length = 0; };
-      g.time = Math.max(g.time, 90); g.hunt = extra.startsWith('boss') ? land : null; g.onto(land ? { x: 0, y: 0, land } : null);
+      g.time = Math.max(g.time, 90); g.still = []; g.hunt = extra.startsWith('boss') ? land : null; g.onto(land ? { x: 0, y: 0, land } : null);
       if (extra.startsWith('boss')) {
         const wait = Number(extra.split('-')[1] ?? 4); g.s = g.length * 0.615 + 5;
         for (let i = 0; i < 1200 && !(g.coming > 0); i++) step();
