@@ -91,7 +91,7 @@ class Portal {
 
 export class Portals {
   private readonly two: Portal[];
-  constructor(scene: THREE.Scene, rock: THREE.Material, drawn = false) { this.two = [0, 1].map((i) => new Portal(scene, rock, i, drawn)); }
+  constructor(scene: THREE.Scene, rock: THREE.Material, drawn = false) { this.two = [0, 1, 2].map((i) => new Portal(scene, rock, i, drawn)); }
   update(g: Core, route: Route, t: number): void {
     this.two.forEach((p, i) => {
       const w = g.parting?.ways[i];

@@ -1,4 +1,4 @@
-import { TOWN } from '../src/demos/town';
+import { FOLK } from '../src/demos/folk';
 import { SECRETS, WEAPONS, type WeaponId } from '../src/demos/cards';
 import { STEP } from '../src/demos/flight';
 import { play, wildCore } from './demo-bot';
@@ -8,24 +8,24 @@ import { play, wildCore } from './demo-bot';
 // always something to look forward to.
 
 export const PLAYERS = {
-  newcomer: { skill: 0.25, greed: 0.6, hunt: 0.5, plan: false, town: 0 },
-  casual: { skill: 0.7, greed: 1, hunt: 1, plan: false, town: 0 },
-  skilled: { skill: 1, greed: 1.2, hunt: 1, plan: true, town: 0 },
-  careful: { skill: 1, greed: 0, hunt: 0, plan: true, town: 0 },
-  veteran: { skill: 1, greed: 1.2, hunt: 1, plan: true, town: TOWN.length },
+  newcomer: { skill: 0.25, greed: 0.6, hunt: 0.5, plan: false, home: 0 },
+  casual: { skill: 0.7, greed: 1, hunt: 1, plan: false, home: 0 },
+  skilled: { skill: 1, greed: 1.2, hunt: 1, plan: true, home: 0 },
+  careful: { skill: 1, greed: 0, hunt: 0, plan: true, home: 0 },
+  veteran: { skill: 1, greed: 1.2, hunt: 1, plan: true, home: FOLK.length },
 } as const;
 export type Player = keyof typeof PLAYERS;
 
 export interface Report {
   player: Player; seed: number; time: number; home: boolean; cards: number[]; gold: number | null; merge: number | null; golds: number; merges: number; hits: { t: number; by: string }[];
-  prizes: number; taken: number; titans: number; peakShots: number; peakFoes: number; quiet: number; extras: number; powers: number; ready: number; weapons: WeaponId[]; might: number[]; idle: number; ore: number; cores: number; light: number; surges: number;
+  prizes: number; taken: number; titans: number; peakShots: number; peakFoes: number; quiet: number; extras: number; powers: number; ready: number; weapons: WeaponId[]; might: number[]; idle: number; cores: number; light: number; surges: number;
 }
 export function session(player: Player, seed: number): Report {
   const g = wildCore(), p = PLAYERS[player];
-  g.town = TOWN.slice(0, p.town).map((b) => b.id);
+  g.freed = FOLK.slice(0, p.home).map((f) => f.id);
   // People with a plan have found the combinations already.
   if (p.plan) g.known = SECRETS;
-  const r: Report = { player, seed, time: 0, home: false, cards: [], gold: null, merge: null, golds: 0, merges: 0, hits: [], prizes: 0, taken: 0, titans: 0, peakShots: 0, peakFoes: 0, quiet: 0, extras: 0, powers: 0, ready: 0, weapons: [], might: [], idle: 0, ore: 0, cores: 0, light: 0, surges: 0 };
+  const r: Report = { player, seed, time: 0, home: false, cards: [], gold: null, merge: null, golds: 0, merges: 0, hits: [], prizes: 0, taken: 0, titans: 0, peakShots: 0, peakFoes: 0, quiet: 0, extras: 0, powers: 0, ready: 0, weapons: [], might: [], idle: 0, cores: 0, light: 0, surges: 0 };
   let surges = 0, lit = false, hull = 0, calm = 0, wasReady = true;
   const seen = new Set<object>();
   play(g, seed, {
@@ -59,7 +59,7 @@ export function session(player: Player, seed: number): Report {
       if (Math.floor(g.time / 60) >= r.might.length) r.might.push(1 / (g as unknown as { grit: number }).grit);
     },
   });
-  return Object.assign(r, { time: g.time, home: g.homeward, golds: g.weapons.filter((w) => w.gold).length, merges: g.links.length / 2, titans: g.titans, ore: g.loot.ore, cores: g.loot.cores, light: g.haul, surges, weapons: g.weapons.map((w) => w.id) });
+  return Object.assign(r, { time: g.time, home: g.homeward, golds: g.weapons.filter((w) => w.gold).length, merges: g.links.length / 2, titans: g.titans, cores: g.loot.cores, light: g.haul, surges, weapons: g.weapons.map((w) => w.id) });
 }
 
 const mid = (a: number[], k = 0.5): number => (a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * k))]! : NaN);
@@ -79,7 +79,7 @@ export function sum(all: Report[]): string {
       `  fused   ${pc(a.filter((r) => r.merge !== null).length / a.length)} of runs, first at ${clock(mid(a.flatMap((r) => r.merge ?? [])))}, ${(a.reduce((n, r) => n + r.merges, 0) / a.length).toFixed(1)} a run`,
       `  power   used ${(a.reduce((n, r) => n + r.powers, 0) / (a.reduce((n, r) => n + r.time, 0) / 60)).toFixed(1)} times a minute`,
       `  prizes  ${pc(a.reduce((n, r) => n + r.taken, 0) / a.reduce((n, r) => n + r.prizes, 0))} caught. Titans beaten ${(a.reduce((n, r) => n + r.titans, 0) / a.length).toFixed(1)} a run`,
-      `  brings  light ${mid(a.map((r) => r.light))}, ore ${mid(a.map((r) => r.ore))}, cores ${mid(a.map((r) => r.cores))}. Surges ${(a.reduce((n, r) => n + r.surges, 0) / a.length).toFixed(1)} a run`,
+      `  brings  light ${mid(a.map((r) => r.light))}, cores ${mid(a.map((r) => r.cores))}. Surges ${(a.reduce((n, r) => n + r.surges, 0) / a.length).toFixed(1)} a run`,
       `  hits    ${Object.entries(by).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${pc(n / hits.length)}`).join(', ')}. Straight after another: ${pc(twice / Math.max(1, hits.length))}`,
       `  lulls   no enemies ${pc(a.reduce((n, r) => n + r.idle, 0) / a.reduce((n, r) => n + r.time, 0))} of the time, longest with nothing at all ${Math.max(...a.map((r) => r.quiet)).toFixed(1)} s. Most at once: ${Math.max(...a.map((r) => r.peakShots))} shots, ${Math.max(...a.map((r) => r.peakFoes))} enemies`,
       `  might   your guns against theirs, by the minute: ${Array.from({ length: 10 }, (_, m) => mid(a.flatMap((r) => r.might[m] ?? []))).filter(Number.isFinite).map((v) => v.toFixed(2)).join(' ')}`);

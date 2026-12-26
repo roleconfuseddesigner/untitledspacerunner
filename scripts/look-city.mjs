@@ -14,7 +14,7 @@ const page = await ctx.newPage();
 page.setDefaultTimeout(9000);
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/ReadPixels|registration blocked/.test(m.text()) && console.log(m.text()));
 page.on('pageerror', (e) => console.log(String(e.stack ?? e)));
-if (process.env.HOME_SAVE) await page.addInitScript((h) => localStorage.setItem('untitled-flight:core:home', h), process.env.HOME_SAVE);
+if (process.env.HOME_SAVE) await page.addInitScript((h) => localStorage.setItem('untitled-flight:home', h), process.env.HOME_SAVE);
 await page.goto(`http://localhost:${port}/untitledspacerunner/demos/?debug&webgl2&seed=7${process.env.LOOK ?? ''}`);
 await page.waitForFunction(() => document.body.dataset.ready);
 for (const s of steps) {

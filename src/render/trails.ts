@@ -28,6 +28,15 @@ export class Trail {
   /** Where the flame leaves the engine. */
   private readonly from = uniform(new THREE.Vector3());
 
+  private readonly dye = uniform(new THREE.Vector3(1, 1, 1));
+  private readonly dyed = uniform(0);
+  /** Another colour for the drawn flame. 0 is its own. */
+  colour(c: number): void {
+    this.dyed.value = c ? 1 : 0;
+    const { r, g, b } = new THREE.Color(c || 0xffffff);
+    (this.dye.value as THREE.Vector3).set(r, g, b);
+  }
+
   /** `drawn` is torn painted flame instead of a clean beam. */
   constructor(private readonly drawn = false) {
     const geometry = new THREE.BufferGeometry();
@@ -78,7 +87,8 @@ export class Trail {
       // How far in from the ragged edge. Three flat colours, each cut clean.
       const inside = half.sub(abs(x)).div(half).add(torn), cooling = exp(back.mul(-0.42));
       const body = smoothstep(0.02, 0.1, inside), mid = smoothstep(0.42, 0.48, inside), core = smoothstep(0.8, 0.86, inside.add(cooling.mul(0.4)));
-      const paint = mix(mix(color(0xcf6470), color(0xff9c90), mid), mix(color(0xffc8b8), vec3(1.7, 1.35, 1.2), cooling), core);
+      const own = mix(mix(color(0xcf6470), color(0xff9c90), mid), mix(color(0xffc8b8), vec3(1.7, 1.35, 1.2), cooling), core);
+      const dye = this.dye, paint = mix(own, mix(mix(dye.mul(0.72), mix(dye, vec3(1), 0.3), mid), mix(mix(dye, vec3(1), 0.65), vec3(1.6), cooling), core), this.dyed);
       const glow = exp(max(abs(x).sub(0.2), 0).mul(-4)).mul(cooling).mul(0.5);
       const gone = smoothstep(11, 27, back.add(lick.r.sub(0.5).mul(13))).oneMinus();
       // It thins out right in front of your eyes, so it never hides the way.

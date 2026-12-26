@@ -17,13 +17,14 @@ import { Core, LANDS, PICKUPS, short, TURN } from './core';
 import { DemoCues } from './cues';
 import { STEP, TRAITS, type Flight } from './flight';
 import { hex, pickCard, warm } from './cardface';
-import { forge as make, type PieceId, setOf, slotOf, wear } from './frames';
+import { folk, type FolkId } from './folk';
+import { type PieceId, setOf, slotOf, type Slot } from './frames';
+import { type Back, before, type Before, bench, board, cityState, finish, fit as fitPart, FLAMES, follow, fromOld, type Home, keep, newTally, news, OLD, onWake, readHome, SAVE, skies, stand, swap, TEST, TESTS } from './home';
 import { drawing } from './icons';
-import { type Back, forge, type Frame, purse, records, slip, talk, useful, vows, works } from './panels';
-import { living, news, person, type PersonId, type Work } from './people';
+import { bound, card, type Leaf, LEVER, observatory, type Place, plates, records, slip, slot, tower, workshop } from './panels';
+import type { PersonId } from './people';
 import { Streak } from './streak';
 import { Tail } from './tail';
-import { betterGuns, build, type BuildingId, GUNS_ADD, plans, rankOf, readHome } from './town';
 import { View } from './view';
 import { PARK, Voyage } from './voyage';
 import { Wake } from './wake';
@@ -81,50 +82,17 @@ const loadKept = (): number[] => {
     return Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : [];
   } catch { return []; }
 };
-/** The town you fly out of, and the light you have brought it. */
-const HOME = 'untitled-flight:core:home';
-let kept: string | null = null;
-try { kept = localStorage.getItem(HOME); } catch { /* Private browsing. */ }
-const home = readHome(kept);
-let settled = 0;
-const saveHome = (): void => { try { localStorage.setItem(HOME, JSON.stringify(home)); } catch { /* Private browsing. It still works for this visit. */ } };
-/** Light you saved by turning off is safe at once, even if the app closes. */
-const bank = (amount: number): void => {
-  if (amount <= settled) return;
-  home.light += amount - settled;
-  settled = amount;
-  saveHome();
-};
-/** Ore, cores and vows are yours the moment you have them. */
-let had = { ore: 0, cores: 0 };
-const keep = (g: Core): void => {
-  let more = false;
-  for (const p of ['ore', 'cores'] as const) if (g.loot[p] > had[p]) {
-    home[p] += g.loot[p] - had[p];
-    more = true;
-  }
-  for (const id of g.proved) if (!home.feats.includes(id)) {
-    home.feats.push(id);
-    more = true;
-  }
-  for (const what of g.found) if (!home.found.includes(what)) {
-    home.found.push(what);
-    more = true;
-  }
-  if (!more) return;
-  had = { ...g.loot };
-  saveHome();
-};
+const read = (key: string): string | null => { try { return localStorage.getItem(key); } catch { return null; } };
+const write = (key: string, text: string | null): void => { try { if (text === null) localStorage.removeItem(key); else localStorage.setItem(key, text); } catch { /* Private browsing. It still works for this visit. */ } };
+/** A test save lives next to your own, and your own is never touched while it does. */
+let trying = read(TEST) !== null;
+let home: Home = trying ? readHome(read(TEST)) : read(SAVE) !== null ? readHome(read(SAVE)) : fromOld(read(OLD)) ?? readHome(null);
+const saveHome = (): void => write(trying ? TEST : SAVE, JSON.stringify(home));
+saveHome();
+let tally = newTally(), was: Before = before(home);
 /** The run is over, however it ended. What it brought is safe before the ship is even home. */
 const comeHome = (g: Core): void => {
-  const was = home.feats.length;
-  keep(g);
-  bank(g.haul);
-  back = { line: g.ending(), best: home.best > 0 && g.time > home.best, light: g.haul, ...g.loot, kept: g.proved.filter((id, i, all) => all.indexOf(id) === i) };
-  if (was < home.feats.length) saveHome();
-  home.best = Math.max(home.best, g.time);
-  home.runs++;
-  home.downs += g.titans;
+  back = finish(home, g, tally, was);
   saveHome();
 };
 const saveKept = (g: Wake): void => { try { localStorage.setItem(KEPT, JSON.stringify(g.kept)); } catch { /* Private browsing. It still works for this visit. */ } };
@@ -139,8 +107,8 @@ $('demos').innerHTML = '<p>Earlier versions</p>' + DEMOS.slice(1).map((d, i) => 
 /** Where you are between two runs. It only ever belongs to the game itself. */
 const voyage = new Voyage();
 let seed = 0, back: Back | null = null, aside = false;
-/** Who you are with, what they are saying, and what they have open. */
-let who: PersonId | null = null, lines: readonly string[] = [], spoke = 0, work: Work = null, tab: Frame = 'kestrel', shown: string | null = null, idle = Math.floor(Math.random() * 4), rising = 0;
+/** What lies open, and what you look at in it. A card about someone can lie on top of the city. */
+let sheet: Place | 'records' | null = null, about: FolkId | null = null, part: PieceId | null = null, leaf: Leaf = 'people', shown: string | null = null;
 const inCity = (): boolean => game instanceof Core && voyage.stage === 'city' && !aside;
 
 /** The next run is laid out while you stand on the pad, so leaving is only leaving. */
@@ -148,26 +116,29 @@ function moor(): void {
   const g = game;
   if (!(g instanceof Core) || !view) return;
   seed = params.has('seed') ? Number(params.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0;
-  board(g);
+  ready(g);
   view.reset(g);
+  view.flame = FLAMES[home.flame]!;
   voyage.park(g);
-  view.here = living(home).map((p) => p.id);
+  view.here = home.freed.filter((id): id is PersonId => HERE.includes(id as PersonId));
   view.focus = 'wide';
   screens();
 }
+/** The ones the 3D city can show. */
+const HERE: readonly PersonId[] = ['ines', 'brask', 'seven', 'odile', 'hollis'];
 /** Everything you own goes with you. */
-function board(g: Core): void {
-  Object.assign(g, { town: home.built, worn: { ...home.worn }, feats: [...home.feats], known: [...home.found], headStart: home.guns * GUNS_ADD });
-  had = { ore: 0, cores: 0 };
-  settled = 0;
-  g.board(seed);
+function ready(g: Core): void {
+  g.town = stand(home);
+  tally = newTally();
+  was = before(home);
+  board(home, g, seed);
 }
 function launch(): void {
   const g = game;
   if (!(g instanceof Core) || !inCity()) return;
-  leaveThem();
+  closeAll();
   back = null;
-  board(g);
+  ready(g);
   voyage.launch(g);
   sinceChoice = Infinity;
   hintAt = sayLeft = 0;
@@ -185,56 +156,48 @@ const away = (): void => {
   (game as Core).away();
   screens();
 };
-const greet = (id: PersonId): void => {
-  const say = news(home, id), p = person(id);
-  who = id;
-  work = null;
-  spoke = 0;
-  lines = say?.lines ?? [p.idle[idle++ % p.idle.length]!];
-  if (say) {
-    home.told[id]++;
-    saveHome();
-  }
-  back = null;
-  if (view) view.focus = id;
-  tick('newCards');
-  city();
-};
-const leaveThem = (): void => {
-  who = work = shown = null;
+const closeAll = (): void => {
+  sheet = about = part = shown = null;
   if (view) {
     view.focus = 'wide';
     view.wear(home.worn);
   }
   city();
 };
-const open = (w: Work): void => {
-  work = w;
-  if (view) view.focus = w === 'forge' ? 'ship' : w === 'build' ? 'works' : who ?? 'wide';
-  if (w === 'forge') tryOn();
-  if (w === 'build' && view) view.site = plans(home, 1)[0]?.id ?? 'dock';
+const open = (p: Place | 'records'): void => {
+  sheet = p;
+  about = shown = null;
+  back = null;
+  if (view) view.focus = p === 'workshop' ? 'ship' : 'wide';
+  part = p === 'workshop' ? bench(home)[0] ?? null : null;
+  tryOn();
   tick('newCards');
   city();
 };
-/** The set you are looking at, on your own ship. */
-const tryOn = (): void => view?.wear({ hull: tab, wings: tab, engine: tab });
+/** The part you are looking at, on your own ship. */
+const tryOn = (): void => view?.wear(part ? { ...home.worn, [slotOf(part)]: setOf(part) } : home.worn);
 const tick = (kind: Cue['kind']): void => void extra.push({ kind, size: 1, pan: 0, step: 0, delay: 0 });
 
 /** Writes everything you read at home. Only what changed is touched. */
 function city(): void {
-  const on = inCity(), panel = $('sheet');
+  const on = inCity(), state = cityState(home), fresh = news(home)[0] ?? null, who = about ?? (sheet ? null : fresh);
   $('city').hidden = !on;
   if (!on) return;
-  html($('rank'), rankOf(home.built.length).name);
-  html($('purse'), purse(home));
-  html($('folk'), who ? '' : living(home).map((p) => `<button type="button" data-who="${p.id}" class="${news(home, p.id) ? 'news' : useful(home, p.id) ? 'use' : ''}"><i class="gem"></i>${p.name}</button>`).join(''));
-  $('city').classList.toggle('busy', !!who);
-  $('slip').hidden = !back || !!who;
+  html($('where'), trying ? 'Test save' : '');
+  $('where').hidden = !trying;
+  html($('places'), sheet || who ? '' : plates(home, state));
+  html($('folk'), sheet || who ? '' : (view?.here ?? []).map((id) => `<button type="button" data-who="${id}">${folk(id).name}</button>`).join(''));
+  html($('slot'), slot(home));
+  html($('bound').firstElementChild as HTMLElement, bound(home));
+  html($('go'), LEVER);
+  $('city').classList.toggle('busy', !!sheet || !!who);
+  $('slip').hidden = !back || !!sheet;
   if (back) html($('slip'), slip(back));
-  $('title').hidden = !!who || !!back;
-  panel.hidden = !who || rising > 0;
-  if (!who) return html(panel, '');
-  html(panel, !work ? talk(who, lines[spoke]!, spoke < lines.length - 1) : work === 'forge' ? forge(home, tab) : work === 'build' ? works(home) : work === 'records' ? records(home, shown) : vows(home));
+  $('title').hidden = !!sheet || !!back || !!who || home.runs > 0;
+  const panel = $('sheet');
+  panel.hidden = !sheet && !who;
+  panel.className = sheet ?? 'who';
+  html(panel, sheet === 'workshop' ? workshop(home, part) : sheet === 'observatory' ? observatory(home) : sheet === 'tower' ? tower(home) : sheet === 'records' ? records(home, leaf, shown) : who ? card(who, !about) : '');
 }
 /** Names stay over heads. */
 function names(): void {
@@ -245,10 +208,6 @@ function names(): void {
 }
 /** One step of coming or going. */
 function travel(g: Core, dt: number): void {
-  if (rising > 0 && (rising -= dt) <= 0) {
-    if (view) Object.assign(view, { here: living(home).map((p) => p.id), site: plans(home, 1)[0]?.id ?? 'dock' });
-    city();
-  }
   const { stage } = voyage;
   voyage.step(g, dt, g.cruise);
   if (voyage.turned) {
@@ -262,7 +221,9 @@ function travel(g: Core, dt: number): void {
   if (voyage.stage === 'run') g.away();
   else if (voyage.stage === 'city') {
     g.effects.push({ kind: 'slam', x: 0, y: PARK.y - 1, d: 0, size: 2 });
+    const from = was.city, to = cityState(home);
     moor();
+    for (const f of onWake) f(from, to);
   }
   screens();
 }
@@ -291,7 +252,9 @@ function screens(): void {
   $('ask').hidden = p !== 'choosing';
   app.classList.toggle('choosing', p === 'choosing' || p === 'paused');
   $('end').hidden = current < 0 || !(p === 'paused' || (!mine && (p === 'won' || p === 'lost')));
+  $('met').hidden = true;
   $('swap').textContent = mine ? 'Fly home' : 'Back to the city';
+  html($('tests'), `<p>Test saves</p>${TESTS.map((t, i) => `<button type="button" data-test="${i}">${t.name}</button>`).join('')}${trying ? '<button type="button" class="mine" data-test="-1">Back to my own city</button>' : ''}`);
   $('look').textContent = drawn ? 'Look: drawn' : 'Look: painted';
   $('mute').textContent = $('hush').textContent = store.data.sounds ? 'Sound: on' : 'Sound: off';
   city();
@@ -331,7 +294,7 @@ function begin(i: number): void {
     view.voyage = i === 0 ? voyage : null;
     fit();
   }
-  if (params.has('debug')) Object.assign(window, { __game: game, __view: view, __voyage: voyage, __home: home, __city: city, __away: away, __capture: () => capture(graphics!, () => view!.draw(game!, 0, false)) });
+  if (params.has('debug')) Object.assign(window, { __game: game, __state: () => ({ home, trying, sheet, about }), __set: (h: string) => { home = readHome(h); saveHome(); moor(); }, __view: view, __voyage: voyage, __city: city, __away: away, __capture: () => capture(graphics!, () => view!.draw(game!, 0, false)) });
   if (game instanceof Core) return moor();
   game!.start(params.has('seed') ? Number(params.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0);
   view!.reset(game!);
@@ -468,7 +431,7 @@ pressed($('demos'), (e) => {
   sound.wake();
 });
 pressed($('more'), () => {
-  leaveThem();
+  closeAll();
   aside = true;
   screens();
 });
@@ -483,57 +446,138 @@ pressed($('back'), () => {
   aside = false;
   screens();
 });
-pressed($('go'), launch);
+/** The lever. Pull it down, or just tap it. */
+const PULL = 74;
+let pulling: { id: number; y: number; at: number } | null = null, pulled = false, letGo = -Infinity;
+const arm = (y: number): void => $('go').style.setProperty('--pull', `${y.toFixed(1)}px`);
+const throwIt = (): void => {
+  if (pulled || !inCity()) return;
+  pulled = true;
+  pulling = null;
+  $('go').classList.remove('held');
+  arm(PULL);
+  tick('chosen');
+  buzz.play('drum');
+  setTimeout(() => {
+    pulled = false;
+    launch();
+    setTimeout(() => arm(0), 400);
+  }, 190);
+};
+$('go').addEventListener('pointerdown', (e) => {
+  if (pulled || performance.now() < endedAt + 450) return;
+  pulling = { id: e.pointerId, y: e.clientY, at: 0 };
+  $('go').setPointerCapture(e.pointerId);
+  $('go').classList.add('held');
+});
+$('go').addEventListener('pointermove', (e) => {
+  if (pulling?.id !== e.pointerId) return;
+  const at = Math.min(PULL, Math.max(0, e.clientY - pulling.y));
+  if (Math.floor(at / 18) !== Math.floor(pulling.at / 18)) tick('flick');
+  pulling.at = at;
+  arm(at);
+  if (at >= PULL) throwIt();
+});
+for (const type of ['pointerup', 'pointercancel'] as const) $('go').addEventListener(type, () => {
+  if (!pulling) return;
+  // Let go halfway and nothing happens. Only a real tap counts as one.
+  if (pulling.at > 14) letGo = performance.now();
+  pulling = null;
+  $('go').classList.remove('held');
+  arm(0);
+});
+pressed($('go'), () => { if (performance.now() > letGo + 80) throwIt(); });
 pressed($('slip'), () => {
   back = null;
   city();
 });
+const placed = (e: Event): void => {
+  const p = (e.target as Element).closest<HTMLElement>('[data-place]')?.dataset.place;
+  if (p) open(p as Place);
+  sound.wake();
+};
+pressed($('places'), placed);
+pressed($('slot'), placed);
 pressed($('folk'), (e) => {
   const id = (e.target as Element).closest<HTMLElement>('[data-who]')?.dataset.who as PersonId | undefined;
-  if (id) greet(id);
+  if (id) {
+    about = id;
+    back = null;
+    if (view) view.focus = id;
+    tick('newCards');
+    city();
+  }
   sound.wake();
 });
-const spent = (): void => {
+const noted = (sound: Cue['kind'] = 'flick'): void => {
   saveHome();
-  tick('fusion');
-  buzz.play('card');
+  tick(sound);
   city();
 };
 pressed($('sheet'), (e) => {
-  const at = (e.target as Element).closest<HTMLElement>('button, [data-next]'), d = at?.dataset;
+  const d = (e.target as Element).closest<HTMLElement>('button')?.dataset;
   if (!d) return;
-  if (d.close !== undefined) leaveThem();
-  else if (d.work) open(d.work as Work);
-  else if (d.next !== undefined) {
-    if (spoke >= lines.length - 1) return;
-    spoke++;
-    tick('flick');
-    city();
-  } else if (d.set) {
-    tab = d.set as Frame;
+  if (d.close !== undefined) return sheet === 'records' ? open('observatory') : closeAll();
+  if (d.place) return open(d.place as Place);
+  if (d.next !== undefined) {
+    // Read once, then it is only somebody who lives here.
+    const id = news(home)[0];
+    if (!about && id) home.told.push(id);
+    about = null;
+    if (view) view.focus = 'wide';
+    noted();
+  } else if (d.part) {
+    part = d.part as PieceId;
     tryOn();
-    tick('flick');
-    city();
-  } else if (d.piece) {
-    const id = d.piece as PieceId, worn = { ...home.worn };
-    if (!(home.owned.includes(id) ? wear(home, id) : make(home, id))) return;
+    noted();
+  } else if (d.fit && fitPart(home, d.fit as PieceId)) {
+    part = bench(home)[0] ?? null;
     // What you have on now, so the change is plain to see.
-    view?.wear({ ...home.worn, ...(worn[slotOf(id)] === setOf(id) ? {} : { [slotOf(id)]: setOf(id) }) });
-    spent();
-  } else if (d.guns !== undefined) {
-    if (betterGuns(home)) spent();
-  } else if (d.secret) {
-    shown = d.secret;
-    tick('flick');
-    city();
-  } else if (d.build && build(home, d.build as BuildingId)) {
-    // The paper goes away, and you watch it go up.
-    rising = 3.4;
-    if (game instanceof Core) game.town = home.built;
-    view?.settle([...home.built], d.build as BuildingId);
-    extra.push({ kind: 'drum', size: 2, pan: 0, step: 0, delay: 0.1 }, { kind: 'drum', size: 3, pan: 0, step: 0, delay: 0.9 }, { kind: 'bossDown', size: 1, pan: 0, step: 0, delay: 1.8 });
-    spent();
+    view?.wear(home.worn);
+    buzz.play('card');
+    noted('fusion');
+  } else if (d.swap) {
+    swap(home, d.swap as Slot);
+    tryOn();
+    noted();
+  } else if (d.flame) {
+    home.flame = Number(d.flame);
+    if (view) view.flame = FLAMES[home.flame]!;
+    noted();
+  } else if (d.rumour) {
+    follow(home, d.rumour);
+    buzz.play('card');
+    // Into the slot, and back to the pad.
+    const on = home.rumour !== null;
+    noted(on ? 'chosen' : 'flick');
+    if (on) setTimeout(() => { if (sheet === 'observatory') closeAll(); }, 420);
+  } else if (d.sky) {
+    home.sky = Math.min(Number(d.sky), skies(home));
+    noted();
+  } else if (d.origin) {
+    home.origin = Number(d.origin);
+    noted();
+  } else if (d.leaf) {
+    leaf = d.leaf as Leaf;
+    shown = null;
+    noted();
+  } else if (d.show) {
+    shown = d.show;
+    noted();
   }
+});
+pressed($('tests'), (e) => {
+  const at = (e.target as Element).closest<HTMLElement>('[data-test]')?.dataset.test;
+  if (at === undefined || !(game instanceof Core)) return;
+  const t = TESTS[Number(at)];
+  trying = !!t;
+  if (!t) write(TEST, null);
+  home = t ? t.make() : readHome(read(SAVE));
+  saveHome();
+  aside = false;
+  back = null;
+  closeAll();
+  moor();
 });
 pressed($('strike'), () => {
   striking = !striking;
@@ -550,7 +594,7 @@ const KEYS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight:
 window.addEventListener('keydown', (e) => {
   if (KEYS[e.key]) return void held.add(e.key);
   if (e.repeat || !game) return;
-  if (e.key === 'Enter' && inCity() && !who) return launch();
+  if (e.key === 'Enter' && inCity() && !sheet && e.target === document.body) return throwIt();
   if (game.phase === 'choosing' && /^[1-9]$/.test(e.key)) pick(Number(e.key) - 1);
   else if (e.key === 'p' || e.key === 'Escape') pause();
   else if (game.phase !== 'running') return;
@@ -571,7 +615,17 @@ window.addEventListener('blur', leave);
 
 // ---- Numbers on the glass ----
 
+let metLeft = 0;
+const greet = (id: FolkId): void => {
+  const f = folk(id);
+  html($('met'), `<strong>${f.name}</strong><span>${f.line}</span>`);
+  $('met').hidden = false;
+  metLeft = 3.2;
+  buzz.play('win');
+  tick('repair');
+};
 function readout(g: Flight, dt: number): void {
+  if (metLeft > 0 && (metLeft -= dt) <= 0) $('met').hidden = true;
   const r = g.readout(), lives = $('lives'), score = $('score'), hot = $('hot'), shout = $('shout');
   ($('way').firstElementChild as HTMLElement).style.transform = `scaleX(${g.done})`;
   html(lives, Array.from({ length: r.most }, (_, i) => `<i class="${i < r.lives ? '' : 'gone'}"${g instanceof Tail && g.mates[i] ? ` style="--c:#${TRAITS[g.mates[i]!.trait].colour.toString(16)}"` : ''}></i>`).join(''));
@@ -591,8 +645,11 @@ function readout(g: Flight, dt: number): void {
     hot.className = g.times > 15 ? 'hot' : g.times > 7 ? 'warm' : '';
   }
   if (g instanceof Core && voyage.stage === 'run') {
-    bank(g.saved);
-    keep(g);
+    const n = home.freed.length, b = home.bosses.length;
+    if (keep(home, g, tally)) saveHome();
+    // Someone is out. A quiet moment, while you fly on.
+    if (home.freed.length > n) greet(home.freed.at(-1)!);
+    else if (home.bosses.length > b) g.say('Part of the city wakes', true);
     tags(g);
   } else {
     $('tags').replaceChildren();
@@ -610,7 +667,7 @@ function readout(g: Flight, dt: number): void {
   // One hint at a time, early on, and then never again.
   hintAt += dt;
   const n = Math.floor(hintAt / (g instanceof Core ? 4.5 : 5.5));
-  html($('hint'), (hot.hidden || n > 0) && !(g instanceof Core && (g.homeward || home.best > 150)) ? g.hints[n] ?? '' : '');
+  html($('hint'), (hot.hidden || n > 0) && !(g instanceof Core && (g.homeward || home.runs > 2)) ? g.hints[n] ?? '' : '');
 }
 
 let shownPower = 0, grewAt = -9, shownLight = 0, litAt = -9;
@@ -638,6 +695,11 @@ function tags(g: Core): void {
     const d = p.s - g.s, at = !p.gone && d > -2 && d < 240 ? view.glass(p.s, p.x, p.y) : null;
     if (at) list.push({ text: `${p.kind === 'double' ? '' : drawing(p.kind)}${g.worth(p)}`, colour: `#${PICKUPS[p.kind].colour.toString(16).padStart(6, '0')}`, cls: p.count >= 5 || p.kind === 'double' ? 'most' : '', x: at.x, y: at.y, size: Math.min(1.9, Math.max(0.62, 58 / at.away)) * (1 + p.pop * 0.55) });
   }
+  // Until you have opened one, a cage says what it wants.
+  if (!home.freed.length) for (const e of g.foes) if (e.kind === 'jailer' && e.holds) {
+    const at = view.glass(g.s + e.d, e.x, e.y + 5);
+    if (at) list.push({ text: 'Shoot it open', colour: '#ffcf70', cls: 'mine', x: at.x, y: at.y, size: 0.62 });
+  }
   // Your firepower rides with the ship, so you never have to look for it.
   const me = view.glass(g.s, g.x, g.y - 2.3), ship = view.glass(g.s, g.x, g.y);
   $('ring').toggleAttribute('hidden', g.phase === 'lost' || g.phase === 'won' || g.homeward);
@@ -663,10 +725,11 @@ function tags(g: Core): void {
     const mid = app.clientWidth / 2;
     for (const w of g.parting.ways) {
       const at = view.glass(g.parting.s, w.x, w.y - TURN * swell(g.parting.s - g.s) * 1.12 - 2), land = LANDS[w.land]!;
-      if (at) list.push({ text: `<span>${land.name}</span>Save ${short(g.carried)}`, colour: `#${land.colour.toString(16)}`, cls: 'way', x: w.x < 0 ? Math.max(78, Math.min(mid - 72, at.x)) : Math.min(app.clientWidth - 78, Math.max(mid + 72, at.x)), y: at.y, size: 1 });
+      if (at && w.home) list.push({ text: `<span>Fly home</span>Keep ${short(g.saved + g.carried)}`, colour: '#ffd98a', cls: 'way', x: at.x, y: at.y, size: 1 });
+      else if (at) list.push({ text: `<span>${land.name}</span>Save ${short(g.carried)}`, colour: `#${land.colour.toString(16)}`, cls: 'way', x: w.x < 0 ? Math.max(78, Math.min(mid - 72, at.x)) : Math.min(app.clientWidth - 78, Math.max(mid + 72, at.x)), y: at.y, size: 1 });
     }
     const on = view.glass(g.parting.s, 0, 33);
-    if (on) list.push({ text: `<span>Straight on</span>Light x${g.rate + 1}`, colour: '#ff6a7a', cls: 'way', x: on.x, y: Math.min(on.y, app.clientHeight * 0.42) - 70, size: 1 });
+    if (on) list.push({ text: `<span>Straight on</span>Light x${g.rate + 1 + g.sky}`, colour: '#ff6a7a', cls: 'way', x: on.x, y: Math.min(on.y, app.clientHeight * 0.42) - 70, size: 1 });
   }
   if (g.phase === 'lost' || g.phase === 'won') list.length = 0;
   while (root.children.length < list.length) root.append(document.createElement('b'));

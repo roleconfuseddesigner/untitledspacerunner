@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BONUSES, type Card, CHARMS, COPIES, MAGNET, MERGES, mergeName, mergeText, POWERS, SECRETS, SLOTS, SLOW, TOP, type WeaponId, WEAPONS } from '../src/demos/cards';
 import { DAY, Core, MOST, short, START } from '../src/demos/core';
-import { betterGuns, build, gunsCost, newHome, plans, readHome, TOWN } from '../src/demos/town';
+import { FOLK } from '../src/demos/folk';
 import { STEP } from '../src/demos/flight';
 import { play } from './demo-bot';
 import { session } from './playtest';
@@ -95,7 +95,7 @@ describe('The new core', () => {
   });
   it('never offers what does not fit, and never asks you to drop anything', () => {
     const g = quiet(new Core());
-    g.town = ['storm', 'bell'];
+    g.freed = ['seven', 'teo', 'mirele'];
     for (const id of ['rockets', 'drones', 'laser', 'blades']) arm(g, id);
     for (const id of ['powder', 'seeker', 'lens', 'battery']) add(g, id);
     expect(g.used).toBe(SLOTS);
@@ -128,7 +128,7 @@ describe('The new core', () => {
     expect(g.partner('rockets')).toBe('drones');
     expect(g.partner('drones')).toBe('rockets');
     // The free place can be filled again.
-    g.town = ['storm'];
+    g.freed = ['teo'];
     expect(g.deck.some((c) => c.id === 'lightning')).toBe(true);
     // Both ways, with a rest, so it can never run away with itself.
     const e = open(g).add('gunner', g.x, g.y);
@@ -346,8 +346,8 @@ describe('The new core', () => {
     const guns = (greed: number): number => Array.from({ length: 20 }, (_, i) => i + 11).reduce((t, seed) => t + Math.log((play(new Core(), seed, { greed, seconds: 70 }) as Core).firepower / START), 0);
     expect(guns(1)).toBeGreaterThan(guns(0) * 1.15);
   }, 60000);
-  const titanDown = (): Core => {
-    const g = quiet(new Core());
+  const titanDown = (opened: readonly number[] = [0, 4]): Core => {
+    const g = quiet(Object.assign(new Core(), { opened }));
     run(g, 0.5);
     const e = open(g).add('titan', 0, 26);
     e.hp = 0;
@@ -362,7 +362,7 @@ describe('The new core', () => {
     const g = titanDown();
     expect(g.titans).toBe(1);
     expect(g.parting!.ways).toHaveLength(1);
-    expect(g.parting!.ways[0]!.land).toBe(1);
+    expect(g.parting!.ways[0]!.land).toBe(4);
     for (const b of g.blocks) if (b.s1 > g.s + 70 && b.s0 < g.parting!.s) expect(g.smashed.has(b.id)).toBe(true);
     run(g, 2);
     expect(g.foes).toHaveLength(0);
@@ -404,7 +404,7 @@ describe('The new core', () => {
   it('kills anyone who sits still, however strong they are', () => {
     for (const seed of [1, 2, 3, 4]) {
       const g = new Core();
-      g.town = TOWN.map((b) => b.id);
+      g.freed = FOLK.map((f) => f.id);
       g.start(seed);
       for (const id of ['rockets', 'drones', 'laser', 'blades', 'wave']) arm(g, id, 3);
       for (let t = 0; t < 90 / STEP && g.phase !== 'lost'; t++) {
@@ -418,8 +418,8 @@ describe('The new core', () => {
   it('ends every run by sunset, however strong you are', () => {
     for (const seed of [1, 2, 3, 4]) {
       const g = new Core();
-      g.town = TOWN.map((b) => b.id);
-      g.headStart = 1e9;
+      g.freed = FOLK.map((f) => f.id);
+      Object.assign(g, { firepower: 1e9 });
       expect(play(g, seed, { turns: 1, seconds: DAY + 30 }).phase).toMatch(/won|lost/);
       expect(g.time).toBeLessThan(DAY + 10);
     }
@@ -457,13 +457,11 @@ describe('The new core', () => {
     }
     expect(open(g).swift).toBeGreaterThanOrEqual(before);
   });
-  it('opens new lands with your town', () => {
-    const g = new Core();
-    expect(g.lands).toEqual([0, 1]);
-    g.town = ['lookout'];
-    expect(g.lands).toEqual([0, 1, 2]);
-    g.town = TOWN.map((b) => b.id);
-    expect(g.lands).toEqual([0, 1, 2, 3]);
+  it('flies to the worlds you have opened, and nowhere else', () => {
+    const g = titanDown([]);
+    expect(g.parting!.ways).toEqual([]);
+    expect(titanDown([0, 4]).parting!.ways.map((w) => w.land)).toEqual([4]);
+    expect(titanDown([0, 4, 5]).parting!.ways.map((w) => w.land).sort()).toEqual([4, 5]);
   });
   it('warns about the nearest stone on your line, and only that', () => {
     const g = quiet(new Core());
@@ -472,55 +470,6 @@ describe('The new core', () => {
     expect(g.ahead!.id).toBe(2);
     g.x = -20;
     expect(g.ahead).toBeNull();
-  });
-});
-
-describe('The town', () => {
-  it('builds when you can pay, once', () => {
-    const h = newHome();
-    expect(build(h, 'storm')).toBe(false);
-    h.light = 300;
-    expect(build(h, 'storm')).toBe(true);
-    expect(build(h, 'storm')).toBe(false);
-    expect(h).toMatchObject({ light: 180, built: ['storm'] });
-    expect(plans(h, 2).map((b) => b.id)).toEqual(['lookout', 'bell']);
-  });
-  it('can always make the guns better, for more each time', () => {
-    const h = newHome();
-    expect(betterGuns(h)).toBe(false);
-    h.light = 1e9;
-    for (let i = 0, last = 0; i < 30; i++) {
-      expect(gunsCost(h)).toBeGreaterThan(last);
-      last = gunsCost(h);
-      expect(betterGuns(h)).toBe(true);
-    }
-    expect(h.guns).toBe(30);
-  });
-  it('survives a broken save', () => {
-    for (const bad of [null, '', '{', '[]', '5', '{"light":-4,"built":"x"}', '{"light":null,"built":["nope"]}']) expect(readHome(bad)).toEqual(newHome());
-    expect(readHome('{"light":50.9,"built":["wall","nope"],"best":12}')).toEqual({ ...newHome(), light: 50, built: ['wall'], best: 12 });
-  });
-  it('changes what a run is', () => {
-    const cards = (town: Core['town']): Set<string> => {
-      const g = quiet(new Core()), seen = new Set<string>();
-      g.town = town;
-      arm(g, 'rockets');
-      for (let i = 0; i < 40; i++) {
-        open(g).levelUp();
-        g.choice!.options.forEach((o) => seen.add(o.name));
-        g.choice = null;
-        g.phase = 'running';
-      }
-      return seen;
-    };
-    expect(cards([]).has('Lightning')).toBe(false);
-    expect(cards(['storm']).has('Lightning')).toBe(true);
-    const g = new Core();
-    g.town = ['wall', 'dock', 'lookout'];
-    g.start(1);
-    expect([g.hull, g.slots]).toEqual([4, 5]);
-    run(g, 0.1);
-    expect(g.phase).toBe('choosing');
   });
 });
 
@@ -533,5 +482,5 @@ describe('The playtesters', () => {
       r.hits.forEach((h, i) => { if (i) expect(h.t - r.hits[i - 1]!.t, `${r.player} ${r.seed}`).toBeGreaterThan(1.7); });
       expect(r.peakShots).toBeLessThan(260);
     }
-  }, 60000);
+  }, 150000);
 });

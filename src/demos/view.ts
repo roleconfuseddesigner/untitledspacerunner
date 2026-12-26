@@ -247,6 +247,8 @@ export class View {
     for (const v of this.realms.values()) v?.show(v === this.realm);
     this.realm?.reset(g);
   }
+  /** Lio's paint. 0 is the flame it always had. */
+  set flame(c: number) { this.trails.forEach((t) => t.colour(c)); }
   /** Puts pieces on the ship as it stands, to keep or only to see. */
   wear(w: Worn): void { this.ship.wear(w); }
   /** Builds the city as it is now. A new building rises out of the ground. */
@@ -481,8 +483,12 @@ export class View {
       route.pose(pose, g.s + e.d, e.x, e.y);
       const ice = e.frozen > 0, tint = ice ? 0x9fe8ff : e.burn > 0 ? 0xffb090 : PALE, extra = e.flash > 0 ? e.flash * (e.kind === 'titan' ? 0.16 : 1) : -clamp((e.d - 90) / 160, 0, 0.75), lean = clamp(-e.vx * 0.02, -0.7, 0.7);
       if (e.kind === 'titan') for (const l of ['clawl', 'clawr', 'crown'] as const) put(l, pose, 0, 0, 0, 1, tint, extra, lean + (l === 'crown' ? 0 : Math.sin(time * (up ? 6 : 2.1) + (l === 'clawl' ? 0 : up ? Math.PI : 2)) * (up ? 0.3 : 0.07)));
-      put(e.kind, pose, 0, 0, 0, 1, tint, extra, e.kind === 'jailer' ? 0 : lean, 0, e.kind === 'jailer' ? time * 0.7 : 0);
-      if (e.kind === 'jailer') put('mate', pose, 0, 0, 0, 1.5, TRAITS[e.holds as 'fire']?.colour ?? PALE, 0.2, 0, 0, time);
+      put(e.kind, pose, 0, 0, 0, e.kind === 'jailer' && g instanceof Core ? 1.6 : 1, tint, extra, e.kind === 'jailer' ? 0 : lean, 0, e.kind === 'jailer' ? time * 0.7 : 0);
+      if (e.kind === 'jailer' && g instanceof Core) {
+        // Whoever is inside glows warm, so you see from afar that this one is not an enemy.
+        put('mate', pose, 0, 0, 0, 1.4, PALE, 0.35, 0, 0, time);
+        put('lamp', pose, 0, 0, 0, 4.6 + 0.4 * Math.sin(time * 3), 0xffcf70);
+      } else if (e.kind === 'jailer') put('mate', pose, 0, 0, 0, 1.5, TRAITS[e.holds as 'fire']?.colour ?? PALE, 0.2, 0, 0, time);
       else put('lamp', pose, 0, e.kind === 'titan' ? -0.6 : 0.3, e.kind === 'titan' ? 4.4 : e.kind === 'mite' ? 0.9 : e.r * (e.kind === 'ram' ? 0.8 : 0.62), (e.kind === 'titan' ? 1.7 : 0.55) * (this.painted ? 1.35 : 1), e.mode === 'aim' ? 0xffffff : ice ? 0xbff4ff : 0xff3a50, 0);
       const k = g instanceof Wear ? KINDS[e.holds] : undefined;
       if (k) for (const [x, y] of k.cells) put('cell', pose, (x - 0.5) * 1.5, y * 1.5 + 2.6, 0.6, 1.45, k.colour, 0.12);
@@ -608,6 +614,7 @@ export class View {
     for (let i = 0; i < g.shown('lightning'); i++) on('lamp', Math.sin(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.9, 1.1, Math.cos(time * 5 + (i * 6.283) / g.shown('lightning')) * 1.4, 0.24, g.tint('lightning'));
     for (let i = 0; i < g.shown('wave'); i++) for (const side of [-1, 1]) on('lamp', side * (2.1 - i * 0.34), 0.12, 0.7, 0.17, g.tint('wave'));
     for (const o of g.drones) put('mate', route.pose(pose, g.s + o.d, o.x, o.y), 0, 0, 0, 0.95, g.tint('drones'), 0.1, clamp(-g.vx * 0.012, -0.8, 0.8));
+    if (g.escort) put('mate', route.pose(pose, g.s + g.escort.d, g.escort.x, g.escort.y), 0, 0, 0, 1.9, 0xffd9a0, 0.1, clamp(-g.vx * 0.012, -0.8, 0.8));
     for (const [i, b] of g.blades.entries()) put('blade', route.pose(pose, g.s + b.d, b.x, b.y), 0, 0, 0, g.gold('blades') ? 2 : 1, g.tint('blades'), 0, time * 22 + i, 0.5, 0);
     for (const [i, w] of g.whirls.entries()) put('blade', route.pose(pose, g.s + w.d, w.x, w.y), 0, 0, 0, 1.3 * Math.min(1, w.left * 4), g.tint('blades'), 0.2, time * 26 + i, 0.5, 0);
     for (const r of g.rings) if (r.wait <= 0) {
