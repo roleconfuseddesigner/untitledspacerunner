@@ -208,12 +208,13 @@ export class Core extends Flight {
     this.pickups = [];
     const rng = new Rng(Math.floor(this.rng.next() * 2 ** 32));
     // The first is dead ahead, so its number starts climbing by itself.
-    this.pickups.push(this.prize(0, 'guns', 0, 18, this.stage === 1 ? TOWN_LONG + 60 : 300));
+    this.pickups.push(this.prize(0, 'guns', 0, 18, this.stage === 1 ? TOWN_LONG + 60 : this.clear - 60));
     let i = 1;
     for (let s = this.stage === 1 ? TOWN_LONG + 520 : 700; s < this.length - 200; s += rng.range(430, 590) * Math.sqrt(this.swift / 80), i++) {
-      const kind = DEAL[(i - 1) % DEAL.length]!, hole = this.holes.find((h) => h.s > s - 140 && h.s < s + 200);
+      const kind = DEAL[(i - 1) % DEAL.length]!, hole = this.holes.find((h) => h.s > s - 140 && h.s < s + 200 && this.lane(h.x, h.y, h.s) > 3.4);
       // Threading a gap is worth a head start.
       const at = hole ?? this.nook(s, rng, 3.4);
+      if (!at) continue;
       const p = this.prize(i, kind, at.x, at.y, at.s);
       if (hole) p.count = 2;
       // Once a stretch, through a gap late on: the big one.

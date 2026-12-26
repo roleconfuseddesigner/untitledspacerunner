@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { growRock, layLog, layStone, REACH, SPARE } from '../src/demos/cliffs';
 import { gapTo, THINGS, WORM, wormAt } from '../src/demos/wild';
-import { wildCore } from './demo-bot';
+import type { Core } from '../src/demos/core';
+import { DEMOS, wildCore } from './demo-bot';
 import { Rng } from '../src/sim/rng';
 
 // The picture and the rules must agree: no invisible walls, and no air that looks solid.
@@ -62,4 +63,35 @@ describe('rock that grows round the rules', () => {
     // It comes from below the cloud, and it's on its way before you get there.
     expect(wormAt(b.worm!, WORM.run, 0).p).toBeLessThan(0);
   });
+});
+
+describe('Prizes', () => {
+  /** Slides through the route on a grid, one easy step sideways at a time. */
+  const sweep = (g: Core, from: Uint8Array, s0: number, s1: number): Uint8Array => {
+    const N = 40, M = 20;
+    let open = from;
+    for (let s = s0; s < s1; s += 6) {
+      const next = new Uint8Array(N * M), w = g.half(s) - 2;
+      for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+        const x = (i - N / 2) * 2, y = 3 + j * 2;
+        if (Math.abs(x) > w || g.room(x, y, s).gap < 1.6) continue;
+        for (let a = -1; a <= 1 && !next[i * M + j]; a++) for (let b = -1; b <= 1; b++) if (i + a >= 0 && i + a < N && j + b >= 0 && j + b < M && open[(i + a) * M + j + b]) next[i * M + j] = 1;
+      }
+      open = next;
+    }
+    return open;
+  };
+  it('can always be reached, and always leave you a way on', () => {
+    for (const make of [wildCore, DEMOS.core]) for (let seed = 1; seed <= 14; seed++) {
+      const g = make() as Core;
+      g.start(seed);
+      expect(g.pickups.length).toBeGreaterThan(12);
+      for (const p of g.pickups) {
+        expect(g.lane(p.x, p.y, p.s), `seed ${seed}, prize ${p.id}`).toBeGreaterThan(3);
+        const at = sweep(g, new Uint8Array(800).fill(1), p.s - 260, p.s), on = at.map((v, k) => (v && Math.hypot((Math.floor(k / 20) - 20) * 2 - p.x, 3 + (k % 20) * 2 - p.y) < 4 ? 1 : 0));
+        expect(on.some(Boolean), `seed ${seed}, prize ${p.id} is out of reach`).toBe(true);
+        expect(sweep(g, on, p.s, p.s + 260).some(Boolean), `seed ${seed}, prize ${p.id} is a trap`).toBe(true);
+      }
+    }
+  }, 60000);
 });

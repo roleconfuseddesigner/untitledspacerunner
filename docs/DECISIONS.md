@@ -326,3 +326,7 @@ At `/demos/?canyon`. Same game as `/demos/`, with its own look and its own obsta
   though several came within 30 s. Watch this with real players.
 - **Kept Three.js.** Advice to move to Unity was weighed: the same methods (haze layers,
   instancing, cards for leaves, painted light) already run here, on the web.
+- **Every prize can be had.** The owner found some that sat on an obstacle. One in four had
+  something solid just before or behind it, as only the exact spot was checked. Now a prize
+  needs a clear straight lane, 96 m in and 76 m out. If there is none, there is no prize.
+  A test sweeps 28 routes to prove each one can be reached and survived.

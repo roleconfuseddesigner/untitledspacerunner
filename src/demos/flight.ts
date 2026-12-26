@@ -226,16 +226,26 @@ export abstract class Flight {
 
   /** Stretches the space between stones, for demos that fly faster. */
   protected spread(_s: number): number { return 1; }
-  /** Somewhere tight to put something good, but never inside a stone. */
-  protected nook(s: number, rng: Rng, least = 4): { x: number; y: number; s: number } {
-    let best = { x: 0, y: 16, s }, tight = Infinity;
-    for (let i = 0; i < 60; i++) {
-      const p = { s: s + rng.range(0, 60), x: 0, y: rng.range(6, 34) };
-      p.x = rng.range(-1, 1) * (this.half(p.s) - 5);
-      const { gap } = this.room(p.x, p.y, p.s), room = Math.min(gap, this.roof(p.s) - p.y - 2);
-      if (room > least && room < tight) [best, tight] = [p, room];
+  /** The least room on a straight line through a place: on the way in, and on the way out again. */
+  lane(x: number, y: number, s: number, before = 96, after = 76): number {
+    let least = Infinity;
+    for (let at = s - before; at <= s + after; at += 2) least = Math.min(least, this.room(x, y, at).gap, this.roof(at) - y - 2, this.half(at) - Math.abs(x));
+    return least;
+  }
+  /** Somewhere tight to put something good, but always with a clear way in and out. */
+  protected nook(s: number, rng: Rng, least = 4): { x: number; y: number; s: number } | null {
+    for (let far = 0; far < 5; far++) {
+      let best = null, tight = Infinity;
+      for (let i = 0; i < 40; i++) {
+        const p = { s: s + far * 45 + rng.range(0, 60), x: 0, y: rng.range(6, 34) };
+        p.x = rng.range(-1, 1) * (this.half(p.s) - 6);
+        const room = this.lane(p.x, p.y, p.s);
+        if (room > least && room < tight) [best, tight] = [p, room];
+      }
+      if (best) return best;
     }
-    return best;
+    // Better nothing than something you can't have.
+    return null;
   }
 
   /** Things that belong to the land, in place of plain stones. */

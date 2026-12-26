@@ -54,7 +54,7 @@ export class Wake extends Flight {
     const rng = new Rng(5), kinds: SleeperKind[] = ['cannon', 'flood', 'tower', 'giant', 'birds'];
     this.runes = [];
     for (let s = 230, i = 0; s < this.length - 300; s += rng.range(290, 350), i++) {
-      const at = this.nook(s, rng), kind = kinds[i % kinds.length]!, { long } = SLEEPERS[kind];
+      const at = this.nook(s, rng) ?? { x: 0, y: 16, s }, kind = kinds[i % kinds.length]!, { long } = SLEEPERS[kind];
       const row: Sleeper[] = kind === 'flood' ? [] : Array.from({ length: kind === 'giant' ? 5 : 9 }, (_, k) => {
         const n = kind === 'giant' ? 5 : 9, t = at.s + 70 + (k / n) * long, side = k % 2 ? 1 : -1;
         return { x: side * (this.half(t) - (kind === 'giant' ? 2 : 1)), y: kind === 'cannon' ? 12 + ((k * 7) % 17) : kind === 'birds' ? 8 + ((k * 5) % 14) : 0, s: t, side, awake: 0, reload: 0.3 + (k % 3) * 0.2, swing: 0 };
