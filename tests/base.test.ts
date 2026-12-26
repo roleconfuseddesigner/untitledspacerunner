@@ -2,9 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHARMS } from '../src/demos/cards';
 import { Core, DRUMS, SEAM, SURGE, TOWN_LONG } from '../src/demos/core';
 import type { Foe } from '../src/demos/flight';
-import { affords, costOf, forge, FRAMES, PIECES, PLACES, PLAIN, SETS, strikesFor, VOWS, wear, wholeSet, type Worn } from '../src/demos/frames';
-import { living, news, PEOPLE } from '../src/demos/people';
-import { newHome, rankOf, readHome, TOWN } from '../src/demos/town';
+import { FRAMES, PLACES, PLAIN, strikesFor, VOWS, wholeSet, type Worn } from '../src/demos/frames';
 import { HOMEWARD, LIMP, NEAR, PARK, Voyage } from '../src/demos/voyage';
 import { TAPS, pulses } from '../src/platform/buzz';
 
@@ -74,7 +72,7 @@ describe('stone you can shoot', () => {
     g.s = g.seams[0]!.s - 120;
     return g.seams[0]!;
   };
-  it('gives ore when you aim at it, and the ore flies to you', () => {
+  it('gives light when you aim at it, and it flies to you', () => {
     const g = run(), m = at(g);
     g.foes = [];
     let loose = 0;
@@ -83,7 +81,7 @@ describe('stone you can shoot', () => {
       loose = Math.max(loose, g.drops.length);
     });
     expect(m.left).toBe(0);
-    expect(g.loot.ore).toBe(SEAM.pieces);
+    expect(g.carried).toBe(SEAM.pieces * 2);
     expect(loose).toBeGreaterThan(0);
     fly(g, 3, () => { g.x = 0; });
     expect(g.drops.filter((o) => o.kind === 'ore' && o.age > 2.5)).toEqual([]);
@@ -91,7 +89,7 @@ describe('stone you can shoot', () => {
   it('gives nothing if you never look at it', () => {
     const g = run(), m = at(g);
     fly(g, 1.4, () => Object.assign(g, { x: -m.side * 20, y: 18, foes: [] }));
-    expect(g.loot.ore).toBe(0);
+    expect(g.carried).toBe(0);
   });
   it('is always at the edge, where a seam can be reached', () => {
     for (let seed = 1; seed < 30; seed++) {
@@ -143,25 +141,12 @@ describe('a streak of kills', () => {
 });
 
 describe('frames', () => {
-  it('are made once from what you bring home, and go straight on', () => {
-    const h = newHome();
-    expect(forge(h, 'kestrel-wings')).toBe(false);
-    Object.assign(h, { light: 100, ore: 35, cores: 2 });
-    expect(forge(h, 'kestrel-wings')).toBe(true);
-    expect([h.light, h.ore, h.cores, h.worn.wings]).toEqual([10, 5, 0, 'kestrel']);
-    expect(forge(h, 'kestrel-wings')).toBe(false);
-    wear(h, 'kestrel-wings');
-    expect(h.worn).toEqual(PLAIN);
-  });
   it('mix, and only a full set counts as one', () => {
     expect(wholeSet({ hull: 'bastion', wings: 'bastion', engine: 'kestrel' })).toBe(null);
     expect(wholeSet(all('bastion'))).toBe('bastion');
     expect(wholeSet(PLAIN)).toBe(null);
   });
-  it('cost more as they go on, and never the earth', () => {
-    const sum = (s: (typeof SETS)[number]): number => PLACES.reduce((n, p) => n + costOf(`${s}-${p}`).cores, 0);
-    expect(SETS.map(sum)).toEqual([...SETS.map(sum)].sort((a, b) => a - b));
-    expect(PIECES.every((p) => affords({ light: 400, ore: 100, cores: 8 }, costOf(p)))).toBe(true);
+  it('say what they do in a few words', () => {
     expect(Object.values(FRAMES).every((f) => PLACES.every((p) => f.pieces[p].length < 62))).toBe(true);
   });
   it('take one stone in each stretch with the bastion’s wings', () => {
@@ -346,49 +331,6 @@ describe('coming and going', () => {
     let n = 0;
     ride(v, g, () => n++);
     expect(n).toBeLessThan(40);
-  });
-});
-
-describe('the people', () => {
-  it('move in as you build, and are never short of a word', () => {
-    const h = newHome();
-    expect(living(h).map((p) => p.id)).toEqual(['ines', 'brask']);
-    h.built = TOWN.map((b) => b.id);
-    expect(living(h).length).toBe(PEOPLE.length);
-    expect(PEOPLE.every((p) => p.idle.length > 2 && p.says.length > 2)).toBe(true);
-  });
-  it('say each thing once, in order, when it is true', () => {
-    const h = newHome();
-    expect(news(h, 'brask')).toBe(PEOPLE[1]!.says[0]);
-    h.told.brask = 1;
-    expect(news(h, 'brask')).toBe(null);
-    h.built = ['storm'];
-    expect(news(h, 'brask')).toBe(PEOPLE[1]!.says[1]);
-  });
-  it('are heard out by someone who does everything', () => {
-    const h = { ...newHome(), built: TOWN.map((b) => b.id), best: 700, downs: 9, owned: [...PIECES], feats: VOWS.map((v) => v.id), found: Array.from({ length: 21 }, (_, i) => String(i)) };
-    for (const p of PEOPLE) for (; h.told[p.id] < p.says.length; h.told[p.id]++) expect(news(h, p.id)).not.toBe(null);
-  });
-  it('see the city change its name twice', () => { expect([0, 2, 3, 5, 6, 7].map((n) => rankOf(n).name)).toEqual(['The Outpost', 'The Outpost', 'The Nexus', 'The Nexus', 'The Citadel', 'The Citadel']); });
-});
-
-describe('the save', () => {
-  it('opens saves from before there were people in town', () => {
-    const h = readHome('{"light":50,"built":["storm"],"best":3,"guns":1}');
-    expect(h).toEqual({ ...newHome(), light: 50, built: ['storm'], best: 3, guns: 1 });
-  });
-  it('turns what the first forge made into what it is now', () => {
-    const h = readHome('{"light":1,"parts":{"claw":4,"horn":2,"heart":3},"armour":["wings","prow","plate"]}');
-    expect([h.cores, h.owned, h.worn]).toEqual([5, ['kestrel-wings', 'bastion-wings', 'bastion-engine'], { hull: 'courier', wings: 'kestrel', engine: 'bastion' }]);
-  });
-  it('drops anything odd', () => {
-    const h = readHome('{"light":1,"parts":{"claw":-3,"horn":"x","heart":2.9},"armour":["tank"],"feats":7,"worn":{"hull":"halberd"},"told":{"ines":99}}');
-    expect([h.cores, h.owned, h.worn, h.feats, h.told.ines]).toEqual([2, [], PLAIN, [], PEOPLE[0]!.says.length]);
-  });
-  it('comes back as it went in', () => {
-    const h = { ...newHome(), light: 9, ore: 8, cores: 7, runs: 6, downs: 5, best: 71.5, built: ['storm' as const] };
-    forge(Object.assign(h, { light: 900, ore: 90 }), 'bastion-hull');
-    expect(readHome(JSON.stringify(h))).toEqual(h);
   });
 });
 

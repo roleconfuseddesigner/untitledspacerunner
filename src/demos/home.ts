@@ -4,10 +4,11 @@
 // at the date or the clock on the wall.
 
 import { type CharmId, SECRETS } from './cards';
-import { type Core, DAY, type FindId, type Lead, short } from './core';
+import { type Core, DAY, type FindId, type Lead } from './core';
 import { BOSS_LANDS, type CityState, FOLK, folk, type FolkId } from './folk';
-import { PIECES, type PieceId, PLACES, PLAIN, SETS, setOf, type SetId, slotOf, type Slot, VOWS, wholeSet, type Worn } from './frames';
+import { PIECES, type PieceId, PLACES, PLAIN, SETS, setOf, type SetId, slotOf, type Slot, VOWS, type Worn } from './frames';
 import { DROWNED, DUSK, STORM } from './realm';
+import { type BuildingId, TOWN } from './town';
 
 export interface Home {
   /** All the light you ever brought home. */
@@ -53,10 +54,15 @@ export const stirs = (h: Home, land: number): boolean => h.freed.filter((id) => 
 export const mostFreed = (h: Home): number => (h.runs < 10 ? 1 : 2);
 
 /** How awake the city is. Most of it is light, and the rest is the three bosses. The first light shows the most. */
-export const wakeOf = (light: number, bosses: number): number => Math.min(1, 0.7 * Math.min(1, (light / 15000) ** 0.6) + 0.1 * bosses);
+export const wakeOf = (light: number, bosses: number): number => Math.min(1, 0.7 * Math.min(1, (light / 24000) ** 0.6) + 0.1 * bosses);
 export function cityState(h: Home): CityState {
   return { wake: wakeOf(h.light, h.bosses.length), parts: BOSS_LANDS.map((l) => h.bosses.includes(l)) as unknown as CityState['parts'], people: [...h.freed], workshop: lives(h, 'ines'), observatory: lives(h, 'odile'), tower: towerLit(h) };
 }
+
+/** Whoever draws the city hears here how it changed, the moment you are back on the pad. */
+export const onWake: ((from: CityState, to: CityState) => void)[] = [];
+/** For the old 3D city only: how many of its buildings stand. Goes when nothing draws it. */
+export const stand = (h: Home): BuildingId[] => TOWN.slice(0, Math.floor(cityState(h).wake * TOWN.length + 0.6)).map((b) => b.id);
 
 // ---- The workshop ----
 
@@ -282,4 +288,3 @@ function some(runs: number, light: number, over: Partial<Home>): Home {
   return { ...newHome(), runs, light, best: Math.min(DAY, 90 + runs * 25), freed: IDS.slice(0, n), told: IDS.slice(0, n), ...over };
 }
 
-export { folk, short, wholeSet };

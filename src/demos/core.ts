@@ -608,6 +608,7 @@ export class Core extends Flight {
       const { holds } = this.cage, e = this.add('jailer', this.rng.range(-9, 9), this.rng.range(17, 24), holds);
       // About a second of your own guns, whenever you meet it.
       e.hp = e.max = 62 * clamp(this.heat * 0.5 + 1, 1, 4) / Math.sqrt(this.might);
+      e.r = 4.6;
       e.od = 58;
       this.caged.add(holds);
       this.cage = null;

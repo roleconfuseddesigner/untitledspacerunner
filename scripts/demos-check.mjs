@@ -27,43 +27,66 @@ async function open(browser, path, options = {}) {
 }
 
 const home = (page) => until(page, () => window.__voyage?.stage === 'city' && !document.querySelector('#city').hidden);
-/** Losing, landing, building, forging, sunset, and all of it still there next time. */
+/** Losing, landing, someone coming home, a part, a rumour, sunset, test saves, and all of it still there next time. */
 async function city(name) {
   const browser = await chromium.launch({ args: name === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
   const { page } = await open(browser, `demos/?debug&seed=7${name === 'webgpu' ? '' : '&webgl2'}`);
+  const kept = (key = 'untitled-flight:home') => page.evaluate((k) => JSON.parse(localStorage.getItem(k)), key);
+  const tap = (what) => page.locator(what).first().tap({ force: true });
+  const seen = (what, on = true) => until(page, ([w, o]) => { const e = document.querySelector(w); return !!e && e.getClientRects().length > 0 === o || (!e && !o); }, [what, on]);
   await home(page);
-  await page.evaluate(() => window.__away());
-  // Lose: into the cloud, out of it again, and down on the pad. Then build with what you brought.
-  await page.evaluate(() => { const g = window.__game; g.saved = 400; g.loot = { ore: 40, cores: 3 }; while (g.phase === 'running') { g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } });
+  // Alone, in the dark: a name, a lever, and nothing else to press.
+  assert.equal(await page.locator('#places button, #folk button, #slot button').count(), 0);
+  await page.evaluate(() => { window.__state().home.runs = 1; window.__away(); });
+  // Someone waits in a cage. Shoot it open, and they are safe before you are home.
+  await page.evaluate(() => { const g = window.__game; g.blocks = []; g.cage = { s: g.s, holds: 'ines' }; });
+  await until(page, () => window.__game.foes.some((e) => e.holds === 'ines'));
+  await page.evaluate(() => { const g = window.__game; g.strike(g.foes.find((e) => e.holds === 'ines'), 1e9); });
+  await seen('#met');
+  assert.match(await page.locator('#met').innerText(), /Ines/);
+  assert.deepEqual((await kept()).freed, ['ines']);
+  // Lose: into the cloud, out of it again, and down on the pad.
+  await page.evaluate(() => { const g = window.__game; g.saved = 400; g.loot = { cores: 1 }; g.titans = 1; while (g.phase === 'running') { g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } });
   await until(page, () => window.__voyage.stage === 'fall');
   await until(page, () => window.__voyage.stage === 'land' && window.__voyage.t > 1.6);
   writeFileSync(`artifacts/demo-${name}-landing.png`, await page.screenshot());
   await home(page);
-  assert.match(await page.locator('#slip').innerText(), /in the air[^]*\+4\d\d/);
-  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('untitled-flight:core:home')));
-  assert.deepEqual((({ ore, cores, runs, built }) => ({ ore, cores, runs, built }))(await kept()), { ore: 40, cores: 3, runs: 1, built: [] });
-  await page.locator('[data-who="brask"]').tap({ force: true });
-  for (let k = 0; k < 2; k++) await page.locator('[data-next]').tap({ force: true });
-  await page.locator('[data-work="build"]').tap({ force: true });
-  await page.locator('[data-build="storm"]').tap({ force: true });
-  await until(page, () => window.__home.built[0] === 'storm');
-  // It goes up while you watch, and someone new comes to live here.
-  await until(page, () => !document.querySelector('#sheet').hidden);
-  await page.locator('[data-close]').tap({ force: true });
-  await until(page, () => document.querySelectorAll('#folk button').length === 3);
-  // The camera swings back to the pad first.
-  await page.waitForTimeout(1500);
-  await page.locator('[data-who="ines"]').tap({ force: true });
-  for (let k = 0; k < 2; k++) await page.locator('[data-next]').tap({ force: true });
-  await page.locator('[data-work="forge"]').tap({ force: true });
-  await page.locator('[data-piece="kestrel-wings"]').tap({ force: true });
-  await until(page, () => window.__home.worn.wings === 'kestrel');
+  const paper = await page.locator('#slip').innerText();
+  assert.match(paper, /in the air[^]*\+4\d\d[^]*Drowned City is open/);
+  assert.deepEqual((({ cores, runs, freed, downs }) => ({ cores, runs, freed, downs }))(await kept()), { cores: 1, runs: 2, freed: ['ines'], downs: 1 });
+  // What she brought, told once.
+  assert.match(await page.locator('#sheet .note').innerText(), /Ines is home[^]*workshop/);
+  await tap('#sheet .note');
+  await seen('[data-place="workshop"]');
+  assert.deepEqual((await kept()).told, ['ines']);
+  await tap('[data-place="workshop"]');
+  await seen('[data-fit]');
+  assert.equal(await page.locator('[data-part]').count(), 2);
+  const id = await page.locator('[data-part]').nth(1).getAttribute('data-part');
+  await page.locator('[data-part]').nth(1).tap({ force: true });
   await page.waitForTimeout(400);
-  writeFileSync(`artifacts/demo-${name}-forge.png`, await page.screenshot());
-  await page.locator('[data-close]').tap({ force: true });
-  await page.locator('#go').tap({ force: true });
+  writeFileSync(`artifacts/demo-${name}-workshop.png`, await page.screenshot());
+  await tap(`[data-fit="${id}"]`);
+  await until(page, (p) => window.__state().home.owned[0] === p && window.__state().home.cores === 0, id);
+  await tap('[data-close]');
+  // Three rumours once Odile is home. The one you pick goes in the slot.
+  await page.evaluate(() => { const h = window.__state().home; h.freed.push('seven', 'odile', 'brask'); h.told = [...h.freed]; window.__set(JSON.stringify(h)); });
+  await seen('#slot button');
+  await tap('#slot button');
+  await until(page, () => document.querySelectorAll('.rumour').length === 3);
+  await page.locator('.rumour').nth(1).tap({ force: true });
+  await seen('#slot .full img');
+  const [slot, wings] = id.split('-').reverse();
+  // Pull the lever.
+  const box = await page.locator('#go').boundingBox(), x = box.x + box.width / 2, y = box.y + 40, cdp = await page.context().newCDPSession(page);
+  const touch = (type, dy) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + dy, id: 1 }] });
+  // Halfway is a change of mind.
+  await touch('touchStart', 0); await touch('touchMove', 20); await touch('touchMove', 40); await touch('touchEnd');
+  await page.waitForTimeout(500);
+  assert.equal(await page.evaluate(() => window.__voyage.stage), 'city');
+  await touch('touchStart', 0); for (const dy of [20, 45, 70, 90]) await touch('touchMove', dy); await touch('touchEnd');
   await until(page, () => window.__game.phase === 'running');
-  assert.ok(await page.evaluate(() => window.__game.has('storm') && window.__game.worn.wings === 'kestrel' && window.__game.stage === 1));
+  assert.ok(await page.evaluate(([s, w]) => { const g = window.__game; return g.worn[s] === w && g.freed.length === 4 && g.stage === 1 && g.opened.length === 2; }, [slot, wings]));
   // The sun sets, and the road leads home.
   await page.evaluate(() => { const g = window.__game; g.carried = 50; g.time = 599.9; });
   await until(page, () => window.__game.homeward);
@@ -75,7 +98,7 @@ async function city(name) {
   await page.reload();
   await until(page, () => document.body.dataset.ready);
   await home(page);
-  assert.ok(await page.evaluate(() => window.__home.built.length === 1 && window.__home.worn.wings === 'kestrel' && window.__home.runs === 2));
+  assert.ok(await page.evaluate(() => window.__state().home.freed.length === 4 && window.__state().home.owned.length === 1 && window.__state().home.runs === 3 && window.__state().home.rumour));
   await page.locator('#go').tap({ force: true });
   await until(page, () => window.__game.phase === 'running' && window.__game.time > 0.1);
   await page.locator('#pause').tap({ force: true });
@@ -84,6 +107,27 @@ async function city(name) {
   // A touch hurries it along.
   await page.touchscreen.tap(215, 500);
   await home(page);
+  // Somewhere else for a while, and back. Your own save stays as it was.
+  const mine = await kept();
+  await page.waitForTimeout(500);
+  await tap('#more');
+  await tap('[data-test="4"]');
+  await seen('[data-place="tower"]');
+  assert.equal((await kept('untitled-flight:home:test')).freed.length, 20);
+  await tap('[data-place="tower"]');
+  await tap('[data-sky="1"]');
+  await until(page, () => window.__state().home.sky === 1);
+  await tap('[data-close]');
+  await page.reload();
+  await until(page, () => document.body.dataset.ready);
+  await home(page);
+  assert.ok(await page.evaluate(() => window.__state().trying && window.__state().home.freed.length === 20));
+  assert.deepEqual(await kept(), mine);
+  await tap('#more');
+  await tap('[data-test="-1"]');
+  await until(page, () => !window.__state().trying);
+  assert.deepEqual(await kept(), mine);
+  assert.equal(await kept('untitled-flight:home:test'), null);
   console.log(`${name} city: ok`);
   await browser.close();
 }
@@ -101,13 +145,6 @@ async function play(gpu, part) {
   for (const [i, demo] of (look ? ['core'] : ['tail', 'wear', 'streak', 'wake']).entries()) {
     await home(page);
     if (look) {
-      // Two people live here from the start. One of them talks, and lets you get on.
-      assert.equal(await page.locator('#folk button').count(), 2);
-      await page.locator('[data-who="ines"]').tap({ force: true });
-      for (let k = 0; k < 2; k++) await page.locator('[data-next]').tap({ force: true });
-      await page.locator('[data-work="forge"]').tap({ force: true });
-      await until(page, () => document.querySelectorAll('#sheet [data-piece]').length === 3);
-      await page.locator('[data-close]').tap({ force: true });
       const still = await page.evaluate(() => window.__game.s);
       assert.equal(still, 0);
       await page.locator('#go').tap({ force: true });
@@ -186,7 +223,7 @@ async function play(gpu, part) {
     await until(page, () => window.__game.phase === 'running');
     if (demo === 'core') {
       // The road goes on, and what you see is still what you hit.
-      await page.evaluate(() => { const g = window.__game; g.power = 0; g.breath = 9; g.s = g.length - 520; });
+      await page.evaluate(() => { const g = window.__game; g.power = 0; g.breath = 9; g.opened = [0, 4, 5]; g.s = g.length - 520; });
       await until(page, () => document.querySelectorAll('#tags .way').length === 2);
       await page.waitForTimeout(150);
       writeFileSync(`artifacts/demo-${name}-core-parting.png`, await page.screenshot());
@@ -194,7 +231,7 @@ async function play(gpu, part) {
       await page.evaluate(() => { const g = window.__game, w = g.parting.ways[0]; g.carried = 33.5; window.__land = w.land; const go = setInterval(() => { if (!g.parting) clearInterval(go); else { if (g.phase === 'choosing') g.choose(0); g.x = w.x; g.y = w.y; } }, 5); });
       await until(page, () => window.__game.stage === 2);
       assert.ok(await page.evaluate(() => window.__game.land === window.__land && window.__game.saved >= 33));
-      await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home') ?? '{}').light >= 33);
+      await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:home') ?? '{}').light >= 33);
       await page.waitForTimeout(500);
       const same = await page.evaluate(() => {
         // Every rule has something drawn for it, exactly as high as it is.
