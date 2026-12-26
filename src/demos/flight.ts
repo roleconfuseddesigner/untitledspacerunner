@@ -20,6 +20,8 @@ export interface Block { x0: number; x1: number; y0: number; y1: number; s0: num
   worm?: Worm;
   /** A trunk lying across the way: its height in the middle, its slope and its radius. */
   log?: { y: number; lean: number; r: number };
+  /** It stands in deep water, so you can fly under and round it below the usual ground. */
+  deep?: boolean;
   /** Taken away by the game, not by a crash. */
   cleared?: boolean;
 }
@@ -42,6 +44,8 @@ export interface Foe {
   holds: string;
   /** Nothing can hurt it while this is set. */
   shut?: boolean;
+  /** Its health can't drop below this yet, however strong you are. */
+  least?: number;
 }
 const FOES: Record<FoeKind, { hp: number; r: number; name: string }> = {
   mite: { hp: 14, r: 1.7, name: 'A dart' }, gunner: { hp: 46, r: 2.4, name: 'A gunner' }, ram: { hp: 56, r: 2.5, name: 'A charger' },
@@ -345,6 +349,7 @@ export abstract class Flight {
     this.fight(dt);
     this.tick(dt);
     for (const [e, hp] of shut) e.hp = Math.max(e.hp, hp);
+    for (const e of this.foes) if (e.least !== undefined) e.hp = Math.max(e.hp, e.least);
     for (const e of this.foes) if (e.hp <= 0) this.kill(e);
     this.foes = this.foes.filter((e) => e.hp > 0 && e.d > -14);
     if (this.phase === 'running' && this.length > 0 && this.s >= this.length) this.phase = 'won';

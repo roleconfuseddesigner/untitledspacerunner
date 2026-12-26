@@ -3,7 +3,7 @@ import type { Flight } from './flight';
 
 const GAP: Partial<Record<CueKind, number>> = { gun: 0.15, hit: 0.09, boom: 0.05, bolts: 0.25, enemyShot: 0.12, smash: 0.08, graze: 0.14, shard: 0.05 };
 const SOUND: Record<string, CueKind> = {
-  boom: 'boom', blast: 'boom', crush: 'smash', slam: 'smash', smash: 'smash', hurt: 'shieldLost', hit: 'hit', arc: 'bolts', throw: 'missiles', spit: 'enemyShot', gun: 'gun', roll: 'boost', loop: 'boost', tight: 'magnet',
+  boom: 'boom', blast: 'boom', crush: 'smash', slam: 'smash', smash: 'smash', hurt: 'shieldLost', hit: 'hit', arc: 'bolts', throw: 'missiles', spit: 'enemyShot', gun: 'gun', roll: 'boost', loop: 'boost', splash: 'nova', dip: 'smash', note: 'pulse', swash: 'smash', heart: 'coreOpen', tight: 'magnet',
   count: 'doorUp', grab: 'treasure', laser: 'beamFire', beam: 'bolts', burst: 'boost', stage: 'bossDown',
   join: 'fusion', power: 'overdrive', off: 'clang', cash: 'nova', trick: 'shard', titan: 'bossArrive', drum: 'drum', snap: 'smash', mend: 'repair', chip: 'smash', gem: 'shard', relic: 'treasure', crumble: 'smash', surge: 'overdrive', ready: 'shard', rune: 'overdrive', shout: 'overdrive', wake: 'repair', muzzle: 'rocket', freeze: 'bubble', crack: 'smash', aim: 'beamWarn',
 };

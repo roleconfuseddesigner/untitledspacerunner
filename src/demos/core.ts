@@ -234,7 +234,7 @@ export class Core extends Flight {
   /** Metres a second when you leave the city. */
   get cruise(): number { return this.pacing; }
   protected get calm(): number { return this.slow > 0 ? 0.35 : 1; }
-  protected get haste(): number { return (1 + (BATTERY[this.bonus('battery') - 1] ?? 0)) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1) * (this.edge > 0 ? 1.35 : 1); }
+  protected get haste(): number { return (this.realm?.haste?.(this) ?? 1) * (1 + (BATTERY[this.bonus('battery') - 1] ?? 0)) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1) * (this.edge > 0 ? 1.35 : 1); }
   /** A quick flip on the spot. */
   get loopTime(): number { return 0.42; }
   protected get swarm(): number { return (1 + this.heat * 0.42) * (this.lull > 0 ? 0.6 : 1) * (this.lastLight ? 1.4 : 1); }
@@ -284,6 +284,7 @@ export class Core extends Flight {
     this.length = FIRST;
     this.land = 0;
     this.realm = this.wild ? realmOf(0) : null;
+    this.plan();
     this.opening = true;
     super.start(seed);
     this.opening = false;
@@ -608,6 +609,7 @@ export class Core extends Flight {
     this.s = 0;
     this.clear = 300;
     this.length = Math.round(10400 * Math.sqrt(this.pacing / 100));
+    this.plan();
     this.harden();
     this.onward();
     this.stock();
@@ -616,6 +618,12 @@ export class Core extends Flight {
     this.effects.push({ kind: 'stage', ...this.me, size: this.stage });
   }
 
+  /** Where the big one waits, and whether there are tunnels. A world's own boss needs room to be met properly. */
+  private plan(): void {
+    this.caveAt = this.realm?.open ? [] : [0.17, 0.42];
+    this.titanAt = this.theirs ? 0.45 : BOSS;
+    if (this.theirs) this.length = Math.round(this.length * 1.2);
+  }
   /** Sunset. Whatever is chasing you gives up, and the road leads home. */
   private goHome(): void {
     this.homeward = true;
