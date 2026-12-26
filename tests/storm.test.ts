@@ -123,6 +123,23 @@ describe('a strike', () => {
     expect(pass(STRIKE.red + 2)).toMatchObject({ hits: 0, charge: 1 });
     expect(pass(STRIKE.blue + 2)).toMatchObject({ hits: 0, charge: 0 });
   });
+  it('leaves a way through the metal and round every strike that a person can reach', () => {
+    for (const seed of [1, 2, 3]) {
+      const { g, r } = storm(seed), N = 40, M = 14, STEPS = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+      let open = new Uint8Array(N * M).fill(1);
+      for (let s = 200; s < g.length; s += 6) {
+        const next = new Uint8Array(N * M), w = g.half(s) - 2, hot = r.strikes.filter((o) => Math.abs(o.s - s) < 6);
+        for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+          const x = (i - N / 2) * 2, y = 3 + j * 3;
+          if (!STEPS.some(([a, b]) => open[Math.max(0, Math.min(N - 1, i + a)) * M + Math.max(0, Math.min(M - 1, j + b))])) continue;
+          if (Math.abs(x) > w || hot.some((o) => Math.abs(o.x - x) < STRIKE.red + 1) || g.room(x, y, s).gap < 1.8) continue;
+          next[i * M + j] = 1;
+        }
+        expect(next.some(Boolean), `seed ${seed} at ${s} m`).toBe(true);
+        open = next;
+      }
+    }
+  }, 60000);
   it('always leaves somewhere to be', () => {
     for (const seed of [1, 2, 3, 4]) {
       const { g, r } = storm(seed);
