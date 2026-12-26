@@ -13,9 +13,11 @@ const wise = (o: Option[]): number => {
   return o.map((c, i) => ({ i, w: worth(c) })).sort((a, b) => b.w - a.w)[0]!.i;
 };
 /** Plays like a person: looks every 0.15 s, aims for the roomiest way through, and wants what the demo rewards. */
-export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0, seconds = 260, hunt = 1, plan = false, each = (): void => undefined } = {}): Flight {
+export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0, seconds = 260, hunt = 1, plan = false, boarded = false, seek = null as number | null, each = (): void => undefined } = {}): Flight {
   const rng = new Rng(seed * 7 + 1);
-  g.start(seed);
+  // From the pad, or straight into the air.
+  if (boarded) (g as Core).away();
+  else g.start(seed);
   let aim = { x: 0, y: 18 }, look = 0, act = 1;
   for (let t = 0; t < seconds / STEP && g.phase !== 'won' && g.phase !== 'lost'; t++) {
     if (g.phase === 'choosing') g.choose(plan ? wise(g.choice!.options) : Math.floor(rng.next() * g.choice!.options.length));
@@ -28,14 +30,19 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
       if (g instanceof Wake) for (const r of g.runes) if (!r.lit && r.s > g.s && r.s < g.s + 170) want.push({ x: r.x, y: r.y, pull: 2.5 });
       if (g instanceof Core) for (const p of g.pickups) if (!p.gone && p.s > g.s && p.s < g.s + 190) want.push({ x: p.x, y: p.y, pull: 2.4 * greed });
       // Guns shoot straight ahead, so you have to point at things.
-      if (g instanceof Core && hunt) {
+      const cage = g instanceof Core ? g.foes.find((e) => e.kind === 'jailer' && e.holds && e.d > 0) : undefined;
+      if (cage) want.push({ x: cage.x, y: cage.y, pull: 2.6 * Math.max(0.6, hunt) });
+      if (g instanceof Core && hunt && !cage) {
         const near = g.foes.filter((e) => e.d > 15 && e.d < 110 && e.mode !== 'charge').sort((a, b) => Math.hypot(a.x - g.x, a.y - g.y) - Math.hypot(b.x - g.x, b.y - g.y))[0];
         if (near && !want.length) want.push({ x: near.x, y: Math.max(5, near.y), pull: 1.3 * hunt });
       }
       // Ore, when there is nothing better to point at.
       if (g instanceof Core && greed && !want.length) for (const m of g.seams) if (m.left > 0 && m.s > g.s + 25 && m.s < g.s + 170) want.push({ x: m.x - m.side * 3, y: m.y, pull: 1.6 * greed });
       // At a parting, some people turn off and some go deeper.
-      if (g instanceof Core && g.parting) want.push((g.stage * 0.618) % 1 < turns ? { ...g.parting.ways[0], pull: 6 } : { x: 0, y: 18, pull: 6 });
+      if (g instanceof Core && g.parting) {
+        const ways = g.parting.ways.filter((w) => !w.home), to = ways.find((w) => w.land === seek) ?? ((g.stage * 0.618) % 1 < turns && g.land !== seek ? ways[0] : undefined);
+        want.push(to ? { ...to, pull: 6 } : { x: 0, y: 18, pull: 6 });
+      }
       for (let i = 0; i < 46; i++) {
         const p = i === 0 ? aim : { x: rng.range(-half + 4, half - 4), y: rng.range(4, 38) };
         let c = Math.hypot(p.x - g.x, p.y - g.y) * 0.5 + Math.abs(p.y - 18) * 0.1;

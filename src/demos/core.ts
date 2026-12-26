@@ -3,9 +3,9 @@ import { approach, clamp } from '../sim/maths';
 import { Rng } from '../sim/rng';
 import { Flight, type Block, type Foe, type FoeKind, type Option, type Readout, type Spot } from './flight';
 import { PLAIN, strikesFor, VOWS, wholeSet, type Slot, type SetId, type Worn } from './frames';
-import { type BuildingId, OPENS } from './town';
+import type { BuildingId } from './town';
 import type { FolkId } from './folk';
-import { type Realm, realmOf } from './realm';
+import { DROWNED, type Realm, realmOf, STORM } from './realm';
 import { HOMEWARD, LIMP, NEAR } from './voyage';
 import { BATTERY, BONUS_SLOTS, BONUSES, type BonusId, type Card, type CharmId, CHARMS, COPIES, EVOLVED, GOLD, LENS, MAGNET, mergeName, mergeText, NOVA, pairKey, PLATING, POWDER, POWER_REST, type PowerId, POWERS, RAM, RUSH, SEEKER, SLOTS, SLOW, TOP, type WeaponId, WEAPONS } from './cards';
 
@@ -26,6 +26,8 @@ export const MOST = 5;
 const BOSS = 0.615;
 /** When the drums beat, in seconds. On the last one it is here. */
 export const DRUMS: readonly number[] = [0, 0.7, 1.4, 1.85, 2.2, 2.45, 2.85];
+/** How high a number climbs once Kit is home. */
+export const MORE = 7;
 const CHARM_IDS = Object.keys(CHARMS) as CharmId[], STONES = new Set(Object.values(THINGS).map((t) => t.name));
 /** Metres in the first stretch. Later ones grow with your speed. */
 const FIRST = 9200;
@@ -65,7 +67,17 @@ export const LANDS = [
   { name: 'Green valley', likes: 'mite', colour: 0x9dff9a }, { name: 'Gold dunes', likes: 'ram', colour: 0xffd25a },
   { name: 'The Drowned City', likes: null, colour: 0x4ae0d0 }, { name: 'The Standing Storm', likes: null, colour: 0x9a9cff },
 ] as const;
-export interface Turn { x: number; y: number; land: number }
+export interface Turn { x: number; y: number; land: number; /** Not a world: the way back to the city. */ home?: boolean }
+/**
+ * Who counts as home when nobody says: enough for every card and power, and
+ * nobody who changes how a run is counted. Tests and the bots fly like this.
+ */
+const ALL_CARDS: readonly FolkId[] = ['ines', 'seven', 'odile', 'brask', 'mirele', 'pell', 'teo', 'wren', 'aune', 'dov'];
+/** What a rumour sends you to look for, sealed like a cage. */
+export type FindId = 'beacon' | 'pylon';
+export interface Lead { kind: 'gateway' | FindId; land: number; /** How likely it is to turn up in this run, from 0 to 1. */ odds: number }
+/** Seconds a cage hangs in front of you before it is carried off. */
+const CAGED = 11;
 /** 1234 becomes 1.2k, so a number is never more than four characters long. */
 export const short = (n: number): string => {
   const units = ['', 'k', 'm', 'b', 't'];
@@ -106,8 +118,34 @@ export class Core extends Flight {
   saved = 0;
   /** Where the ways part, and what lies left and right. Straight on is always open. */
   parting: { s: number; ways: Turn[] } | null = null;
-  /** Extra firepower to start with, from the ship upgrades. */
-  headStart = 0;
+  /** A harder sky pays more. 0 is day, 1 evening, 2 night. */
+  sky = 0;
+  /** Worlds whose own boss does not stir yet. */
+  still: readonly number[] = [];
+  /** The world you start in. */
+  origin = 0;
+  /** Chargers stay away until you have flown a little. */
+  rams = true;
+  /** Whoever is held in each world, if anyone, and how many may come home in one run. */
+  cages: Partial<Record<number, FolkId>> = {};
+  comes = 1;
+  /** The rumour you follow, if it needs something to turn up. */
+  lead: Lead | null = null;
+  /** Set free in this run. They are safe from that moment. */
+  rescued: FolkId[] = [];
+  /** Worlds whose own boss went down in this run, and what the rumour led you to. */
+  felled: number[] = [];
+  finds: FindId[] = [];
+  /** You went through the gate nobody had mapped. */
+  gated = false;
+  /** Where the next cage waits, in metres along this stretch. */
+  private cage: { s: number; holds: FolkId | FindId } | null = null;
+  private caged = new Set<string>();
+  /** Someone flies beside you until the first titan. */
+  escort: Spot | null = null;
+  private escortIn = 0;
+  /** You turned for home before sunset. */
+  early = false;
   /** The sun is down and you are on your way back. */
   homeward = false;
   /** You are on your way back because you hit something. */
@@ -116,7 +154,7 @@ export class Core extends Flight {
   private lull = 0;
   titans = 0;
   /** Won this run. Yours for good, even if you crash. */
-  loot = { ore: 0, cores: 0 };
+  loot = { cores: 0 };
   seams: Seam[] = [];
   drops: Drop[] = [];
   /** How close a run of kills is to setting your guns alight, and how long they burn. */
@@ -134,14 +172,14 @@ export class Core extends Flight {
   deeds: Record<CharmId, number> = { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 };
   private hitBy = new Set<string>();
   private ploughed = false;
-  private risen = false;
+  private risen = 0;
   /** New cards you can still strike out of the deck in this run. */
   strikes = 0;
   /** Everything you have ever evolved or fused, and what is new in this run. Until then a card won't say what comes out. */
   known: readonly string[] = [];
   found: string[] = [];
   private struckOut = new Set<string>();
-  private dealt: { title: string; hand: Card[] } = { title: '', hand: [] };
+  private dealt: { title: string; hand: Card[]; hidden: Card | null } = { title: '', hand: [], hidden: null };
   /** Seconds since a titan was first seen, or 0. It ends when it is here. */
   coming = 0;
   metres = 0;
@@ -156,7 +194,7 @@ export class Core extends Flight {
   links: Link[] = [];
   /** Blades left spinning where something was hit. */
   whirls: (Spot & { left: number })[] = [];
-  /** The town behind you. Kept by whoever owns the game. */
+  /** Only for the picture of the city: which of its old buildings stand. The rules never look at it. */
   town: readonly BuildingId[] = [];
   weapons: { id: WeaponId; n: number; gold?: boolean }[] = [];
   bonuses: { id: BonusId | CharmId; n: number }[] = [];
@@ -194,7 +232,9 @@ export class Core extends Flight {
   private opening = false;
   protected spread(_s: number): number { return (this.wild ? 1.55 : 1.3) * (this.pacing / 78) ** 0.62; }
   /** Its own boss waits at the end of this stretch, instead of a titan. */
-  get theirs(): boolean { return !!this.realm?.boss && (this.hunt === this.land || this.deep % 2 === 0); }
+  get theirs(): boolean { return !!this.realm?.boss && this.due; }
+  /** The end of this stretch is the big one, for this world. */
+  get due(): boolean { return !this.still.includes(this.land) && (this.hunt === this.land || this.deep % 2 === 0); }
   floor(s: number): number { return this.homeward ? 0 : this.realm?.floor?.(this, s) ?? 0; }
   roof(s: number): number { return (this.homeward ? null : this.realm?.roof?.(this, s)) ?? super.roof(s); }
   protected steered(e: Foe, dt: number): boolean {
@@ -203,22 +243,25 @@ export class Core extends Flight {
     if (this.coming <= 0) boss.move(this, e, dt);
     return true;
   }
-  protected sees(e: Foe): boolean { return this.realm?.sees?.(this, e) ?? true; }
-  protected get reach(): number { return this.realm?.reach?.(this) ?? 1; }
-  has(b: BuildingId): boolean { return this.town.includes(b); }
-  get slots(): number { return SLOTS + (this.has('dock') ? 1 : 0); }
+  protected sees(e: Foe): boolean { return !(e.kind === 'jailer' && e.holds) && (this.realm?.sees?.(this, e) ?? true); }
+  protected get reach(): number { return this.land === DROWNED && this.with('ondra') ? 1 : this.realm?.reach?.(this) ?? 1; }
+  /** Whether this person is home, so what they bring is yours. */
+  with(id: FolkId): boolean { return (this.freed ?? ALL_CARDS).includes(id); }
+  get slots(): number { return SLOTS + (this.with('ysolde') ? 1 : 0); }
+  /** The most a prize can count up to. */
+  get limit(): number { return this.with('kit') ? MORE : MOST; }
   /** Whether you wear this piece, and which whole set you wear, if you do. */
   wears(set: SetId, slot: Slot): boolean { return this.worn[slot] === set; }
   get whole(): SetId | null { return wholeSet(this.worn); }
   protected get rollRest(): number { return super.rollRest * (this.wears('kestrel', 'engine') ? 0.5 : 1); }
-  get most(): number { return 3 + (this.has('wall') ? 1 : 0) + (this.wears('bastion', 'hull') ? 1 : 0); }
+  get most(): number { return 3 + (this.wears('bastion', 'hull') ? 1 : 0); }
   /** How far the sun has gone, from 0 at the start to 1 at sunset. */
   get day(): number { return Math.min(1, this.time / DAY); }
   get lastLight(): boolean { return this.time >= LAST_LIGHT && !this.homeward; }
   // Enemies follow the clock. Nothing here looks at how strong you are.
-  get heat(): number { return this.time / 75 + (this.deep - 1) * 0.6 + (this.lastLight ? 0.4 : 0); }
+  get heat(): number { return this.time / 75 + (this.deep - 1) * 0.6 + (this.lastLight ? 0.4 : 0) + this.sky * 0.45; }
   /** What light is worth here. Every step straight on adds one more. */
-  get rate(): number { return this.deep; }
+  get rate(): number { return this.deep * (1 + this.sky); }
   /** How many times stronger than at the start your guns are. */
   get might(): number { return this.firepower / START; }
   /** Metres a second. It only ever goes up, until you glide home. */
@@ -266,7 +309,7 @@ export class Core extends Flight {
   get done(): number { return clamp(this.s / (this.length * BOSS), 0, 1); }
   get need(): number { return 4 + this.level * 3.4; }
   /** Light you bring home: all you saved, and half of what was still on board. Home by sunset, and it's all of it, twice. */
-  get haul(): number { return Math.floor(this.homeward && !this.wrecked ? (this.saved + this.carried) * 2 : this.saved + this.carried / 2); }
+  get haul(): number { return Math.floor(this.homeward && !this.wrecked ? (this.saved + this.carried) * (this.early ? 1 : 2) : this.saved + this.carried / 2); }
   /** One shield left. */
   get last(): boolean { return this.hull === 1 && !this.homeward; }
   get boss(): Foe | undefined { return this.foes.find((e) => e.kind === 'titan'); }
@@ -282,8 +325,8 @@ export class Core extends Flight {
   start(seed: number): void {
     this.clear = OPENING;
     this.length = FIRST;
-    this.land = 0;
-    this.realm = this.wild ? realmOf(0) : null;
+    this.land = this.origin;
+    this.realm = this.wild ? realmOf(this.land) : null;
     this.opening = true;
     super.start(seed);
     this.opening = false;
@@ -291,19 +334,19 @@ export class Core extends Flight {
   protected begin(): void {
     this.hull = this.most;
     this.gun = { damage: this.wears('halberd', 'hull') ? 9.3 : 7, every: 0.12 };
-    Object.assign(this, { stage: 1, deep: 1, turns: 0, land: 0, homeward: false, wrecked: false, lull: 0, firepower: START + this.headStart, carried: 0, saved: 0, parting: null, titans: 0, coming: 0, loot: { ore: 0, cores: 0 }, seams: [], drops: [], streak: 0, surge: 0, surgeRest: 0, breakIn: 0, edge: 0, proved: [], deeds: { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 }, hitBy: new Set(), ploughed: false, risen: false, strikes: strikesFor(this.feats.length), found: [], struckOut: new Set(), metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
+    Object.assign(this, { stage: 1, deep: 1, turns: 0, homeward: false, early: false, gated: false, rescued: [], felled: [], finds: [], cage: null, caged: new Set(), escort: this.with('hollis') ? { ...this.me } : null, escortIn: 1, wrecked: false, lull: 0, firepower: START, carried: 0, saved: 0, parting: null, titans: 0, coming: 0, loot: { cores: 0 }, seams: [], drops: [], streak: 0, surge: 0, surgeRest: 0, breakIn: 0, edge: 0, proved: [], deeds: { magpie: 0, comet: 0, twins: 0, spite: 0, daredevil: 0, stand: 0 }, hitBy: new Set(), ploughed: false, risen: 0, strikes: !this.freed ? strikesFor(this.feats.length) : this.with('dov') ? Math.max(1, strikesFor(this.feats.length)) : 0, found: [], struckOut: new Set(), metres: 0, links: [], whirls: [], weapons: [], bonuses: [], special: null, rush: 0, slow: 0, mend: 0, pickups: [], level: 0, power: 0, ready: 1, rings: [], drones: [], beam: 0, blame: null, highest: 1, over: 0, breath: 0 });
     this.reload = { rockets: 0.4, drones: 0, laser: 0.6, lightning: 0.5, blades: 0, wave: 0 };
     this.harden();
     this.stock();
     this.realm?.lay?.(this);
-    // What the town gives you comes before the first stone.
-    if (this.has('lookout')) this.power = this.need;
+    this.hang();
   }
   /** The Reliquary's wings: you choose your power before anything else happens. */
   private vowed(): void {
     if (this.special || !this.wears('reliquary', 'wings')) return;
-    this.show('Choose your double tap', this.some(POWER_IDS.map((id): Card => ({ sort: 'power', id })), this.hand));
+    this.show('Choose your double tap', this.some(this.powers.map((id): Card => ({ sort: 'power', id })), 3));
   }
+  private get powers(): PowerId[] { return POWER_IDS.filter((id) => (id !== 'rush' || this.with('pell')) && (id !== 'slow' || this.with('wren'))); }
   /** Puts the prizes out along this stretch. */
   private stock(): void {
     this.pickups = [];
@@ -345,7 +388,7 @@ export class Core extends Flight {
       m.filled--;
       m.left--;
       m.pop = 1;
-      this.loot.ore += this.rate;
+      this.carried += this.rate * 2;
       const at = { x: m.x, y: m.y, d: m.s - this.s };
       this.fx('chip', at, m.left ? 1 : 2.4);
       for (let i = 0; i < Math.min(3, this.rate); i++) this.drop('ore', at, -m.side);
@@ -408,7 +451,7 @@ export class Core extends Flight {
     this.fx('crumble', { x: clamp(this.x, next.x0, next.x1), y: clamp(this.y, next.y0, next.y1), d: next.s0 - this.s }, 8);
   }
   private stoke(by: number): void {
-    if (this.surge > 0 || this.surgeRest > 0 || this.homeward) return;
+    if (this.surge > 0 || this.surgeRest > 0 || this.homeward || !this.with('brask')) return;
     this.streak += by / (6.5 * this.swarm * (this.wears('halberd', 'engine') ? 0.67 : 1));
     if (this.streak < 1) return;
     this.streak = 0;
@@ -444,7 +487,7 @@ export class Core extends Flight {
     let best: Pickup | null = null;
     for (const p of this.pickups) {
       const d = p.s - this.s;
-      if (p.gone || p.count >= MOST || d < 5 || d > 175 || Math.hypot(p.x - this.x, p.y - this.y) > CATCH) continue;
+      if (p.gone || p.count >= this.limit || d < 5 || d > 175 || Math.hypot(p.x - this.x, p.y - this.y) > CATCH) continue;
       if (!best || p.s < best.s) best = p;
     }
     return best;
@@ -481,7 +524,7 @@ export class Core extends Flight {
     return p.count >= 4 ? '+2' : '+1';
   }
   private feed(p: Pickup, damage: number): void {
-    if (p.count >= MOST) return;
+    if (p.count >= this.limit) return;
     p.filled += damage / (STEP_UP * (1 + this.heat * 0.12) * (0.7 + p.count * 0.2));
     if (p.filled < 1) return;
     p.filled = 0;
@@ -525,6 +568,7 @@ export class Core extends Flight {
   }
   /** What you kill pays you straight away. Nothing is left lying about. */
   protected killed(e: Foe): void {
+    if (e.kind === 'jailer' && e.holds) return this.open(e);
     this.power += e.kind === 'mite' ? 0.8 : 2;
     this.deed('magpie');
     this.stoke(e.kind === 'mite' ? 0.6 : e.kind === 'titan' ? 6 : 1);
@@ -537,16 +581,58 @@ export class Core extends Flight {
     if (burst && e.kind !== 'titan') this.blast(e, burst.wide, burst.damage, {}, e);
     if (e.kind !== 'titan') return;
     this.titans++;
+    if (this.due && !this.felled.includes(this.land)) this.felled.push(this.land);
+    this.escort = null;
     this.loot.cores++;
     this.drop('core', e);
     if (this.hull === 1) this.deed('stand');
     if (!this.foes.some((o) => o !== e && o.kind === 'titan' && o.hp > 0)) this.over = HAUL;
   }
+  /** Whoever was inside is safe from this moment, whatever happens to you. */
+  private open(e: Foe): void {
+    if (e.holds === 'beacon' || e.holds === 'pylon') this.finds.push(e.holds);
+    else this.rescued.push(e.holds as FolkId);
+    this.fx('mend', this.me, 1, 0xffdf9a);
+    this.drop('ore', e);
+  }
+  /** Decides whether a cage waits in this stretch, and where. It always comes long before the titan. */
+  private hang(): void {
+    this.cage = null;
+    const { lead } = this, who = this.cages[this.land], s = this.stage === 1 ? this.rng.range(1500, 2500) : this.rng.range(700, 1500);
+    const find = lead && lead.kind !== 'gateway' && lead.land === this.land && !this.caged.has(lead.kind) && this.rng.next() < lead.odds ? lead.kind : null, holds = find ?? who;
+    if (!holds || this.caged.has(holds) || (!find && this.rescued.length >= this.comes)) return;
+    this.cage = { s, holds };
+  }
+  private carry(): void {
+    if (this.cage && this.s > this.cage.s && this.coming === 0 && !this.boss && this.inCave(this.s + 200) === 0) {
+      const { holds } = this.cage, e = this.add('jailer', this.rng.range(-9, 9), this.rng.range(17, 24), holds);
+      // About a second of your own guns, whenever you meet it.
+      e.hp = e.max = 62 * clamp(this.heat * 0.5 + 1, 1, 4) / Math.sqrt(this.might);
+      e.od = 58;
+      this.caged.add(holds);
+      this.cage = null;
+      this.fx('cage', e, 1);
+    }
+    for (const e of this.foes) if (e.kind === 'jailer' && e.holds && e.age > CAGED) Object.assign(e, { od: 320, oy: 44 });
+    if (this.foes.some((e) => e.kind === 'jailer' && e.d > 230 && e.age > CAGED)) this.foes = this.foes.filter((e) => e.kind !== 'jailer' || e.d <= 230);
+  }
+  /** Hollis, keeping up. */
+  private follow(dt: number): void {
+    const o = this.escort;
+    if (!o) return;
+    const k = approach(dt, 0.22), side = this.x > 8 ? -1 : 1;
+    o.x += (this.x + side * 9 - o.x) * k;
+    o.y += (this.y + 2.5 + Math.sin(this.time * 1.7) - o.y) * k;
+    o.d += (5 - o.d) * k;
+    if ((this.escortIn -= dt) > 0) return;
+    this.escortIn = 0.34;
+    this.shoot(o, 6, {}, 0xffd9a0, false, 0, 'escort');
+  }
   /** Deep in, they come in pairs. */
   protected arrive(): void {
     this.coming = 0.001;
     // Everything small gets out of its way.
-    for (const e of this.foes) Object.assign(e, { mode: 'charge', vx: Math.sign(e.x || 1) * 45, vy: 70, vd: 40, timer: 9 });
+    for (const e of this.foes) if (e.kind !== 'jailer') Object.assign(e, { mode: 'charge', vx: Math.sign(e.x || 1) * 45, vy: 70, vd: 40, timer: 9 });
     this.bullets = [];
     if (this.theirs) return this.realm!.boss!.arrive(this);
     for (const side of this.heat < 3 ? [0] : [-1, 1]) {
@@ -564,14 +650,23 @@ export class Core extends Flight {
     e.d = 250 - 60 * up - 110 * k;
     e.vx = e.vy = e.vd = 0;
   }
-  /** The lands you can turn off to. Your town opens more. */
-  get lands(): number[] { return this.opened ? [...this.opened] : LANDS.map((_, i) => i).filter((i) => i < OPENS.length && (!OPENS[i] || this.has(OPENS[i]))); }
+  /** Without chargers, something that shoots comes instead. */
+  flock(kind: FoeKind, n: number, holds = ''): void { super.flock(kind === 'ram' && !this.rams ? 'gunner' : kind, n, holds); }
+  /** The worlds you can turn off to. */
+  get lands(): readonly number[] { return this.opened ?? [0, DROWNED, STORM]; }
   /** The titan is gone, so the ways part. The stones make room, and nothing attacks. */
   private part(beaten: boolean): void {
     const s = this.s + PARTING, lands = this.lands.filter((i) => i !== this.land), first = Math.floor(this.rng.next() * lands.length);
     const x = Math.max(21, this.half(s) * 0.78), y = 20, side = this.rng.next() < 0.5 ? -1 : 1;
     // One way off for each other land you have opened, and never more than two.
     this.parting = { s, ways: Array.from({ length: Math.min(2, lands.length) }, (_, i) => ({ x: x * (i ? -side : side), y, land: lands[(first + i) % lands.length]! })) };
+    const { lead } = this;
+    if (lead?.kind === 'gateway' && !lands.includes(lead.land) && lead.land !== this.land && !this.caged.has('gateway') && this.rng.next() < lead.odds) {
+      this.caged.add('gateway');
+      this.parting.ways[1] = { x: -(this.parting.ways[0]?.x ?? x), y, land: lead.land };
+      if (!this.parting.ways[0]) this.parting.ways.shift();
+    }
+    if (this.with('sabela')) this.parting.ways.push({ x: 0, y: 41, land: 0, home: true });
     for (const b of this.blocks) if (b.s1 > this.s + 60) {
       this.smashed.add(b.id);
       b.cleared = true;
@@ -587,6 +682,11 @@ export class Core extends Flight {
   }
   /** Straight on, unless you flew through one of the turns. */
   private onto(way: Turn | null): void {
+    if (way?.home) {
+      this.early = true;
+      return this.goHome();
+    }
+    if (way && this.lead?.kind === 'gateway' && way.land === this.lead.land) this.gated = true;
     this.stage++;
     if (way) {
       this.saved += Math.floor(this.carried);
@@ -613,7 +713,9 @@ export class Core extends Flight {
     this.stock();
     this.realm?.lay?.(this);
     this.safe = 2.5;
+    this.hang();
     this.effects.push({ kind: 'stage', ...this.me, size: this.stage });
+    if (way && this.with('juno')) this.deal('Through the gate');
   }
 
   /** Sunset. Whatever is chasing you gives up, and the road leads home. */
@@ -624,12 +726,12 @@ export class Core extends Flight {
     this.homestretch(HOMEWARD);
     this.safe = 99;
     this.effects.push({ kind: 'stage', ...this.me, size: 9 });
-    this.say('Sunset', true);
+    this.say(this.early ? 'Homeward' : 'Sunset', true);
   }
 
   /** The last of the canyon, the city at the end of it, and nothing in the way. The pad is at 0. */
   private homestretch(s: number): void {
-    Object.assign(this, { land: 0, realm: null, rings: [], whirls: [], drones: [], beam: 0, surge: 0, coming: 0, special: null, parting: null, blame: null });
+    Object.assign(this, { land: 0, realm: null, rings: [], whirls: [], drones: [], escort: null, cage: null, beam: 0, surge: 0, coming: 0, special: null, parting: null, blame: null });
     this.clear = this.length = 0;
     this.onward();
     this.s = s;
@@ -655,10 +757,14 @@ export class Core extends Flight {
     this.breath = BREATH;
     this.level++;
     // The second card of a run gives your double tap something to do.
-    if (this.level === 2 && !this.special) return this.show('Choose your double tap', this.some(POWER_IDS.map((id): Card => ({ sort: 'power', id })), this.hand));
+    if (this.level === 2 && !this.special) return this.show('Choose your double tap', this.some(this.powers.map((id): Card => ({ sort: 'power', id })), 3));
     this.deal('Choose an upgrade');
   }
-  private get hand(): number { return this.has('observatory') ? 4 : 3; }
+  /** Which cards are in the deck at all. Some weapons, and the bonus that makes them evolve, come with a person. */
+  private inDeck(id: WeaponId | BonusId): boolean {
+    const by: Partial<Record<WeaponId | BonusId, FolkId>> = { blades: 'seven', magnet: 'seven', wave: 'mirele', plating: 'mirele', lightning: 'teo', battery: 'teo' }, who = by[id];
+    return !who || this.with(who);
+  }
   private some<T>(from: T[], n: number): T[] {
     const left = [...from], out: T[] = [];
     while (left.length && out.length < n) out.push(...left.splice(Math.floor(this.rng.next() * left.length), 1));
@@ -678,15 +784,16 @@ export class Core extends Flight {
   get deck(): Card[] {
     const room = this.used < this.slots, space = this.bonuses.length < BONUS_SLOTS;
     return [
-      ...IDS.filter((id) => (this.count(id) ? this.count(id) < TOP : room && (id !== 'lightning' || this.has('storm')) && (id !== 'wave' || this.has('bell')))).map((id): Card => ({ sort: 'weapon', id })),
-      ...BONUS_IDS.filter((id) => (this.bonus(id) ? this.bonus(id) < TOP : space)).map((id): Card => ({ sort: 'bonus', id })),
+      ...IDS.filter((id) => (this.count(id) ? this.count(id) < TOP : room && this.inDeck(id))).map((id): Card => ({ sort: 'weapon', id })),
+      ...BONUS_IDS.filter((id) => (this.bonus(id) ? this.bonus(id) < TOP : space && this.inDeck(id))).map((id): Card => ({ sort: 'bonus', id })),
       ...(space ? CHARM_IDS.filter((id) => !this.bonus(id) && (this.feats.includes(id) || this.proved.includes(id))).map((id): Card => ({ sort: 'charm', id })) : []),
       ...(this.special && this.special.n < TOP ? [{ sort: 'power', id: this.special.id } as Card] : []),
     ].filter((c) => !this.struckOut.has(c.id));
   }
   /** Deals a hand. What can evolve or fuse always shows, and one card always builds on what you have. */
   private deal(title: string): void {
-    const hand: Card[] = this.golden.slice(0, 2).map((id) => ({ sort: 'gold', id })), { deck, hand: size } = this;
+    const hand: Card[] = this.golden.slice(0, 2).map((id) => ({ sort: 'gold', id })), { deck } = this;
+    let size = 3;
     hand.push(...this.some(this.mergeable, Math.max(1, 2 - hand.length)).map(([a, b]): Card => ({ sort: 'merge', id: a, with: b })));
     const take = (from: Card[]): void => {
       const left = from.filter((c) => !hand.some((h) => h.sort === c.sort && h.id === c.id));
@@ -701,29 +808,33 @@ export class Core extends Flight {
     take(deck.filter((c) => c.sort === 'bonus'));
     for (let i = hand.length; i < size; i++) take(deck);
     for (const id of ['guns', 'shield'] as const) if (hand.length < size && (id === 'guns' || this.hull < this.most)) hand.push({ sort: 'extra', id });
-    this.show(title, hand);
+    // Cass deals one more, and won't say what it is.
+    size = hand.length + 1;
+    if (this.with('cass')) take(deck);
+    this.show(title, hand, this.with('cass') && hand.length === size ? hand.at(-1)! : null);
   }
-  private show(title: string, hand: Card[]): void {
+  private show(title: string, hand: Card[], hidden: Card | null = null): void {
     // Nothing to choose between is no reason to stop.
     if (hand.length < 2) return void (hand[0] && this.gain(hand[0]));
-    this.dealt = { title, hand };
-    this.ask({ title, note: '', style: 'cards', options: hand.map((c) => this.face(c)), pick: (i) => this.gain(hand[i]!) });
+    this.dealt = { title, hand, hidden };
+    this.ask({ title, note: '', style: 'cards', options: hand.map((c) => (c === hidden ? { name: 'Face down', text: 'Anything at all', colour: 0xd8b26a, icon: 'hidden', sort: 'Cass' } : this.face(c))), pick: (i) => this.gain(hand[i]!) });
   }
   /** How a card looks. */
   /** Only cards you don't have yet, and only if something can take its place. */
   canStrike(i: number): boolean {
     const c = this.dealt.hand[i];
+    if (c && c === this.dealt.hidden) return false;
     return this.phase === 'choosing' && this.strikes > 0 && !!c && ((c.sort === 'weapon' && !this.count(c.id)) || ((c.sort === 'bonus' || c.sort === 'charm') && !this.bonus(c.id))) && this.spare.length > 0;
   }
   private get spare(): Card[] { return this.deck.filter((c) => !this.dealt.hand.some((h) => h.sort === c.sort && h.id === c.id)); }
   /** Takes a card out of the deck for the rest of the run, and deals another in its place. */
   strikeOut(i: number): boolean {
     if (!this.canStrike(i)) return false;
-    const { title, hand } = this.dealt, next = [...hand], left = this.spare;
+    const { title, hand, hidden } = this.dealt, next = [...hand], left = this.spare;
     this.strikes--;
     this.struckOut.add(hand[i]!.id);
     next[i] = left[Math.floor(this.rng.next() * left.length)]!;
-    this.show(title, next);
+    this.show(title, next, hidden);
     return true;
   }
   face(c: Card): Option {
@@ -753,7 +864,7 @@ export class Core extends Flight {
     if (by === 'rockets' && this.gold('rockets')) for (let i = 0; i < 2; i++) this.shoot({ x: e.x, y: e.y, d: e.d }, 9, { bomb: true }, GOLD, true, 30, 'spark');
     for (const l of this.links) {
       if (l.from !== by || l.rest > 0) continue;
-      l.rest = LINK_REST * (this.has('smith') ? 0.5 : 1);
+      l.rest = LINK_REST * (this.with('marlow') ? 0.5 : 1);
       this.setOff(l.to, { x: e.x, y: e.y, d: e.d });
     }
   }
@@ -858,8 +969,9 @@ export class Core extends Flight {
     this.hitBy.add(by);
     if (this.hitBy.size > this.deeds.spite) this.deed('spite');
     if (this.bonus('spite')) this.sweep(70, CHARMS.spite.colour);
-    if (this.hull <= 0 && this.whole === 'bastion' && !this.risen) {
-      this.risen = true;
+    // Once for a full bastion, once for Bram.
+    if (this.hull <= 0 && this.risen < (this.whole === 'bastion' ? 1 : 0) + (this.with('bram') ? 1 : 0)) {
+      this.risen++;
       this.hull = 1;
       this.sweep(90, 0xff5a6e);
     }
@@ -893,6 +1005,7 @@ export class Core extends Flight {
   }
   /** One more step towards keeping a vow. It counts from this moment on. */
   private deed(id: CharmId): void {
+    if (!this.with('aune')) return;
     const f = VOWS.find((o) => o.id === id)!;
     if (++this.deeds[id] !== f.need || this.feats.includes(id)) return;
     this.proved.push(id);
@@ -968,6 +1081,8 @@ export class Core extends Flight {
     }
     this.breath = Math.max(0, this.breath - dt);
     if (this.blame && (this.blame.left -= dt) <= 0) this.blame = null;
+    this.carry();
+    this.follow(dt);
     this.realm?.tick?.(this, dt);
     this.prizes(dt);
     this.mine(dt);
@@ -978,7 +1093,7 @@ export class Core extends Flight {
     if (parting) {
       if (this.s >= parting.s) this.onto(parting.ways.find((w) => Math.hypot(w.x - this.x, w.y - this.y) < TURN) ?? null);
     } else if ((this.over > 0 && (this.over -= dt) <= 0) || this.s > this.length - PARTING - 60) this.part(!this.boss);
-    if (this.phase !== 'running' || this.parting) return;
+    if (this.phase !== 'running' || this.parting || this.homeward) return;
     if (this.stage === 1 && !this.special && this.s > TOWN_LONG * 0.5) this.vowed();
     if (this.phase !== 'running') return;
     if (this.power >= this.need && this.breath <= 0 && this.over <= 0 && this.coming === 0) this.levelUp();
