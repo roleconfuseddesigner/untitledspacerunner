@@ -431,3 +431,45 @@ first try was "too child like". It is a trial: "Look" under More goes back to th
 - **Cost:** 40 to 42 draw calls and 55k to 69k triangles, fewer than the painted look, but about 20%
   more work per pixel on a software renderer. `node scripts/look-cost.mjs` compares the two.
 - **Web link for now, TestFlight later.** An app around the same web view would not draw any faster.
+
+## The city that wakes up, and three worlds
+Set by the owner: no shop, people freed one by one, one rumour at a time, few
+worlds at first, nothing that feels earned by grinding, and a drawn look that is
+"not childish". Agreed before building.
+
+**The loop**
+- **No prices.** Light wakes the city by itself. A titan's core becomes one of two
+  ship parts. Everything else comes from people, and each brings one toy.
+- **Anyone you free is safe at once**, even if you crash a second later.
+- **One rumour at a time**, of up to three. The odds rise from 50 to 75 to 100%, so a
+  rumour you follow always comes true by the third run.
+- **One world at the start.** The first titan opens the portals. A world's own boss
+  sleeps until enough of its people are home.
+- **Test saves** (under More) never touch your own city.
+- **Checked with automated careers:** about 94% of the first 20 runs bring something
+  new. New things nearly stop after run 18. That is the next gap to fill.
+
+**Three worlds, each with its own rule** (`realm.ts` for rules, `realmview.ts` for looks)
+- **The Long March:** machines walk on a beat, and a ring shows where a foot will land
+  for the whole swing. The Bellwether kneels, and you fly in through its heart.
+- **The Drowned City:** one surface, two halves. Quiet and rich below, loud above, and
+  leaping out is the reward. Darkness and hunters limit a dive, not a breath bar.
+  The Low Choir can lose only a third of its health each time it opens.
+- **The Standing Storm:** fly close to copper to charge, and let go near enemies.
+  The Thunderhead hides, and only lightning shows it.
+- **A stretch grows to fit its boss**, so no boss runs out of road.
+- **How strong an enemy may get still follows the clock**, never your power.
+
+**Home**
+- **Home is the art team's painting with depth**, not a 3D town. Two aligned paintings,
+  asleep and restored, blend part by part. `scripts/cut-city.py` rebuilds them.
+- **Scenes change only behind full cloud.** A test covers it.
+
+**Models**
+- **Ships and enemies are modelled in Blender from the art team's drawings.** The
+  outline gives the shape and the painting is the surface, so what is drawn is what
+  flies. `scripts/models/` holds the scripts. The original sheets are never committed.
+- **Each world has its own enemy shape:** sails in the Drowned City, horned eyes in the
+  Storm. They play the same, so nothing has to be learned twice.
+- **Flames fade near the camera** and hardly rise when you dive, so they never hide
+  the way ahead. The owner asked for this.
