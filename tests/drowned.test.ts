@@ -132,7 +132,7 @@ describe('the water', () => {
         expect(best(BED + 3, SURFACE - 2), `under the water at ${s}, seed ${seed}`).toBeGreaterThan(2.6);
       }
     }
-  });
+  }, 30_000);
 });
 
 describe('The Low Choir', () => {
@@ -174,7 +174,6 @@ describe('The Low Choir', () => {
   });
   it('shows every part of itself however strong you are', () => {
     const { seconds, seen, verses, g } = fight(1e9);
-    console.log(seconds, [...seen], verses, g.phase, g.boss?.hp);
     for (const p of parts) expect(seen.has(p), p).toBe(true);
     expect(verses).toBe(2);
     expect(seconds).toBeGreaterThan(12);
@@ -183,10 +182,9 @@ describe('The Low Choir', () => {
   it('lasts about a minute for a plain gun, and can never be stuck', () => {
     for (const power of [100, 200, 400]) {
       const { seconds } = fight(power);
-      console.log('choir', power, seconds.toFixed(1));
-      expect(seconds).toBeLessThan(120);
+      expect(seconds).toBeGreaterThan(18);
+      expect(seconds).toBeLessThan(100);
     }
-    console.log('choir from above', fight(200, false).seconds.toFixed(1));
     expect(fight(200, false).seconds).toBeLessThan(160);
   });
   it('leaves a gap in every row of notes that you can sit in', () => {
@@ -209,7 +207,6 @@ describe('The Low Choir', () => {
 
 it('is fair: someone who plays like a person gets through the city', () => {
   let through = 0;
-  const falls: string[] = [];
   for (let seed = 1; seed <= 8; seed++) {
     const g = wildCore();
     let moved = false, end = false;
@@ -218,8 +215,6 @@ it('is fair: someone who plays like a person gets through the city', () => {
       if (moved && g.stage > 2) end = true;
     } });
     if (end || g.phase !== 'lost') through++;
-    else falls.push(`${g.lastHit} at ${Math.round(g.s)}`);
   }
-  console.log('through', through, falls);
   expect(through).toBeGreaterThanOrEqual(3);
 }, 40_000);

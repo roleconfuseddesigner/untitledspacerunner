@@ -258,8 +258,8 @@ export class DrownedView implements RealmView {
       const above = mix(paint, this.canyon.air(to), smoothstep(140, 760, away).pow(0.8)) as Shader;
       // Close by you see down into it, so nothing under there is a trap.
       const clear = mix(smoothstep(10, 85, away).mul(0.5).add(0.42), float(0.97), max(beast.mul(0.85), max(shine.mul(graze), smoothstep(0.75, 0.95, graze)))) as Shader;
-      const net = smoothstep(0.06, 0.02, abs(ripple.r.sub(0.5))).mul(smoothstep(90, 25, away)) as Shader, skin = mix(vec3(0.05, 0.3, 0.32), vec3(0.5, 0.86, 0.84), net.mul(0.8)).mul(water.dark.mul(-0.8).add(1)) as Shader;
-      const murk = this.canyon.murk(to) as Shader, below = mix(skin, murk, smoothstep(24, 190, away)) as Shader, veil = mix(net.mul(0.2).add(0.52), float(1), smoothstep(20, 130, away)) as Shader;
+      const net = smoothstep(0.06, 0.02, abs(ripple.r.sub(0.5))).mul(smoothstep(90, 25, away)) as Shader, skin = mix(vec3(0.05, 0.3, 0.32), vec3(0.5, 0.86, 0.84), net.mul(0.3)).mul(water.dark.mul(-0.8).add(1)) as Shader;
+      const murk = this.canyon.murk(to) as Shader, below = mix(skin, murk, smoothstep(24, 190, away)) as Shader, veil = mix(net.mul(0.08).add(0.56), float(1), smoothstep(20, 130, away)) as Shader;
       return mix(vec4(above, clear), vec4(below, veil), step(0.5, water.deep));
     })();
     return m;
