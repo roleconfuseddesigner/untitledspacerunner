@@ -22,8 +22,6 @@ export const TOWN_LONG = 420;
 export const MOST = 5;
 /** Where the titan waits, as a share of the stretch. */
 const BOSS = 0.615;
-/** A titan is seen this far off, and comes in to a drum roll. */
-export const FAR_OFF = 430;
 /** When the drums beat, in seconds. On the last one it is here. */
 export const DRUMS: readonly number[] = [0, 0.7, 1.4, 1.85, 2.2, 2.45, 2.85];
 const CHARM_IDS = Object.keys(CHARMS) as CharmId[], STONES = new Set(Object.values(THINGS).map((t) => t.name));
@@ -105,8 +103,6 @@ export class Core extends Flight {
   parting: { s: number; ways: Turn[] } | null = null;
   /** Extra firepower to start with, from the ship upgrades. */
   headStart = 0;
-  /** What you built since the last run. It rises as you fly out. */
-  fresh: BuildingId | null = null;
   /** The sun is down and you are on your way back. */
   homeward = false;
   /** You are on your way back because you hit something. */
@@ -1053,6 +1049,6 @@ export class Core extends Flight {
   readout(): Readout { return { lives: this.hull, most: this.most, big: '', small: '', timer: 0, target: 0 }; }
   ending(): string {
     const n = this.titans, t = `${Math.floor(this.time / 60)}:${String(Math.floor(this.time % 60)).padStart(2, '0')}`;
-    return `${this.homeward && !this.wrecked ? 'Home with the sun' : t}${n ? `, ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}`;
+    return `${this.homeward && !this.wrecked ? 'Home with the sun' : `${t} in the air`}${n ? `, ${n} ${n === 1 ? 'titan' : 'titans'} down` : ''}`;
   }
 }

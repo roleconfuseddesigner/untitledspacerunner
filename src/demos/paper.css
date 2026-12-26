@@ -91,6 +91,7 @@
 .demos section .paper:active, .demos #again:active, .demos #back:active { background-color: transparent !important; transform: scale(0.97); }
 .demos section .plain, .demos #swap, .demos #mute, .demos #hush, .demos #demos button, .demos #menu a { align-self: center; width: auto; min-width: 88px; min-height: 44px; margin: 0; padding: 8px 18px; color: #fff3dc; background: none; border: 0; font: 600 19px/1.2 Tale, Georgia, serif; text-align: center; text-shadow: 0 1px 3px rgb(30 10 38 / 90%), 0 0 10px rgb(30 10 38 / 60%); }
 .demos #demos button strong { font: inherit; }
+.demos #demos p { margin: 10px 0 0; padding: 0 12px 5px; border-bottom: 1px solid rgb(255 244 236 / 40%); color: rgb(255 244 236 / 80%); font: 500 17px/1 Plain, sans-serif; }
 
 /* ---- In flight ---- */
 .demos #tags b { font: 800 40px/1 Tale, Georgia, serif; letter-spacing: -0.01em; color: #fff; -webkit-text-stroke: 5px rgb(38 18 48 / 78%); paint-order: stroke fill; text-shadow: none; }
@@ -149,7 +150,7 @@
 .demos #city.busy footer { display: none; }
 .demos #slip { position: absolute; left: 50%; top: calc(var(--top) + 74px); translate: -50% 0; min-width: 250px; padding: 17px 30px 21px; color: var(--inkwell); background: url('./art/postcard.webp') center / 100% 100% no-repeat; text-align: center; text-shadow: none; animation: laid 0.5s 0.15s backwards ease-out; }
 @keyframes laid { from { opacity: 0; transform: translateY(20px); } }
-.demos #slip p { margin: 0 0 7px; color: inherit; font: 600 21px/1.1 Tale, Georgia, serif; }
+.demos #slip p { text-wrap: balance; margin: 0 0 7px; color: inherit; font: 600 21px/1.1 Tale, Georgia, serif; }
 .demos #slip small { display: block; margin-top: 4px; color: #8a3a34; font: 500 16px/1 Plain, sans-serif; }
 .demos .coins { display: flex; justify-content: center; gap: 15px; font: 800 19px/1 Plain, sans-serif; }
 .demos .coins svg { color: #a5533a; }
@@ -167,7 +168,7 @@
 .demos .talk p { margin: 0; color: inherit; font: 600 20px/1.24 Tale, Georgia, serif; }
 .demos .talk > .gem { position: absolute; right: 30px; bottom: 25px; margin: 0; background: #a5533a; animation: call 1.2s infinite ease-in-out; }
 
-.demos .page { padding: 15px 20px 21px; }
+.demos .page { padding: 21px 22px 27px; }
 .demos .tabs { display: flex; gap: 4px; margin: 0 0 9px; }
 .demos .tabs button { flex: 1; display: grid; place-items: center; min-height: 44px; padding: 4px 2px 7px; color: rgb(43 23 48 / 62%); background: none; border: 0; border-bottom: 2px solid rgb(74 42 58 / 22%); font: 600 17px/1 Tale, Georgia, serif; text-align: center; }
 .demos .tabs button.on { color: var(--inkwell); border-bottom: 3px solid color-mix(in srgb, var(--c) 70%, #6a2a30); }
@@ -200,5 +201,5 @@
 .demos #city .paper i { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; font: 800 19px/1 Plain, sans-serif; }
 .demos #city .paper svg { width: 18px; height: 18px; color: #a5533a; }
 .demos #city .paper:disabled { opacity: 1; color: rgb(43 23 48 / 52%); filter: saturate(0.5); }
-@media (max-height: 740px) { .demos .page .row { min-height: 44px; } .demos .page .row > span, .demos .page .row strong { font-size: 16.5px; } .demos .page { padding: 10px 18px 16px; } .demos #title { top: calc(var(--top) + 11vh); } }
+@media (max-height: 740px) { .demos .page .row { min-height: 44px; } .demos .page .row > span, .demos .page .row strong { font-size: 16.5px; } .demos .page { padding: 15px 20px 21px; } .demos #title { top: calc(var(--top) + 11vh); } }
 @media (prefers-reduced-motion: reduce) { .demos *, .demos *::before { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; } .demos #title { animation-duration: 5.5s !important; animation-timing-function: step-end !important; } }

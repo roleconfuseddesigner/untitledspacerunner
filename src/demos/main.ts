@@ -128,7 +128,7 @@ const saveKept = (g: Wake): void => { try { localStorage.setItem(KEPT, JSON.stri
 // ---- Screens ----
 
 const choice = (d: (typeof DEMOS)[number], i: number): string => `<button type="button" data-demo="${i}" style="--c:${d.colour}"><strong>${d.name}</strong></button>`;
-$('demos').innerHTML = DEMOS.slice(1).map((d, i) => choice(d, i + 1)).join('');
+$('demos').innerHTML = '<p>Earlier versions</p>' + DEMOS.slice(1).map((d, i) => choice(d, i + 1)).join('');
 
 // ---- Home ----
 

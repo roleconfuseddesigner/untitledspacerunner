@@ -69,7 +69,7 @@ export function vows(home: Home): string {
     return `<div class="row${kept ? ' worn' : ''}" style="--c:${hex(c.colour)}">${drawing(v.id)}<span>${kept ? `<strong>${c.name}.</strong> ${c.text}` : v.vow}</span><em>${kept ? 'Kept' : ''}</em></div>`;
   }).join('');
   const k = strikesFor(home.feats.length);
-  return `<div class="page"><h3>Vows<small>Keep one in a single flight, and its card is yours</small></h3>${rows}${k ? `<p class="whole on"><b class="gem"></b>Strike out ${k} ${k === 1 ? 'card' : 'cards'} each flight</p>` : ''}</div><nav><button type="button" class="plain" data-close>Leave</button></nav>`;
+  return `<div class="page"><h3>Vows<small>Keep one in a single flight</small></h3>${rows}${k ? `<p class="whole on"><b class="gem"></b>Strike out ${k} ${k === 1 ? 'card' : 'cards'} each flight</p>` : ''}</div><nav><button type="button" class="plain" data-close>Leave</button></nav>`;
 }
 /** What the flight brought home. */
 export interface Back { line: string; best: boolean; light: number; ore: number; cores: number; kept: readonly (keyof typeof CHARMS)[] }

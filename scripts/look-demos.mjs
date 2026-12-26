@@ -24,7 +24,7 @@ for (const shot of shots) {
   if (demo !== 'menu') await page.evaluate(([to, extra]) => {
     to = Number(to);
     const g = window.__game;
-    if (extra === 'town' || extra === 'half') { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock'].slice(0, extra === 'half' ? 2 : 7); g.fresh = 'storm'; }
+    if (extra === 'town' || extra === 'half') { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock'].slice(0, extra === 'half' ? 2 : 7); }
     if (extra === 'home') { g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.time = 600; g.step(); for (let i = 0; i < 40; i++) g.step(); g.effects.length = 0; return; }
     if (extra.startsWith('late')) { g.time = Number(extra.slice(6) || 300); g.town = ['storm', 'lookout', 'bell', 'smith', 'observatory', 'wall', 'dock']; g.stage = 4; g.deep = 3; g.turns = 2; g.land = Number(extra[4] ?? 0); g.firepower = 20000; g.carried = 340; for (const id of ['rockets', 'laser', 'drones', 'blades']) for (let i = 0; i < 4; i++) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'merge', id: 'rockets', with: 'blades' }); g.gain({ sort: 'gold', id: 'laser' }); g.gain({ sort: 'power', id: 'nova' }); g.gain({ sort: 'bonus', id: 'lens' }); g.gain({ sort: 'bonus', id: 'battery' }); g.leg = 9; g.phase = 'running'; g.choice = null; }
     // `thing-geyser-90` stops 90 m short of the first geyser past that point.

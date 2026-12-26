@@ -287,7 +287,7 @@ export class View {
     }
     if (this.focus === 'ship') {
       const a = -0.55 + Math.sin(t * 0.13) * 0.5 * drift;
-      return { eye: [Math.sin(a) * 8.4, PAD.y + 4.2, -Math.cos(a) * 8.4], to: [0, PAD.y - 1.15, 0], fov: 46 };
+      return { eye: [Math.sin(a) * 8.4, PAD.y + 4.2, -Math.cos(a) * 8.4], to: [0, PAD.y - 1.15 - clamp(this.camera.aspect - 0.47, 0, 0.12) * 9, 0], fov: 46 };
     }
     const { x, s, tall } = STAND[this.focus], side = x > 0 ? -1 : 1;
     // A little to one side, so the city stands behind them, and low enough that their words fit under.
@@ -391,7 +391,7 @@ export class View {
     const any = Math.random, soot = [0.2, 0.13, 0.17] as const;
     if (v.wash > 0.05) for (let i = 0; i < 2; i++) {
       const a = any() * Math.PI * 2, r = 2 + any() * 3;
-      this.sparks.bit(CARD.mist, Math.cos(a) * r, PAD.y + 0.3, Math.sin(a) * r, 0.9, 0.8, 3.4 * v.wash, [1, 0.86, 0.78], Math.sin(a) * 15, Math.cos(a) * 15, 1.5);
+      this.sparks.bit(CARD.mist, Math.cos(a) * r, PAD.y + 0.3, Math.sin(a) * r, 0.8, 0.6, 2.3 * v.wash, [1, 0.86, 0.78], Math.sin(a) * 15, Math.cos(a) * 15, 1.5);
     }
     if (v.hurt && (v.stage === 'fall' || (v.stage === 'land' && any() < 0.7))) this.sparks.bit(CARD.smoke, g.x + (any() - 0.5), g.y + 0.3, g.s - 1.5, 0.9, 0.6, v.stage === 'fall' ? 3.4 : 2.2, soot, g.speed * 0.4, (any() - 0.5) * 5, 5);
     if (v.stage === 'fall') this.sparks.bit(CARD.fire, g.x + (any() - 0.5), g.y, g.s - 0.5, 0.35, 1.6, 0.5, [1, 1, 1], g.speed * 0.8, 0, 3);

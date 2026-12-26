@@ -65,7 +65,10 @@ export class Voyage {
     this.to('fall', g);
     this.veiled = true;
   }
-  land(g: Flight): void { this.to('land', g); }
+  land(g: Flight): void {
+    this.to('land', g);
+    g.safe = 0;
+  }
   /** For anyone who has seen it before. */
   hurry(): void { if (this.stage !== 'run' && this.stage !== 'city') this.t = Math.max(this.t, TIMES[this.stage] * 0.86); }
 

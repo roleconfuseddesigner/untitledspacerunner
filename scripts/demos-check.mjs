@@ -26,19 +26,97 @@ async function open(browser, path, options = {}) {
   return { page, context, cdp: await context.newCDPSession(page) };
 }
 
-/** `look` is 'canyon' for the painted look, which only the core has. */
-async function play(gpu, look = '') {
-  const name = look ? `${look}-${gpu}` : gpu, title = look ? 'The red canyon' : 'The new core';
+const home = (page) => until(page, () => window.__voyage?.stage === 'city' && !document.querySelector('#city').hidden);
+/** Losing, landing, building, forging, sunset, and all of it still there next time. */
+async function city(name) {
+  const browser = await chromium.launch({ args: name === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
+  const { page } = await open(browser, `demos/?debug&seed=7${name === 'webgpu' ? '' : '&webgl2'}`);
+  await home(page);
+  await page.evaluate(() => window.__away());
+  // Lose: into the cloud, out of it again, and down on the pad. Then build with what you brought.
+  await page.evaluate(() => { const g = window.__game; g.saved = 400; g.loot = { ore: 40, cores: 3 }; while (g.phase === 'running') { g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } });
+  await until(page, () => window.__voyage.stage === 'fall');
+  await until(page, () => window.__voyage.stage === 'land' && window.__voyage.t > 1.6);
+  writeFileSync(`artifacts/demo-${name}-landing.png`, await page.screenshot());
+  await home(page);
+  assert.match(await page.locator('#slip').innerText(), /in the air[^]*\+4\d\d/);
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('untitled-flight:core:home')));
+  assert.deepEqual((({ ore, cores, runs, built }) => ({ ore, cores, runs, built }))(await kept()), { ore: 40, cores: 3, runs: 1, built: [] });
+  await page.locator('[data-who="brask"]').tap({ force: true });
+  for (let k = 0; k < 2; k++) await page.locator('[data-next]').tap({ force: true });
+  await page.locator('[data-work="build"]').tap({ force: true });
+  await page.locator('[data-build="storm"]').tap({ force: true });
+  await until(page, () => window.__home.built[0] === 'storm');
+  // It goes up while you watch, and someone new comes to live here.
+  await until(page, () => !document.querySelector('#sheet').hidden);
+  await page.locator('[data-close]').tap({ force: true });
+  await until(page, () => document.querySelectorAll('#folk button').length === 3);
+  // The camera swings back to the pad first.
+  await page.waitForTimeout(1500);
+  await page.locator('[data-who="ines"]').tap({ force: true });
+  for (let k = 0; k < 2; k++) await page.locator('[data-next]').tap({ force: true });
+  await page.locator('[data-work="forge"]').tap({ force: true });
+  await page.locator('[data-piece="kestrel-wings"]').tap({ force: true });
+  await until(page, () => window.__home.worn.wings === 'kestrel');
+  await page.waitForTimeout(400);
+  writeFileSync(`artifacts/demo-${name}-forge.png`, await page.screenshot());
+  await page.locator('[data-close]').tap({ force: true });
+  await page.locator('#go').tap({ force: true });
+  await until(page, () => window.__game.phase === 'running');
+  assert.ok(await page.evaluate(() => window.__game.has('storm') && window.__game.worn.wings === 'kestrel' && window.__game.stage === 1));
+  // The sun sets, and the road leads home.
+  await page.evaluate(() => { const g = window.__game; g.carried = 50; g.time = 599.9; });
+  await until(page, () => window.__game.homeward);
+  await until(page, () => window.__voyage.stage === 'land');
+  await home(page);
+  assert.match(await page.locator('#slip').innerText(), /Home with the sun/);
+  assert.ok((await kept()).best >= 599);
+  // Everything is still there after a restart. A pause leads home too.
+  await page.reload();
+  await until(page, () => document.body.dataset.ready);
+  await home(page);
+  assert.ok(await page.evaluate(() => window.__home.built.length === 1 && window.__home.worn.wings === 'kestrel' && window.__home.runs === 2));
+  await page.locator('#go').tap({ force: true });
+  await until(page, () => window.__game.phase === 'running' && window.__game.time > 0.1);
+  await page.locator('#pause').tap({ force: true });
+  await page.locator('#swap').tap({ force: true });
+  await until(page, () => window.__voyage.stage === 'land');
+  // A touch hurries it along.
+  await page.touchscreen.tap(215, 500);
+  await home(page);
+  console.log(`${name} city: ok`);
+  await browser.close();
+}
+
+/** `part` is 'core' for the game itself, or 'old' for the four rough games it grew out of. */
+async function play(gpu, part) {
+  const name = gpu, look = part === 'core';
   const browser = await chromium.launch({ args: gpu === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
-  const { page, cdp } = await open(browser, `demos/?debug&seed=7${look && `&${look}`}${gpu === 'webgpu' ? '' : '&webgl2'}`);
+  const { page, cdp } = await open(browser, `demos/?debug&seed=7${gpu === 'webgpu' ? '' : '&webgl2'}`);
   const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
   const tap = async () => Promise.all([touch('touchStart', 215, 640), touch('touchEnd')]);
   const phase = () => page.evaluate(() => window.__game.phase);
   const calm = () => page.evaluate(() => { const g = window.__game; g.kept ??= g.blocks; g.blocks = []; g.safe = 1e9; g.bullets = []; });
 
-  for (const [i, demo] of (look ? ['core'] : ['core', 'tail', 'wear', 'streak', 'wake']).entries()) {
-    if (i) { if (await page.locator('#past').isHidden()) await page.locator('#older').tap({ force: true }); await page.locator(`#demos button`).nth(i - 1).tap({ force: true }); }
-    else await page.locator('#list button').tap({ force: true });
+  for (const [i, demo] of (look ? ['core'] : ['tail', 'wear', 'streak', 'wake']).entries()) {
+    await home(page);
+    if (look) {
+      // Two people live here from the start. One of them talks, and lets you get on.
+      assert.equal(await page.locator('#folk button').count(), 2);
+      await page.locator('[data-who="ines"]').tap({ force: true });
+      for (let k = 0; k < 2; k++) await page.locator('[data-next]').tap({ force: true });
+      await page.locator('[data-work="forge"]').tap({ force: true });
+      await until(page, () => document.querySelectorAll('#sheet [data-piece]').length === 3);
+      await page.locator('[data-close]').tap({ force: true });
+      const still = await page.evaluate(() => window.__game.s);
+      assert.equal(still, 0);
+      await page.locator('#go').tap({ force: true });
+      await until(page, () => window.__voyage.stage === 'launch' && window.__game.s > 5);
+      writeFileSync(`artifacts/demo-${name}-launch.png`, await page.screenshot());
+    } else {
+      await page.locator('#more').tap({ force: true });
+      await page.locator(`#demos button`).nth(i).tap({ force: true });
+    }
     await until(page, () => window.__game?.phase === 'running' && window.__game.time > 0.1);
     await calm();
     // Slide: the ship goes with the thumb.
@@ -53,13 +131,13 @@ async function play(gpu, look = '') {
     await until(page, () => window.__game.rest.loop > 0);
     // Double tap does this demo's own thing.
     await page.evaluate(() => { const g = window.__game; if (g.points !== undefined) { g.points = 100; g.times = 5; } if (g.parts?.length === 0) g.bolt('cannon', 1, 0); if (g.runes) g.s = g.runes.find((r) => !r.lit && r.s > g.s + 40).s - 200; if (g.pickups) Object.assign(g, { special: { id: 'nova', n: 1 }, ready: 1 }); g.rest.double = 0; });
-    await tap();
-    await tap();
+    // Sent together: a slow computer must not turn a double tap into two single ones.
+    await Promise.all([tap(), tap()]);
     await until(page, () => window.__game.rest.double > 0);
     // A pause to choose: a stray tap does nothing, a real one picks.
     if (demo === 'core') {
       // The number is on the glass, right on the prize.
-      await page.evaluate(() => { const g = window.__game, p = g.pickups[2]; g.weapons = []; Object.assign(p, { kind: 'light', x: g.x, y: g.y, s: g.s + 150 }); });
+      await page.evaluate(() => { const g = window.__game, p = g.pickups[2]; g.weapons = []; if (g.phase === 'choosing') g.choose(0); Object.assign(p, { gone: false, kind: 'light', x: g.x, y: g.y, s: g.s + 150 }); });
       await until(page, () => [...document.querySelectorAll('#tags b')].some((b) => b.className !== 'mine' && /\+(1[2-9]|[2-9]\d)/.test(b.textContent)));
       await until(page, () => window.__game.pickups[2].gone);
       if (await phase() === 'running') await page.evaluate(() => { const g = window.__game; g.power = 99; g.breath = 0; });
@@ -119,66 +197,17 @@ async function play(gpu, look = '') {
       await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home') ?? '{}').light >= 33);
       await page.waitForTimeout(500);
       const same = await page.evaluate(() => {
-        if (window.__game.wild) {
-          // Every rule has something drawn for it, exactly as high as it is.
-          const g = window.__game, r = window.__view.route, p = r.solid.geometry.getAttribute('position').array;
-          return r.parts.length === g.blocks.length && g.blocks.every((b, i) => {
-            if (b.kind === 'geyser' || b.kind === 'fall' || b.worm) return true;
-            let low = Infinity, high = -Infinity;
-            for (let k = r.parts[i].from; k < r.parts[i].to; k++) { low = Math.min(low, p[k * 3 + 1]); high = Math.max(high, p[k * 3 + 1]); }
-            return high >= Math.min(b.y1, 49) - 0.7 && low <= b.y0 + 0.7 && (b.y1 > 48 || high < b.y1 + 2);
-          });
-        }
-        const g = window.__game, m = window.__view.route.blocks, a = m.instanceMatrix.array;
-        return m.count === g.blocks.length && g.blocks.every((b, i) => Math.abs(a[i * 16 + 5] - (b.y1 - b.y0)) < 0.01 && Math.abs(a[i * 16 + 13] - (b.y0 + b.y1) / 2) < 0.01);
+        // Every rule has something drawn for it, exactly as high as it is.
+        const g = window.__game, r = window.__view.route, p = r.solid.geometry.getAttribute('position').array;
+        return r.parts.length === g.blocks.length && g.blocks.every((b, i) => {
+          if (b.kind === 'geyser' || b.kind === 'fall' || b.worm) return true;
+          let low = Infinity, high = -Infinity;
+          for (let k = r.parts[i].from; k < r.parts[i].to; k++) { low = Math.min(low, p[k * 3 + 1]); high = Math.max(high, p[k * 3 + 1]); }
+          return high >= Math.min(b.y1, 49) - 0.7 && low <= b.y0 + 0.7 && (b.y1 > 48 || high < b.y1 + 2);
+        });
       });
       assert.ok(same, 'the picture and the rules disagree about the stones');
       if (await phase() === 'choosing') await page.evaluate(() => window.__game.choose(0));
-      // Lose, bring light home, and build with it.
-      await page.evaluate(() => { const g = window.__game; g.saved = 400; while (g.phase === 'running') { g.safe = 0; g.hurt('Rock', { x: g.x, y: g.y, d: 0 }); } });
-      await page.getByText('Run over').waitFor();
-      await page.waitForTimeout(600);
-      await page.locator('#end [data-build="storm"]').tap({ force: true });
-      await until(page, () => document.querySelectorAll('#end .town path.lit').length === 1);
-      assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('untitled-flight:core:home')).built), ['storm']);
-      await page.locator('#again').tap({ force: true });
-      await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
-      assert.ok(await page.evaluate(() => window.__game.has('storm') && window.__game.fresh === 'storm' && window.__game.stage === 1));
-      // The sun sets, and you glide home over your town.
-      await page.evaluate(() => { const g = window.__game; g.carried = 50; g.time = 599.9; });
-      await until(page, () => window.__game.homeward && window.__game.s > 60);
-      writeFileSync(`artifacts/demo-${name}-core-home.png`, await page.screenshot());
-      await page.getByText('You made it', { exact: true }).waitFor();
-      assert.ok(await page.evaluate(() => window.__game.haul >= 100 && window.__game.blocks.length === 0));
-      await page.waitForTimeout(500);
-      await page.locator('#again').tap({ force: true });
-      await until(page, () => window.__game.phase === 'running' && !window.__game.homeward);
-      await page.locator('#pause').tap({ force: true });
-      await page.locator('#swap').tap({ force: true });
-      await page.getByRole('heading', { name: title }).waitFor();
-      // The town: Molt makes armour from what you broke, and it's worn on the next run.
-      await page.evaluate(() => { const k = 'untitled-flight:core:home', h = JSON.parse(localStorage.getItem(k)); Object.assign(h, { light: 500, parts: { claw: 3, horn: 0, heart: 0 }, feats: ['comet'] }); localStorage.setItem(k, JSON.stringify(h)); });
-      await page.reload();
-      await until(page, () => document.body.dataset.ready);
-      await page.locator('[data-who="molt"]').tap({ force: true });
-      // The cards have to land before a finger can hit one.
-      await page.waitForTimeout(700);
-      await page.locator('[data-forge="wings"]').tap({ force: true });
-      await until(page, () => JSON.parse(localStorage.getItem('untitled-flight:core:home')).armour[0] === 'wings');
-      await page.locator('#back').tap({ force: true });
-      await page.locator('#visit').waitFor({ state: 'hidden' });
-      await page.locator('[data-who="liar"]').tap({ force: true });
-      await until(page, () => document.querySelectorAll('#visit [data-tale]').length === 6);
-      await page.waitForTimeout(500);
-      writeFileSync(`artifacts/demo-${name}-core-liar.png`, await page.screenshot());
-      await page.locator('#back').tap({ force: true });
-      await page.locator('#visit').waitFor({ state: 'hidden' });
-      await page.locator('#list button').tap({ force: true });
-      await until(page, () => window.__game?.phase === 'running');
-      assert.ok(await page.evaluate(() => window.__game.armour[0] === 'wings' && window.__game.strikes === 1));
-      await page.locator('#pause').tap({ force: true });
-      await page.locator('#swap').tap({ force: true });
-      await page.getByRole('heading', { name: title }).waitFor();
       console.log(`${name} core: ok`, JSON.stringify(cost));
       continue;
     }
@@ -193,29 +222,30 @@ async function play(gpu, look = '') {
     await until(page, () => window.__game.phase === 'running' && window.__game.s < 400);
     await page.locator('#pause').tap({ force: true });
     await page.locator('#swap').tap({ force: true });
-    await page.getByRole('heading', { name: title }).waitFor();
+    await home(page);
     console.log(`${name} ${demo}: ok`, JSON.stringify(cost));
   }
   await browser.close();
 }
 
-async function offline(look = '') {
+async function offline() {
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-  const { page, context } = await open(browser, `demos/?debug&webgl2${look && `&${look}`}`, { serviceWorkers: 'allow' });
+  const { page, context } = await open(browser, 'demos/?debug&webgl2', { serviceWorkers: 'allow' });
   await page.evaluate(() => navigator.serviceWorker.ready);
   await until(page, () => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
   await page.reload();
   await until(page, () => document.body.dataset.ready);
-  await page.locator('#list button').first().tap({ force: true });
+  await until(page, () => window.__voyage?.stage === 'city');
+  await page.locator('#go').tap({ force: true });
   await until(page, () => window.__game?.time > 0.5);
-  console.log(`offline ${look}: ok`);
+  console.log('offline: ok');
   await browser.close();
 }
 
 const what = process.argv[2];
-if (what) await (what.startsWith('offline') ? offline(what.slice(8)) : play(...what.split('-').reverse()));
-else { await play('webgl2'); await play('webgpu'); await offline(); await play('webgl2', 'canyon'); await play('webgpu', 'canyon'); await offline('canyon'); }
+// One of: core-webgl2, core-webgpu, city-webgl2, city-webgpu, old-webgl2, old-webgpu, offline. Or nothing, for all of them.
+for (const one of what ? [what] : ['core-webgl2', 'core-webgpu', 'city-webgl2', 'city-webgpu', 'old-webgl2', 'old-webgpu', 'offline']) await (one === 'offline' ? offline() : one.startsWith('city') ? city(one.slice(5)) : play(...one.split('-').reverse()));
 await server.close();
 const outside = requests.filter((r) => !r.startsWith(url) && !/^(data|blob):/.test(r));
 console.log('Requests to other addresses:', outside.length, 'console problems:', [...new Set(problems)].map((p) => p.slice(0, 300)));
