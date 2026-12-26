@@ -7,18 +7,19 @@ import { preview } from 'vite';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const GPU = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'];
 mkdirSync('artifacts', { recursive: true });
-const limit = Number(process.env.LIMIT ?? 100);
+// A busy computer needs more patience: LIMIT=300 waits three times as long for everything.
+const limit = Number(process.env.LIMIT ?? 100), patience = Math.max(1, limit / 100);
 setTimeout(() => { console.log(`Gave up after ${limit} s`); process.exit(1); }, limit * 1000).unref();
 const port = Number(process.env.PORT ?? 4188);
 const server = await preview({ preview: { port, strictPort: true } });
 const url = `http://localhost:${port}/untitledspacerunner/`;
 const problems = [], requests = [];
-const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 25_000, polling: 30 });
+const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 25_000 * patience, polling: 30 });
 
 async function open(browser, path, options = {}) {
   const context = await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 0.5, serviceWorkers: 'block', ...options });
   const page = await context.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(20_000 * patience);
   page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/ReadPixels|registration blocked by Playwright/.test(m.text()) && problems.push(m.text()));
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('request', (r) => requests.push(r.url()));
@@ -116,7 +117,7 @@ async function city(name) {
 async function saves(name) {
   const browser = await chromium.launch({ args: name === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
   const context = await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 0.5, serviceWorkers: 'block' }), page = await context.newPage();
-  page.setDefaultTimeout(20_000);
+  page.setDefaultTimeout(20_000 * patience);
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('request', (r) => requests.push(r.url()));
   const OLD = '{"light":50,"ore":9,"cores":2,"built":["storm","dock"],"best":300,"runs":12,"downs":8,"owned":["halberd-hull"],"worn":{"hull":"halberd"}}';
