@@ -384,6 +384,11 @@ export class HomeView {
       mist.add(new THREE.Vector3(o.x, 0.35 + size * 0.16, -D + o.z), size * 1.5, size * 0.62, [0.42 * Math.min(1, k * 8) * (1 - k), night * 0.8, o.vx, 0.4]);
     }
     this.dust = this.dust.filter((o) => o.t < 1.1);
+    // Smoke, when you come back hurt. It thins once you are down.
+    if (v?.hurt && v.stage !== 'launch') for (let i = 0, { position } = this.ship.group, flying = v.stage === 'land' ? hold((4.4 - v.t) / 1.5, 0, 1) : 0; i < 9; i++) {
+      const age = (t * 0.8 + i / 9) % 1, size = 0.9 + age * 3.2;
+      mist.add(new THREE.Vector3(position.x + 0.7 + Math.sin(i * 5 + age * 2) * 0.35 * age, position.y + 0.3 + age * 2.6, position.z + 1.6 + age * 5 * flying), size, size * 0.8, [(0.16 + 0.5 * flying) * Math.min(1, age * 6) * (1 - age), night * 0.3, i * 0.37, -1]);
+    }
     // Low cloud you fly into as you leave.
     if (v?.stage === 'launch' && v.t > 0.9) for (let i = 0; i < 8; i++) {
       const p = new THREE.Vector3(((i * 7) % 5 - 2) * 9, 3 + (i % 3) * 5, -D - 22 - i * 7), near = hold((camera.position.z - p.z) / 9, 0, 1);
@@ -541,7 +546,7 @@ export class HomeView {
   private mistLook(): THREE.Material {
     const m = sheer(), own = varying(attribute('own', 'vec4') as Shader) as Shader, at = uv() as Shader, d = length(at.sub(0.5) as Shader).mul(2) as Shader;
     const n = (texture(noiseTexture(), vec2(at.x.mul(0.5).add(own.z).add((time as Shader).mul(0.006)), at.y.mul(0.24).add(own.z.mul(1.7)))) as Shader).r as Shader;
-    m.colorNode = plain(this.night(mix(vec3(0.24, 0.17, 0.36), vec3(0.5, 0.34, 0.36), own.w.mul(2)) as Shader, own.y));
+    m.colorNode = plain(this.night(mix(vec3(0.24, 0.17, 0.36), vec3(0.5, 0.34, 0.36), max(own.w, 0).mul(2)).mul(mix(float(1), 0.6, step(own.w, -0.5))) as Shader, own.y));
     m.opacityNode = smoothstep(1, 0.1, d.add(n.sub(0.5).mul(0.7))).mul(own.x);
     return m;
   }
