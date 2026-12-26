@@ -24,10 +24,13 @@ export interface Scene {
   danger: number;
   flying: boolean;
   music: boolean;
+  /** Under water, from 0 to 1. Everything loses its edge. */
+  deep?: number;
 }
 
 interface Rig {
   ctx: AudioContext;
+  water: BiquadFilterNode;
   volume: GainNode;
   cues: Synth;
   bed: Synth;
@@ -114,6 +117,8 @@ export class Sound {
       this.engineIn = ENGINE_EVERY;
       rig.engine.set(Math.max(0, Math.min(1, now.pace)), now.boost, settings.sounds && now.flying);
     }
+    const { water, ctx } = rig;
+    water.frequency.setTargetAtTime(now.deep ? 20_000 * 0.03 ** now.deep : 20_000, ctx.currentTime, 0.05);
     // Tension arrives quickly and drains away slowly.
     this.mood += (now.danger - this.mood) * (1 - Math.exp(-dt / (now.danger > this.mood ? 1.5 : 5)));
     if (settings.music && now.music) this.playMusic(rig);
@@ -138,9 +143,13 @@ export class Sound {
       const ctx = new AudioContext({ latencyHint: 'interactive' });
       const volume = ctx.createGain();
       volume.gain.value = 0;
-      volume.connect(createMaster(ctx));
+      const water = ctx.createBiquadFilter();
+      water.type = 'lowpass';
+      water.frequency.value = 20_000;
+      volume.connect(water);
+      water.connect(createMaster(ctx));
       const noise = createNoise(ctx);
-      return { ctx, volume, cues: new Synth(ctx, volume, noise), bed: new Synth(ctx, volume, noise), engine: new Engine(ctx, volume, noise) };
+      return { ctx, water, volume, cues: new Synth(ctx, volume, noise), bed: new Synth(ctx, volume, noise), engine: new Engine(ctx, volume, noise) };
     } catch {
       this.broken = true;
       return null;

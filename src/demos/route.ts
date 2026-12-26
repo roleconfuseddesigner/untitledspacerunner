@@ -251,7 +251,7 @@ export class Route {
     this.parts = [];
     for (const b of g.blocks) {
       const { kind = 'rock' } = b, rng = new Rng(b.id * 31 + g.leg * 7 + 3), half = g.half(b.s0), near = g.blocks.filter((o) => Math.abs(o.s0 - b.s0) < 40), from = position.length / 3;
-      const all = b.log ? layLog(b, rng) : kind === 'bridge' || kind === 'gate' ? layStone(b, near, half, rng)
+      const all = b.log ? layLog(b, rng) : kind === 'bridge' || kind === 'gate' || kind === 'tower' ? layStone(b, near, half, rng)
         // A fall needs a ledge to pour from, high over your head.
         : kind === 'fall' ? growRock({ ...b, x0: b.x0 - 3, x1: b.x1 + 3, y0: 57, y1: 64, s0: b.s0 - 3, s1: b.s1 + 9, id: -9 }, [], half, rng)
         : kind === 'geyser' || b.worm || b.own || METAL.has(kind) ? [] : growRock(b, near, half, rng);

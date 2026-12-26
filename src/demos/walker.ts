@@ -10,7 +10,7 @@ import { Mason } from './mason';
 // is wider than what can hit you.
 
 /** What a face is made of. The painter reads it from the second mark. */
-export const PLATE = 0, IRON = 1, LAMP = 2, CLOTH = 3, BRASS = 4;
+export const PLATE = 0, IRON = 1, LAMP = 2, CLOTH = 3, BRASS = 4, MOSS = 5;
 
 export class Smith extends Mason {
   /** A many-sided bar from one point to another, a different thickness at each end. */

@@ -58,7 +58,7 @@ export class MarchView implements RealmView {
   private stage = '';
 
   constructor(private readonly at: Stage) {
-    const { scene, route } = at, iron = route.painter?.ironLook() ?? plainLook(), heart = heartLook(), ring = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), of = (g: THREE.BufferGeometry, n: number, m = iron): Parts => new Parts(scene, n, g, m);
+    const { scene, route } = at, iron = route.painter?.ironLook(true) ?? plainLook(), heart = heartLook(), ring = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), of = (g: THREE.BufferGeometry, n: number, m = iron): Parts => new Parts(scene, n, g, m);
     this.parts = {
       foot: of(foot(), 14), shin: of(shin(), 14), thigh: of(thigh(), 14), body: of(body(), 7), leader: of(leader(), 1), bay: of(bay(), 18), beam: of(beam(), 60), bell: of(clapper(), 1),
       wheel: of(wheel(), 1, heart), lamp: of(new THREE.IcosahedronGeometry(1, 2), 8, heart), ring: of(ring, 20, ringLook()),

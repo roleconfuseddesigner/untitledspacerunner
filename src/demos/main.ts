@@ -692,7 +692,7 @@ function tags(g: Core): void {
   if (!view) return;
   const root = $('tags'), list: { text: string; colour: string; cls: string; x: number; y: number; size: number }[] = [];
   for (const p of g.pickups) {
-    const d = p.s - g.s, at = !p.gone && d > -2 && d < 240 ? view.glass(p.s, p.x, p.y) : null;
+    const d = p.s - g.s, at = !p.gone && d > -2 && d < 240 && !g.realm?.hides?.(g, p.y) ? view.glass(p.s, p.x, p.y) : null;
     if (at) list.push({ text: `${p.kind === 'double' ? '' : drawing(p.kind)}${g.worth(p)}`, colour: `#${PICKUPS[p.kind].colour.toString(16).padStart(6, '0')}`, cls: p.count >= 5 || p.kind === 'double' ? 'most' : '', x: at.x, y: at.y, size: Math.min(1.9, Math.max(0.62, 58 / at.away)) * (1 + p.pop * 0.55) });
   }
   // Until you have opened one, a cage says what it wants.
@@ -820,7 +820,7 @@ async function main(): Promise<void> {
       rest = 0.4;
     }
     for (const e of g.effects) if (g instanceof Core && (e.kind === 'drum' || e.kind === 'titan' || e.kind === 'stage' || (e.kind === 'hurt' && e.size === 1))) buzz.play(e.kind === 'drum' ? 'drum' : e.kind === 'titan' ? 'arrive' : e.kind === 'stage' ? 'win' : g.last ? 'last' : 'hurt');
-    sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running' || (away && voyage.stage !== 'city'), music: g.phase === 'running' || g.phase === 'choosing' }, dt);
+    sound.feed([...cues.hear(g, now / 1000), ...extra.splice(0)], { pace: g.speed / 80, boost: g.boost > 0 || g.rolling > 0 ? 1 : 0, danger: g.foes.some((e) => e.kind === 'titan') ? 1 : g instanceof Core ? Math.min(1, 0.3 + g.heat * 0.25) : 0.3 + g.done * 0.4, flying: g.phase === 'running' || (away && voyage.stage !== 'city'), music: g.phase === 'running' || g.phase === 'choosing', deep: g instanceof Core ? g.realm?.muffled?.(g) ?? 0 : 0 }, dt);
     if (g.phase !== 'paused') view.draw(g, g.phase === 'choosing' ? dt * 0.1 : dt, g.phase === 'running' || (away && voyage.stage !== 'city'));
     if (inCity()) names();
     // After drawing, so the numbers sit exactly on their prizes.

@@ -19,7 +19,7 @@ const slim = (b: Block): boolean => b.x1 - b.x0 < 9 && b.y1 > 28;
 /** Can you fly here? Only an edge you could clip gets a bright line. */
 const opener = (b: Block, near: readonly Block[], half: number): ((x: number, y: number) => boolean) => {
   const others = near.filter((o) => o !== b && !o.worm && !o.log && o.s0 < b.s1 && o.s1 > b.s0);
-  return (x, y) => Math.abs(x) < half + 1 && y > REACH.low && y < REACH.high && !others.some((o) => x > o.x0 && x < o.x1 && y > o.y0 && y < o.y1);
+  return (x, y) => Math.abs(x) < half + 1 && y > (b.deep ? -13 : REACH.low) && y < REACH.high && !others.some((o) => x > o.x0 && x < o.x1 && y > o.y0 && y < o.y1);
 };
 
 /** Every triangle of one stone, three corners at a time. `half` is where the cliffs start. */
@@ -102,8 +102,8 @@ export function growRock(b: Block, near: readonly Block[], half: number, rng: Rn
 
 /** Cut stone, laid in courses: what is left of the old city. It fills its box exactly. */
 export function layStone(b: Block, near: readonly Block[], half: number, rng: Rng): Corner[] {
-  const out: Corner[] = [], open = opener(b, near, half), y0 = b.y0 <= 0 ? DEEP : b.y0, D = 1.2;
-  const rim = (x: number, y: number): number => Math.max(0, Math.min(open(b.x0 - D, y) ? x - b.x0 : FAR, open(b.x1 + D, y) ? b.x1 - x : FAR, open(x, b.y1 + D) ? b.y1 - y : FAR, y0 > 0 && open(x, y0 - D) ? y - y0 : FAR));
+  const out: Corner[] = [], open = opener(b, near, half), up = b.y0 > (b.deep ? DEEP : 0), y0 = up ? b.y0 : DEEP, D = 1.2;
+  const rim = (x: number, y: number): number => Math.max(0, Math.min(open(b.x0 - D, y) ? x - b.x0 : FAR, open(b.x1 + D, y) ? b.x1 - x : FAR, open(x, b.y1 + D) ? b.y1 - y : FAR, up && open(x, y0 - D) ? y - y0 : FAR));
   const quad = (a: Corner, c: Corner, d: Corner, e: Corner): void => { out.push(a, c, d, a, d, e); };
   const rows = Math.max(1, Math.round((b.y1 - y0) / 2.7)), high = (b.y1 - y0) / rows, wide = b.x1 - b.x0;
   const lay = (x0: number, x1: number, ya: number, yb: number, proud: number, tone: number): void => {
@@ -137,7 +137,7 @@ export function layStone(b: Block, near: readonly Block[], half: number, rng: Rn
   for (let i = 0; i < steps; i++) {
     const p = b.x0 + (wide * i) / steps, q = b.x0 + (wide * (i + 1)) / steps;
     side([q, b.y1], [p, b.y1], 1);
-    if (b.y0 > 0) side([p, y0], [q, y0], 0.6);
+    if (up) side([p, y0], [q, y0], 0.6);
   }
   // Broken teeth along the top of anything long.
   if (wide > 14 && b.y1 < REACH.high) for (let x = b.x0 + 1; x < b.x1 - 3; x += 4.6) {

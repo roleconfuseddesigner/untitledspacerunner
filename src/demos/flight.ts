@@ -22,6 +22,8 @@ export interface Block { x0: number; x1: number; y0: number; y1: number; s0: num
   log?: { y: number; lean: number; r: number };
   /** It moves, and knows how much room it leaves at this place by the time you get there. */
   own?: (x: number, y: number, s: number) => number;
+  /** It stands in deep water, so you can fly under and round it below the usual ground. */
+  deep?: boolean;
   /** Taken away by the game, not by a crash. */
   cleared?: boolean;
 }

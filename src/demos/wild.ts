@@ -5,12 +5,12 @@ import type { Block } from './flight';
 // each one is something that belongs there, and each asks for a different move.
 // Everything here is rules only. The drawing follows these shapes.
 
-export type Thing = 'rock' | 'tree' | 'geyser' | 'fall' | 'bridge' | 'worm' | 'log' | 'island' | 'gate' | 'coil' | 'drum' | 'pylon' | 'strut' | 'leg' | 'works';
+export type Thing = 'rock' | 'tree' | 'geyser' | 'fall' | 'bridge' | 'worm' | 'log' | 'island' | 'gate' | 'coil' | 'drum' | 'pylon' | 'strut' | 'leg' | 'works' | 'tower';
 export const THINGS: Record<Thing, { name: string; /** Water and worms stay where they are when you hit them. */ breaks: boolean }> = {
   rock: { name: 'Rock', breaks: true }, tree: { name: 'A giant tree', breaks: true }, geyser: { name: 'A geyser', breaks: false }, fall: { name: 'A waterfall', breaks: false },
   bridge: { name: 'A bridge', breaks: true }, worm: { name: 'A void worm', breaks: false }, log: { name: 'A fallen tree', breaks: true }, island: { name: 'A floating rock', breaks: true }, gate: { name: 'An old gate', breaks: true },
   coil: { name: 'A copper coil', breaks: false }, drum: { name: 'A copper coil', breaks: false }, pylon: { name: 'An iron mast', breaks: false }, strut: { name: 'An iron leg', breaks: false },
-  leg: { name: 'A giant’s foot', breaks: false }, works: { name: 'Its machinery', breaks: false },
+  leg: { name: 'A giant’s foot', breaks: false }, works: { name: 'Its machinery', breaks: false }, tower: { name: 'A drowned tower', breaks: true },
 };
 
 /** A worm leaps out of the cloud on one side and dives back in on the other. */
@@ -52,7 +52,7 @@ export function gapTo(b: Block, x: number, y: number, s: number): number {
   return Math.hypot(Math.max(b.x0 - x, x - b.x1, 0), Math.max(b.y0 - y, y - b.y1, 0), along);
 }
 
-type Scene = 'bridge' | 'worm' | 'geysers' | 'fall' | 'trees' | 'log' | 'islands' | 'gate' | 'headland' | 'ridge' | 'teeth' | 'coils' | 'drum' | 'pylons';
+type Scene = 'bridge' | 'worm' | 'geysers' | 'fall' | 'trees' | 'log' | 'islands' | 'gate' | 'headland' | 'ridge' | 'teeth' | 'coils' | 'drum' | 'pylons' | 'causeway' | 'archway' | 'spires' | 'street' | 'viaduct';
 /** What each land deals. Every one comes up before any comes back. */
 const DEALS: Scene[][] = [
   ['bridge', 'worm', 'geysers', 'fall', 'trees', 'log', 'islands', 'gate', 'headland', 'ridge'],
@@ -60,7 +60,7 @@ const DEALS: Scene[][] = [
   ['worm', 'trees', 'fall', 'log', 'geysers', 'trees', 'bridge', 'ridge', 'worm'],
   ['islands', 'gate', 'worm', 'bridge', 'islands', 'headland', 'log', 'geysers'],
   // The Drowned City, then the Standing Storm.
-  ['bridge', 'gate', 'fall', 'headland', 'islands', 'log', 'gate'],
+  ['causeway', 'archway', 'spires', 'street', 'viaduct', 'archway'],
   ['drum', 'coils', 'pylons', 'drum', 'gate', 'coils', 'pylons', 'bridge', 'coils', 'drum', 'ridge'],
 ];
 /** The copper of the Standing Storm, in metres. */
@@ -77,6 +77,7 @@ export class Wild {
   place(s: number, w: number, roof: number, cave: boolean, add: Add, hole: (x: number, y: number, s: number, r: number) => void): void {
     const { rng } = this, side = rng.next() < 0.5 ? -1 : 1, TALL = 62;
     let scene: Scene;
+    const deep = { deep: true }, BED = -30;
     if (cave) scene = CAVE.filter((k) => k !== this.last)[Math.floor(rng.next() * (CAVE.includes(this.last as Scene) ? 2 : 3))]!;
     else {
       if (!this.bag.length) this.bag = DEALS[this.land % DEALS.length]!.map((k) => [rng.next(), k] as const).sort((a, b) => a[0] - b[0]).map(([, k]) => k);
@@ -86,7 +87,38 @@ export class Wild {
     }
     this.last = scene;
     const across = (from: number, to: number): [number, number] => (side > 0 ? [from, to] : [-to, -from]);
-    if (scene === 'bridge') {
+    if (scene === 'causeway') {
+      // A road just at the water. Hop over it, or slip under it between its piers.
+      const y = rng.range(11, 14), off = rng.range(-5, 5);
+      add('bridge', -w - 26, w + 26, y, y + 5.4, s, 8, deep);
+      for (const k of [-0.55, 0.55]) add('bridge', off + k * w - 2.6, off + k * w + 2.6, BED, y, s + 1, 6, deep);
+      if (rng.next() < 0.7) add('bridge', side * w * 0.3 - 3, side * w * 0.3 + 3, y + 5.4, y + rng.range(13, 20), s + 1, 6, deep);
+    } else if (scene === 'archway') {
+      // Half of the way through is under water.
+      const r = rng.range(8.4, 9.6), x = rng.range(-w * 0.4, w * 0.4), y = 15, long = 8;
+      for (const k of [-1, 1]) add('gate', x + k * (r + 3.2) - 3.2, x + k * (r + 3.2) + 3.2, BED, y + r, s, long, deep);
+      add('gate', x - r - 9, x + r + 9, y + r, y + r + 5.4, s - 0.4, long + 0.8, deep);
+      hole(x, y + 4.4, s + long / 2, r - 4);
+    } else if (scene === 'spires') {
+      // One sunk, one half drowned, one that still stands.
+      const tops = [rng.range(5, 9), rng.range(22, 28), TALL].map((v) => [rng.next(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+      for (const [i, k] of [-0.6, 0.04, 0.64].entries()) {
+        const x = k * w + rng.range(-3, 3), r = rng.range(3, 4.2);
+        add('tower', x - r, x + r, BED, tops[i]!, s + rng.range(0, 14), 8, deep);
+      }
+    } else if (scene === 'street') {
+      // Sunken houses on both sides of a street, and a beam across it.
+      const mid = rng.range(-6, 6), wide = rng.range(8.5, 10.5), top = rng.range(4, 8);
+      add('tower', mid - wide - rng.range(10, 14), mid - wide, BED, top, s, 26, deep);
+      add('tower', mid + wide, mid + wide + rng.range(10, 14), BED, rng.range(4, 8), s + rng.range(0, 8), 26, deep);
+      add('bridge', mid - wide - 2, mid + wide + 2, 1.4, 5, s + 9, 5, deep);
+      hole(mid, -4.6, s + 13, 5);
+    } else if (scene === 'viaduct') {
+      // High legs, a road above: through the arches, over the top, or along the bottom.
+      const y = rng.range(24, 29), step = w * 0.66, off = rng.range(-0.5, 0.5) * step;
+      add('bridge', -w - 26, w + 26, y, y + 6, s, 8, deep);
+      for (const k of [-1, 0, 1]) add('bridge', off + k * step - 2.4, off + k * step + 2.4, BED, y, s + 1, 6, deep);
+    } else if (scene === 'bridge') {
       // Duck under it, slip between its legs, or hop over.
       const y = rng.range(15, 25), leg = w * rng.range(0.46, 0.6), off = rng.range(-4, 4), long = 8;
       add('bridge', -w - 26, w + 26, y, y + 6.4, s, long);

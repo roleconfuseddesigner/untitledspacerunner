@@ -42,6 +42,12 @@ export interface Realm {
   reach?(g: Core): number;
   /** Whether this enemy knows where you are. If not, it neither aims nor shoots. */
   sees?(g: Core, e: Foe): boolean;
+  /** How much faster everything of yours fires. */
+  haste?(g: Core): number;
+  /** Whether something at this height is out of your sight, so its number is not shown. */
+  hides?(g: Core, y: number): boolean;
+  /** How muffled the world sounds, from 0 to 1. */
+  muffled?(g: Core): number;
   /** A flick, a loop, a near miss: the same words `trick` uses. */
   trick?(g: Core, kind: string): void;
   boss?: Boss;

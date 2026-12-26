@@ -45,7 +45,7 @@ export function play(g: Flight, seed: number, { skill = 1, greed = 1, turns = 0,
         want.push(to ? { ...to, pull: 6 } : { x: 0, y: 18, pull: 6 });
       }
       for (let i = 0; i < 46; i++) {
-        const p = i === 0 ? aim : { x: rng.range(-half + 4, half - 4), y: rng.range(4, 38) };
+        const p = i === 0 ? aim : { x: rng.range(-half + 4, half - 4), y: rng.range(g.floor(g.s) + 4, 38) };
         let c = Math.hypot(p.x - g.x, p.y - g.y) * 0.5 + Math.abs(p.y - 18) * 0.1;
         const extra = g instanceof Wear ? g.width / 2 : 1.4;
         for (const b of g.blocks) {

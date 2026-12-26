@@ -289,7 +289,7 @@ export class Core extends Flight {
   /** Metres a second when you leave the city. */
   get cruise(): number { return this.pacing; }
   protected get calm(): number { return this.slow > 0 ? 0.35 : 1; }
-  protected get haste(): number { return (1 + (BATTERY[this.bonus('battery') - 1] ?? 0)) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1) * (this.edge > 0 ? 1.35 : 1); }
+  protected get haste(): number { return (this.realm?.haste?.(this) ?? 1) * (1 + (BATTERY[this.bonus('battery') - 1] ?? 0)) * (this.rush > 0 ? 3 : 1) * (this.hull === 1 && this.bonus('stand') ? 2 : 1) * (this.edge > 0 ? 1.35 : 1); }
   /** A quick flip on the spot. */
   get loopTime(): number { return 0.42; }
   protected get swarm(): number { return (1 + this.heat * 0.42) * (this.lull > 0 ? 0.6 : 1) * (this.lastLight ? 1.4 : 1); }
