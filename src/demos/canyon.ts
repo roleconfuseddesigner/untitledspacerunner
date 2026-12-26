@@ -7,9 +7,11 @@ import type { Pose } from '../render/parts';
 import { stoneTexture } from '../roam/stone';
 import { Rng } from '../sim/rng';
 import type { Vec3 } from '../sim/track';
+import { SURFACE } from './drowned';
 import type { Flight } from './flight';
 import { leaves, mist, skyline } from './paint';
 import { Mason, roll } from './mason';
+import { DROWNED } from './realm';
 import type { Mood } from './route';
 import { STRIDE, walker } from './walker';
 
@@ -142,7 +144,7 @@ function trunk(): THREE.BufferGeometry {
 
 interface Spot { s: number; /** The stone it grows on, if that can be smashed. */ on: number; m: number[]; own: [number, number, number, number] }
 /** Many copies of one thing along the route. Only the stretch ahead of you is sent to be drawn. */
-class Crowd {
+export class Crowd {
   readonly mesh: THREE.InstancedMesh;
   private readonly own: THREE.InstancedBufferAttribute;
   private spots: Spot[] = [];
@@ -199,12 +201,16 @@ function plume(): THREE.BufferGeometry {
 const CLEAR = 700;
 /** The cloud sea lies well below the lowest you can fly, so the drop is real. */
 export const SEA = -17;
+/** The height of the water in the drowned land. */
+const WATER = SURFACE;
 
 export class Canyon {
   /** Every colour in the picture, so a land or an hour can change without a new shader. */
-  private readonly tint = Object.fromEntries((Object.keys(DUSK) as (keyof Palette)[]).map((k) => [k, uniform(new THREE.Color())])) as unknown as Record<keyof Palette, Shader>;
+  readonly tint = Object.fromEntries((Object.keys(DUSK) as (keyof Palette)[]).map((k) => [k, uniform(new THREE.Color())])) as unknown as Record<keyof Palette, Shader>;
   private readonly sunAt = uniform(new THREE.Vector3(0, 0.2, -1));
   private readonly key = uniform(new THREE.Vector3(-0.62, 0.62, 0.2).normalize());
+  /** A drowned land: how much of it there is (0 or 1), how far your eye is under water, and how dark it is down there. */
+  readonly water = { wet: uniform(0), deep: uniform(0), dark: uniform(0) };
   private readonly rock: THREE.Material;
   /** How far along the route you are, for things that wake as you come. */
   private readonly along = uniform(0);
@@ -266,15 +272,35 @@ export class Canyon {
   // ---- Looks ----
 
   /** The colour of the air, which is what everything far away becomes. */
-  private air(way: Shader): Shader {
+  air(way: Shader): Shader {
     const flat = normalize(vec3(way.x, 0.0001, way.z)) as Shader, sun = normalize(vec3(this.sunAt.x, 0.0001, this.sunAt.z)) as Shader;
-    return mix(this.tint.haze, this.tint.glow, max(dot(flat, sun), 0).pow(6).mul(0.75)) as Shader;
+    return mix(mix(this.tint.haze, this.tint.glow, max(dot(flat, sun), 0).pow(6).mul(0.75)), this.murk(way), this.water.deep) as Shader;
+  }
+  /** What the water itself looks like that way: light from above and ahead, until the dark closes in. */
+  murk(way: Shader): Shader {
+    const d = normalize(way) as Shader, ahead = max(dot(normalize(vec3(d.x, 0.0001, d.z)), normalize(vec3(this.sunAt.x, 0.0001, this.sunAt.z))), 0).pow(4) as Shader;
+    const lit = smoothstep(-0.55, 0.7, d.y).mul(0.6).add(ahead.mul(0.5)) as Shader;
+    return mix(mix(vec3(0.004, 0.038, 0.056), vec3(0.05, 0.3, 0.32), lit), vec3(0.002, 0.012, 0.022), this.water.dark.mul(0.9)) as Shader;
+  }
+  /** What water does to anything it touches: foam where it meets the surface, a net of light below, and distance swallowed. */
+  private drowned(paint: Shader): Shader {
+    const p = positionWorld as Shader, to = p.sub(cameraPosition) as Shader, away = length(to) as Shader, { deep, dark, wet } = this.water, n = normalize(normalWorld) as Shader, t = time as Shader;
+    const wave = p.x.mul(0.31).add(t.mul(1.3)).sin().add(p.z.mul(0.23).sub(t).sin()).mul(0.3) as Shader, under = smoothstep(0.1, -0.1, p.y.sub(WATER).sub(wave)) as Shader;
+    const net = p.x.mul(0.37).add(p.y.mul(0.2)).add(t).sin().add(p.z.mul(0.33).sub(t.mul(0.8)).sin()).add(p.x.add(p.z).mul(0.21).add(p.y.mul(0.3)).add(t.mul(0.6)).sin()) as Shader;
+    const light = smoothstep(0.3, 0.12, net.abs()).mul(n.y.mul(0.4).add(0.6)).mul(smoothstep(170, 30, away)).mul(float(1).sub(dark)).mul(smoothstep(-24, WATER, p.y)) as Shader;
+    const soaked = paint.mul(vec3(0.42, 0.82, 0.86)).mul(dark.mul(-0.55).add(1)).add(vec3(0.1, 0.36, 0.34).mul(light).mul(0.5)) as Shader;
+    // Far things go first. Seen from above, deep things go too.
+    const gone = mix(smoothstep(0, 24, float(WATER).sub(p.y)).mul(0.8), smoothstep(14, mix(float(300), float(150), dark), away).pow(0.75), deep) as Shader;
+    const foam = smoothstep(0.75, 0.5, p.y.sub(WATER).sub(wave).sub(0.2).abs()).mul(smoothstep(420, 60, away)) as Shader, damp = smoothstep(4.5, 3.6, p.y.sub(WATER).sub(wave.mul(2))).mul(0.42) as Shader;
+    const wetted = mix(mix(paint, paint.mul(0.5), damp), mix(soaked, this.murk(to), gone), under) as Shader;
+    return mix(paint, mix(wetted, this.tint.cloud, foam.mul(0.9)), wet) as Shader;
   }
   /** Haze by distance, and thicker the lower you look: the canyon has no floor, only cloud. */
-  private hazed(paint: Shader, near = 48, far = CLEAR): Shader {
+  hazed(dry: Shader, near = 48, far = CLEAR): Shader {
+    const paint = this.drowned(dry) as Shader;
     const to = positionWorld.sub(cameraPosition) as Shader, away = length(to) as Shader;
     // Drawn, the haze is what tells near from far, so it starts sooner.
-    const deep = (this.drawn ? smoothstep(near * 0.7, far, away).pow(0.72).mul(0.95) : smoothstep(near, far, away).pow(0.8)) as Shader, sunk = smoothstep(4, SEA, positionWorld.y) as Shader, low = sunk.mul(sunk).mul(smoothstep(10, 150, away).mul(0.6).add(0.4)).mul(this.drawn ? smoothstep(60, 420, away).mul(0.8) : 1) as Shader;
+    const deep = (this.drawn ? smoothstep(near * 0.7, far, away).pow(0.72).mul(0.95) : smoothstep(near, far, away).pow(0.8)) as Shader, sunk = smoothstep(4, SEA, positionWorld.y).mul(float(1).sub(this.water.wet)) as Shader, low = sunk.mul(sunk).mul(smoothstep(10, 150, away).mul(0.6).add(0.4)).mul(this.drawn ? smoothstep(60, 420, away).mul(0.8) : 1) as Shader;
     return mix(paint, mix(this.air(to), this.tint.cloud, low.mul(0.3)), clamp(max(deep, low), 0, 1)) as Shader;
   }
   private rockLook(): THREE.Material {
@@ -316,7 +342,7 @@ export class Canyon {
       return mix(paint, mix(leaf, bloom, smoothstep(0.3, 0.75, fine.a.mul(0.6).add(tone.mul(0.5)))).mul(0.8), grown) as Shader;
   }
   /** Worn machines: pale plate, dark iron, lamps, cloth and brass. The second mark says which. */
-  private ironLook(): THREE.Material {
+  ironLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false });
     m.colorNode = Fn(() => {
       const { dark, haze, carved, edge, bloom, leaf, sun } = this.tint, mark: Shader = attribute('mark', 'vec2'), n = normalize(normalWorld) as Shader, p = positionWorld as Shader, away = length(p.sub(cameraPosition)) as Shader;
@@ -332,7 +358,8 @@ export class Canyon {
       const cloth = band(leaf, bloom, facing.add(big.a.sub(0.5).mul(0.5)), 0.08) as Shader, brass = band(band(vec3(0.02, 0.011, 0.012), vec3(0.085, 0.043, 0.026), facing.add(fine.a.sub(0.5).mul(0.3)), 0.02), vec3(0.27, 0.13, 0.055), facing.add(fine.a.sub(0.5).mul(0.4)), 0.5).add(edge.mul(smoothstep(0.6, 0.7, facing)).mul(0.4)) as Shader;
       const worn = mix(mix(mix(plate, iron, is(1)), cloth, is(3)), brass, is(4)).mul(mix(mark.x, float(1), is(3))) as Shader;
       const lamps = mix(edge, sun, 0.12).mul(1.25) as Shader;
-      return mix(this.hazed(worn, 70, 1150), lamps, is(2).mul(smoothstep(1100, 200, away).mul(0.8).add(0.2)));
+      const aged = mix(worn, band(vec3(0.012, 0.035, 0.036), vec3(0.075, 0.17, 0.145), facing.add(fine.r.sub(0.5).mul(0.3)), 0.24).mul(clean), is(5)) as Shader;
+      return mix(this.hazed(aged, 70, 1150), lamps, is(2).mul(smoothstep(1100, 200, away).mul(0.8).add(0.2)));
     })();
     return m;
   }
@@ -419,7 +446,7 @@ export class Canyon {
         // A small black sun behind the moon: one hard ring of light.
         const gap = moon.oneMinus().mul(2).sqrt() as Shader;
         paint = mix(paint, this.tint.zenith.mul(0.5), smoothstep(0.064, 0.0625, gap));
-        return mix(paint.add(glow.mul(smoothstep(0.2, 0.062, gap).pow(3).mul(step(0.0625, gap)).mul(0.55))), sun0, smoothstep(0.0035, 0.0015, gap.sub(0.064).abs()).mul(smoothstep(-0.05, 0.05, moonAt.x.sub(d.x).add(0.03))));
+        return mix(mix(paint.add(glow.mul(smoothstep(0.2, 0.062, gap).pow(3).mul(step(0.0625, gap)).mul(0.55))), sun0, smoothstep(0.0035, 0.0015, gap.sub(0.064).abs()).mul(smoothstep(-0.05, 0.05, moonAt.x.sub(d.x).add(0.03)))), this.murk(d), this.water.deep);
       }
       paint = mix(paint, mix(high, cloud, face.r.mul(0.35).add(0.62)), smoothstep(0.98955, 0.98985, moon).mul(shine.mul(0.62).add(0.1)));
       const tilt = d.sub(moonAt) as Shader, across = tilt.x.mul(0.86).add(tilt.y.mul(0.5)) as Shader, up2 = tilt.y.mul(0.86).sub(tilt.x.mul(0.5)) as Shader, orbit = length(vec2(across, up2.mul(4.4))) as Shader;
@@ -434,7 +461,7 @@ export class Canyon {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, transparent: true, depthWrite: false });
     m.colorNode = Fn(() => {
       const paint: Shader = texture(skyline(), uv().mul(vec2(3, 1))), air = this.air(positionLocal) as Shader;
-      return vec4(mix(air, mix(this.tint.high, this.tint.rock, 0.45).mul(0.62), paint.r.mul(0.95)), paint.a.mul(smoothstep(0, 0.2, uv().y).mul(0.3).add(0.7)));
+      return vec4(mix(air, mix(this.tint.high, this.tint.rock, 0.45).mul(0.62), paint.r.mul(0.95).mul(float(1).sub(this.water.deep))), paint.a.mul(smoothstep(0, 0.2, uv().y).mul(0.3).add(0.7)));
     })();
     return m;
   }
@@ -472,16 +499,29 @@ export class Canyon {
       this.trunk.add(s, pose(s, x, y), [0, 0, 0], way > 0 ? 0 : Math.PI, [k, k, k]);
       for (const [dx, dy, w, h] of [[-3.4, 4.2, 11, 6.4], [0.4, 5.2, 13, 8], [3, 6, 9, 5.6]] as const) sprig(s, [x + dx * k * way, y + dy * k - h * k * 0.25, rng.range(-1.4, 1.4) * k], w * k * rng.range(0.9, 1.25), h * k, rng.next() < 0.5 ? 'a' : 'b', rng.range(-0.3, 0.3));
     };
+    // The drowned land has its own towers and streets. Only its trees and its arches grow here.
+    const sunken = (g as { land?: number }).land === DROWNED && !town;
+    this.water.wet.value = sunken ? 1 : 0;
+    this.water.deep.value = this.water.dark.value = 0;
+    this.sea.visible = !sunken;
     // The machines go first, as the cliffs stand back for them. They walk in a line, evenly spaced.
     const march: number[] = [];
-    if (this.walker) for (let s = town ? 640 : 210; s < end; s += 300) {
+    if (this.walker && !sunken) for (let s = town ? 640 : 210; s < end; s += 300) {
       if ([-70, -35, 0, 35, 70].some((d) => g.inCave(s + d) > 0) || g.verge(s) > 4) continue;
       const k = (edge(s) + 2) / STRIDE;
       march.push(s);
       this.walker.add(s, pose(s, 0, SEA), [0, 0, 0], march.length % 2 ? 0 : Math.PI, [k, k, k]);
     }
     const open = (s: number, by = 62): boolean => march.some((o) => Math.abs(o - s) < by);
-    for (const side of [-1, 1]) {
+    if (sunken) for (const side of [-1, 1]) for (let s = from(-20); s < end; s += rng.range(54, 92)) {
+      // Islands of old garden, with coral trees on them.
+      const x = side * (edge(s) + rng.range(12, 20)), y = SURFACE + rng.range(1.5, 7), k = rng.range(0.7, 1);
+      this.terrace.add(s, pose(s, x, 0), [0, y, 0], rng.range(0, 6), [k, 1.3, k]);
+      tree(s, x - side * 2, y, rng.range(1.5, 2.6));
+      for (let i = 0; i < 3; i++) sprig(s, [x - side * rng.range(2, 9), y - 0.6, rng.range(-7, 7)], rng.range(6, 10), rng.range(3, 5), 'bush', rng.range(-0.4, 0.4));
+      if (rng.next() < 0.6) sprig(s, [x - side * 11 * k, y - 9, rng.range(-3, 5)], 7, 9, 'vine', side * 0.5);
+    }
+    for (const side of sunken ? [] : [-1, 1]) {
       const turn = side > 0 ? 0 : Math.PI;
       // The near cliffs: dark, broken, and never quite touching where you fly.
       for (let s = from(-50); s < end; s += rng.range(23, 31)) {
@@ -554,7 +594,7 @@ export class Canyon {
     }
     // Sunken rock under your flight. It never comes near the lowest you can fly, and it makes speed easy to feel.
     for (let s = from(-30); s < end; s += rng.range(9, 17)) {
-      if (this.drawn || g.inCave(s) > 0.02 || g.verge(s) > 4) continue;
+      if (this.drawn || sunken || g.inCave(s) > 0.02 || g.verge(s) > 4) continue;
       const w = g.half(s), x = rng.range(-w - 4, w + 4), out = Math.abs(x) / w, top = rng.range(-14, -8.5) + out * rng.range(1, 4), k = rng.range(0.25, 0.8);
       this.sunk.add(s, pose(s, x, 0), [0, top, 0], rng.range(0, 6), [k, 1, k * rng.range(0.8, 1.4)]);
     }
@@ -570,7 +610,7 @@ export class Canyon {
     from(700);
     for (let s = town ? -860 : 700; s < end; s += rng.range(520, 860)) {
       // Not over the city: it has its own.
-      if (this.drawn || (town && s > -330 && s < 560)) continue;
+      if ((this.drawn && !sunken) || (town && s > -330 && s < 560)) continue;
       if ([-60, -20, 0, 20, 60].some((d) => g.inCave(s + d) > 0)) continue;
       const w = edge(s) + 10;
       this.arch.add(s, pose(s, 0, 74 - w * 0.6), [0, 0, 0], rng.range(-0.12, 0.12), [w, w * 0.72, w]);

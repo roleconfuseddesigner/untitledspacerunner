@@ -30,6 +30,10 @@ export interface Mood {
   still: number;
   /** White cloud over everything. */
   cloud: number;
+  /** Seen through water: everything sways a little. */
+  soak: number;
+  /** Where a sheet of water runs over the glass, from 0 at the foot to 1 at the top, or below 0 for none. */
+  tide: number;
 }
 
 const quad = (node: Shader): THREE.QuadMesh => {
@@ -47,7 +51,7 @@ const quad = (node: Shader): THREE.QuadMesh => {
  * extra cost is the glow, which works on small pictures.
  */
 export class Post {
-  readonly mood: Mood = { flash: 0, hurt: 0, rush: 0, danger: 0, ink: 0, lines: 0, still: 0, cloud: 0 };
+  readonly mood: Mood = { flash: 0, hurt: 0, rush: 0, danger: 0, ink: 0, lines: 0, still: 0, cloud: 0, soak: 0, tide: -1 };
   private readonly scene: THREE.RenderTarget;
   private readonly down: THREE.RenderTarget[] = [];
   private readonly up: THREE.RenderTarget[] = [];
@@ -64,6 +68,8 @@ export class Post {
   private readonly lines = uniform(0);
   private readonly still = uniform(0);
   private readonly cloud = uniform(0);
+  private readonly soak = uniform(0);
+  private readonly tide = uniform(-1);
   private readonly size = new THREE.Vector2();
   private readonly seen = new THREE.Vector2();
 
@@ -167,7 +173,11 @@ export class Post {
 
   /** The drawn look: clean colour as it was mixed, and one even line around everything. */
   private draw(): Shader {
-    const at: Shader = uv(), out = at.sub(0.5) as Shader, far = length(out.mul(vec2(0.8, 1.15))) as Shader;
+    const raw: Shader = uv(), t = time as Shader, wave = raw.x.mul(9).add(t.mul(7)).sin().mul(0.022).add(raw.x.mul(23).sub(t.mul(11)).sin().mul(0.01)) as Shader;
+    // The edge of the water as it runs over the glass, and the bright bend just behind it.
+    const edge = abs(raw.y.sub(this.tide).add(wave)) as Shader, sheet = smoothstep(0.16, 0, edge).mul(step(0, this.tide)) as Shader;
+    const at: Shader = raw.add(vec2(raw.y.mul(21).add(t.mul(2.6)).sin(), raw.x.mul(17).sub(t.mul(2.1)).sin()).mul(this.soak.mul(0.003))).add(vec2(raw.x.mul(40).sin().mul(0.012), 0.05).mul(sheet)).clamp(0, 1);
+    const out = raw.sub(0.5) as Shader, far = length(out.mul(vec2(0.8, 1.15))) as Shader;
     const read = (x: number, y: number): Shader => texture(this.scene.texture, at.add(vec2(x, y).mul(this.nib as unknown as Shader))) as Shader;
     const here = read(0, 0), glow = (texture(this.up[0]!.texture, at) as Shader).rgb as Shader;
     let light = here.rgb.add(glow.mul(0.45)) as Shader;
@@ -181,6 +191,7 @@ export class Post {
     // The low sun runs along every upper edge that stands in front of something far.
     const lip = smoothstep(0.12, 0.4, here.a.sub(read(-1.6, 2.6).a)).mul(smoothstep(0.02, 0.3, dot(here.rgb, vec3(0.33)))) as Shader;
     light = light.add(vec3(1, 0.5, 0.22).mul(lip).mul(dot(here.rgb, vec3(0.33)).add(0.1)).mul(0.9)) as Shader;
+    light = mix(light, vec3(0.8, 0.93, 0.95), smoothstep(0.016, 0.006, edge).mul(step(0, this.tide)).mul(0.75)).add(vec3(0.05, 0.12, 0.12).mul(sheet)) as Shader;
     // Dark corners, and a gentle curve that keeps blacks deep.
     light = light.mul(mix(vec3(1), vec3(0.5, 0.42, 0.56), corner));
     const x = light.mul(1.12) as Shader, rolled = x.div(x.mul(0.42).add(0.72)) as Shader, deep = mix(rolled.mul(rolled).mul(1.5), rolled, smoothstep(0, 0.3, rolled)) as Shader;
@@ -216,7 +227,7 @@ export class Post {
   render(scene: THREE.Scene, camera: THREE.Camera): void {
     const { renderer, mood } = this;
     this.fit();
-    for (const k of ['flash', 'hurt', 'rush', 'danger', 'ink', 'lines', 'still', 'cloud'] as const) this[k].value = mood[k];
+    for (const k of ['flash', 'hurt', 'rush', 'danger', 'ink', 'lines', 'still', 'cloud', 'soak', 'tide'] as const) this[k].value = mood[k];
     const target = renderer.getRenderTarget();
     const space = renderer.outputColorSpace;
     // This class does the final colour step, so Three.js mustn't do it too.

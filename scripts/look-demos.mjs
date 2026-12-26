@@ -43,8 +43,12 @@ for (const shot of shots) {
     if (extra === 'pause') { for (const id of ['rockets', 'laser', 'drones']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); g.gain({ sort: 'merge', id: 'rockets', with: 'laser' }); g.gain({ sort: 'bonus', id: 'lens' }); g.gain({ sort: 'power', id: 'ram' }); for (let i = 0; i < 90; i++) g.step(); document.getElementById('pause').click(); return; }
     if (extra === 'armour') { g.worn = { hull: 'halberd', wings: 'reliquary', engine: 'bastion' }; window.__view.wear(g.worn); for (const id of ['rockets', 'laser']) for (let i = 0; i < 3; i++) g.gain({ sort: 'weapon', id }); while (g.s < to) { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = 20; g.step(); } g.safe = 0; g.foes = []; g.bullets = []; g.effects.length = 0; return; }
     // `world4`: turned off into that land, then flown to the metres you ask for. `boss4-2.5`: that land's own boss, that long after the drums start.
+    // `leap4-3` and `plunge4-3`: that many steps after you break the surface, on the way up or down.
+    const [, cross, after] = extra.match(/^(leap|plunge)\d+-(\d+)/) ?? []; if (cross) extra = extra.replace('leap', 'deep').replace('plunge', 'high').split('-')[0];
+    // `deep4` and `high4`: the same, held under or over the water. `boss4-9-low` watches it from below.
+    const low = extra.startsWith('deep') || extra.endsWith('-low'), high = extra.startsWith('high'); extra = extra.replace(/^(deep|high)/, 'world').replace('-low', '');
     if (/^(world|boss)\d/.test(extra)) {
-      const land = Number(extra.match(/\d+/)[0]), step = () => { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = 20; g.vx = g.vy = 0; g.step(); g.effects.length = 0; };
+      const land = Number(extra.match(/\d+/)[0]), step = () => { if (g.phase === 'choosing') g.choose(0); g.safe = 9; g.hull = 3; g.x = 0; g.y = low ? 2 : 20; g.vx = g.vy = 0; g.step(); g.effects.length = 0; };
       g.time = Math.max(g.time, 90); g.hunt = extra.startsWith('boss') ? land : null; g.onto(land ? { x: 0, y: 0, land } : null);
       if (extra.startsWith('boss')) {
         const wait = Number(extra.split('-')[1] ?? 4); g.s = g.length * 0.615 + 5;
@@ -88,6 +92,8 @@ for (const shot of shots) {
         g.aim_ = r ? [r.x, r.y] : p ? [p.x, p.y] : aim;
       }
       g.hull = g.pickups ? 3 : 4; g.safe = Math.max(g.safe, 0.02);
+      if (low) g.aim_[1] = Math.min(g.aim_[1], 0);
+      if (high) g.aim_[1] = Math.max(g.aim_[1], 24);
       g.drag((g.aim_[0] - g.x) * 0.06, (g.aim_[1] - g.y) * 0.06);
       if (extra === 'cash' && g.s > to - 14) { g.double(); extra = ''; }
       if (extra === 'ring' && g.s > to - 22) { g.flick(0, 1); extra = ''; }
@@ -99,12 +105,17 @@ for (const shot of shots) {
       if (t % 4 === 0) window.__view.sparks.hear(g);
       g.effects.length = 0;
     }
+    if (cross) {
+      for (let i = 0, n = 0; i < 200 && n <= Number(after); i++) { if (g.phase === 'choosing') g.choose(0); g.safe = 9; const was = g.y < 15; g.drag(0, cross === 'leap' ? 1.1 : -1.1); g.step(); if (n || was !== g.y < 15) n++; window.__view.draw(g, 1 / 60, true); g.effects.length = 0; }
+      extra = 'still';
+    }
     // Hold still on the way in, to look at one thing.
-    if (extra.startsWith('thing-') || extra === 'still') { if (g.phase === 'choosing') g.choose(0); g.foes = []; g.bullets = []; g.blame = null; for (let i = 0; i < 20; i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; } else document.getElementById('end').style.display = '';
+    if (extra.startsWith('thing-') || extra === 'still') { if (g.phase === 'choosing') g.choose(0); g.foes = []; g.bullets = []; g.blame = null; for (let i = 0; i < (cross ? 0 : 20); i++) window.__view.draw(g, 0.016, true); g.pause(); document.getElementById('end').style.display = 'none'; } else document.getElementById('end').style.display = '';
   }, [Number(metres), extra]);
   if (/^(set|relic|seam|surge|armour|coming|last|pause|end|thing-|fork|still|cards|flip|late)/.test(extra)) open = '';
   // A few real frames, so sparks and the camera settle.
   await page.waitForTimeout(demo === 'menu' ? 300 : 700);
+  if (process.env.COST) console.log(shot, await page.evaluate(() => { const { drawCalls, triangles } = window.__view.renderer.info.render; return `${drawCalls} calls, ${triangles} triangles`; }));
   await page.screenshot({ path: `${out}/${shot.replace(/:/g, '-')}.png` });
 }
 writeFileSync(`${out}/done.txt`, 'ok');
