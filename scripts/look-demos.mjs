@@ -8,7 +8,7 @@ mkdirSync(out, { recursive: true });
 setTimeout(() => { console.log('Gave up after 85 s'); process.exit(1); }, 85_000).unref();
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-const page = await (await browser.newContext({ viewport: { width: Number(process.env.WIDE ?? 430), height: Number(process.env.TALL ?? 932) }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, serviceWorkers: 'block' })).newPage();
+const page = await (await browser.newContext({ viewport: { width: Number(process.env.WIDE ?? 430), height: Number(process.env.TALL ?? 932) }, hasTouch: true, isMobile: true, deviceScaleFactor: Number(process.env.SHARP ?? 1), serviceWorkers: 'block' })).newPage();
 page.setDefaultTimeout(30_000);
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/ReadPixels|registration blocked/.test(m.text()) && console.log(m.text()));
 page.on('pageerror', (e) => console.log(String(e)));

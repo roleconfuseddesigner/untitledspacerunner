@@ -94,9 +94,9 @@ export class Route {
   /** The painted look, or nothing for plain shapes. */
   private readonly canyon: Canyon | null;
 
-  constructor(scene: THREE.Scene, private mood: Mood, private readonly back: number, painted = false) {
+  constructor(scene: THREE.Scene, private mood: Mood, private readonly back: number, painted = false, drawn = false) {
     scene.add(this.group);
-    this.canyon = painted ? new Canyon(scene, this.warned as unknown as Shader, this.alarm as unknown as Shader) : null;
+    this.canyon = painted ? new Canyon(scene, this.warned as unknown as Shader, this.alarm as unknown as Shader, drawn) : null;
     const sun = this.sun, fill = this.fill;
     scene.fog = this.fog;
     sun.position.set(-0.5, 0.75, -0.35);

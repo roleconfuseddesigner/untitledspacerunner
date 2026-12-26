@@ -14,6 +14,8 @@ The older rough demos are under "More" in the city.
 Built and waiting for the owner's feedback: calm paper screens, one rule for fusing, stone you
 can shoot, a city you land in and rebuild, its people, and ships made of mix-and-match sets.
 The people, city and ships are placeholder art until the owner's pictures arrive.
+A trial drawn look (`src/render/ink.ts`, `src/demos/walker.ts`) is on by default; "Look" under More, or
+`?look=painted`, goes back. Waiting for the owner's verdict on it.
 Next, only after feedback: more worlds, a skill tree, better titan models, the app.
 
 ## Stack
@@ -30,6 +32,7 @@ to force WebGL2. Hosted on GitHub Pages.
 - `npm run check:roam`: play free flight in headless Chrome, all versions
 - `npm run check:demos`: play the game, the city and the four rough demos. To run one part, add
   `core-webgl2`, `core-webgpu`, `city-webgl2`, `city-webgpu`, `old-webgl2`, `old-webgpu` or `offline`
+- `node scripts/look-cost.mjs`: what each look costs to draw, side by side
 - `node scripts/look-city.mjs <folder> <steps>`: quick pictures of the city, for judging the art
 - `npm run check:browser`: play the build in headless Chrome (WebGPU, WebGL2
   and offline). Build first. Screenshots go to `artifacts/`. Playwright isn't a

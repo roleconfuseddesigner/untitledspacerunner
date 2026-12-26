@@ -89,7 +89,7 @@
 .demos #demos { display: flex; flex-direction: column; align-items: center; }
 .demos section .paper, .demos #again, .demos #back { align-self: center; width: min(100%, 300px); min-height: 70px; padding: 8px 20px 14px; color: var(--inkwell); background: url('./art/button.webp') center / 100% 100% no-repeat; border: 0; text-align: center; text-shadow: none; font: 600 26px/1 Tale, Georgia, serif; }
 .demos section .paper:active, .demos #again:active, .demos #back:active { background-color: transparent !important; transform: scale(0.97); }
-.demos section .plain, .demos #swap, .demos #mute, .demos #hush, .demos #demos button, .demos #menu a { align-self: center; width: auto; min-width: 88px; min-height: 44px; margin: 0; padding: 8px 18px; color: #fff3dc; background: none; border: 0; font: 600 19px/1.2 Tale, Georgia, serif; text-align: center; text-shadow: 0 1px 3px rgb(30 10 38 / 90%), 0 0 10px rgb(30 10 38 / 60%); }
+.demos section .plain, .demos #swap, .demos #mute, .demos #look, .demos #hush, .demos #demos button, .demos #menu a { align-self: center; width: auto; min-width: 88px; min-height: 44px; margin: 0; padding: 8px 18px; color: #fff3dc; background: none; border: 0; font: 600 19px/1.2 Tale, Georgia, serif; text-align: center; text-shadow: 0 1px 3px rgb(30 10 38 / 90%), 0 0 10px rgb(30 10 38 / 60%); }
 .demos #demos button strong { font: inherit; }
 .demos #demos p { margin: 10px 0 0; padding: 0 12px 5px; border-bottom: 1px solid rgb(255 244 236 / 40%); color: rgb(255 244 236 / 80%); font: 500 17px/1 Plain, sans-serif; }
 

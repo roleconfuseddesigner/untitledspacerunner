@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { atan, clamp, color, dot, float, fract, length, max, mix, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { abs, atan, clamp, color, dot, float, fract, length, max, mix, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { PAPER } from './ink';
 import type { Shader } from './look';
 import { noiseTexture } from './noise';
 
@@ -8,6 +9,8 @@ const LEVELS = 5;
 /** The first copy is a quarter of the screen each way, which keeps it cheap. */
 const FIRST = 4;
 const SAMPLES = 4;
+/** How far the pen reaches to each side, in points on a phone 932 tall. */
+const NIB = 0.5;
 
 /** What the fight asks of the screen, each 0 to 1. */
 export interface Mood {
@@ -28,6 +31,13 @@ export interface Mood {
   /** White cloud over everything. */
   cloud: number;
 }
+
+const quad = (node: Shader): THREE.QuadMesh => {
+  const m = new THREE.NodeMaterial();
+  m.fragmentNode = node;
+  m.depthTest = m.depthWrite = false;
+  return new THREE.QuadMesh(m);
+};
 
 /**
  * Turns the plain picture into the final one: glow around anything brighter
@@ -57,18 +67,19 @@ export class Post {
   private readonly size = new THREE.Vector2();
   private readonly seen = new THREE.Vector2();
 
+  /** One step of the pen, in the picture's own measure. */
+  private readonly nib = uniform(new THREE.Vector2());
+
+  /** Flat colour and pen lines, for scenes prepared with `ink`. */
+  drawn = false;
+  private drawing: THREE.QuadMesh | null = null;
+
   constructor(private readonly renderer: THREE.WebGPURenderer) {
     const options = { type: THREE.HalfFloatType, depthBuffer: false } as const;
     this.scene = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType, samples: SAMPLES });
     for (let i = 0; i < LEVELS; i++) this.down.push(new THREE.RenderTarget(1, 1, options));
     for (let i = 0; i < LEVELS - 1; i++) this.up.push(new THREE.RenderTarget(1, 1, options));
 
-    const quad = (node: Shader): THREE.QuadMesh => {
-      const m = new THREE.NodeMaterial();
-      m.fragmentNode = node;
-      m.depthTest = m.depthWrite = false;
-      return new THREE.QuadMesh(m);
-    };
     const texel = (): Shader => {
       const u = uniform(new THREE.Vector2());
       this.texels.push(u as unknown as { value: THREE.Vector2 });
@@ -154,12 +165,45 @@ export class Post {
     return vec4((mix(comic, srgb, this.encode) as Shader).add(speck).clamp(0, 1), 1);
   }
 
+  /** The drawn look: clean colour as it was mixed, and one even line around everything. */
+  private draw(): Shader {
+    const at: Shader = uv(), out = at.sub(0.5) as Shader, far = length(out.mul(vec2(0.8, 1.15))) as Shader;
+    const read = (x: number, y: number): Shader => texture(this.scene.texture, at.add(vec2(x, y).mul(this.nib as unknown as Shader))) as Shader;
+    const here = read(0, 0), glow = (texture(this.up[0]!.texture, at) as Shader).rgb as Shader;
+    let light = here.rgb.add(glow.mul(0.45)) as Shader;
+    const warn = max(this.hurt, this.danger.mul(0.35)) as Shader, corner = smoothstep(0.32, 0.82, far) as Shader;
+    light = mix(light, light.mul(vec3(0.8, 0.4, 0.42)).add(vec3(0.8, 0.02, 0.05).mul(corner)), warn.mul(smoothstep(0.24, 0.7, far)));
+    light = light.add(vec3(1.4, 1.15, 1).mul(this.flash).mul(float(1).sub(far.mul(0.6))));
+    // On a flat face the two sides cancel out. At a corner or an outline they don't.
+    const jump = abs(read(-1, 0).a.add(read(1, 0).a).sub(here.a.mul(2))).add(abs(read(0, -1).a.add(read(0, 1).a).sub(here.a.mul(2)))) as Shader;
+    // Light is never drawn on, so shots and engines stay clean.
+    const pen = smoothstep(0.035, 0.1, jump).mul(smoothstep(1.5, 1.05, max(here.r, here.g, here.b))) as Shader;
+    // The low sun runs along every upper edge that stands in front of something far.
+    const lip = smoothstep(0.12, 0.4, here.a.sub(read(-1.6, 2.6).a)).mul(smoothstep(0.02, 0.3, dot(here.rgb, vec3(0.33)))) as Shader;
+    light = light.add(vec3(1, 0.5, 0.22).mul(lip).mul(dot(here.rgb, vec3(0.33)).add(0.1)).mul(0.9)) as Shader;
+    // Dark corners, and a gentle curve that keeps blacks deep.
+    light = light.mul(mix(vec3(1), vec3(0.5, 0.42, 0.56), corner));
+    const x = light.mul(1.12) as Shader, rolled = x.div(x.mul(0.42).add(0.72)) as Shader, deep = mix(rolled.mul(rolled).mul(1.5), rolled, smoothstep(0, 0.3, rolled)) as Shader;
+    const flat = clamp(deep, 0, 1) as Shader, grey = dot(flat, vec3(0.2126, 0.7152, 0.0722)) as Shader;
+    const lined = mix(flat, flat.mul(0.14).add(vec3(0.006, 0.003, 0.01)), pen.mul(0.8)) as Shader;
+    const turn: Shader = (atan as Shader)(out.y, out.x), ray = texture(noiseTexture(), vec2(turn.mul(16 / 6.28319), (time as Shader).mul(12).floor().mul(0.137))) as Shader;
+    const stroke = smoothstep(0.6, 0.72, ray.a.add(far.sub(0.6).mul(0.7))).mul(smoothstep(0.34, 0.7, far)).mul(this.lines).mul(this.rush.mul(0.3)) as Shader;
+    const heat = smoothstep(0.12, 0.4, lined.r.sub(max(lined.g, lined.b))) as Shader, cold = vec3(grey).mul(vec3(0.62, 0.8, 1.16)).add(vec3(0.03, 0.05, 0.11)).mul(pen.mul(-0.8).add(1)) as Shader;
+    const slowed = mix(lined, mix(cold, lined.mul(1.12), heat), this.still.mul(0.86)) as Shader;
+    const cloudy = mix(slowed, vec3(0.93, 0.74, 0.74), this.cloud) as Shader, streaked = mix(cloudy, vec3(1, 0.93, 0.8), stroke.mul(0.42)) as Shader;
+    const comic = mix(streaked, mix(vec3(0.004, 0, 0.012), vec3(1, 0.97, 0.94), smoothstep(0.2, 0.24, dot(streaked, vec3(0.3, 0.5, 0.2)))), step(0.45, this.ink)) as Shader;
+    const srgb = mix(comic.mul(12.92), comic.pow(1 / 2.4).mul(1.055).sub(0.055), smoothstep(0.003, 0.0032, comic)) as Shader;
+    return vec4((mix(comic, srgb, this.encode) as Shader).clamp(0, 1), 1);
+  }
+
   private fit(): void {
     this.renderer.getDrawingBufferSize(this.size);
     if (this.size.equals(this.seen)) return;
     this.seen.copy(this.size);
     const { x, y } = this.size;
     this.scene.setSize(x, y);
+    // The same line on every screen: about as wide as a fine pen on a phone.
+    this.nib.value.set(NIB * y / 932 / x, NIB / 932);
     const sizes = this.down.map((_, i) => [Math.max(2, Math.round(x / (FIRST << i))), Math.max(2, Math.round(y / (FIRST << i)))] as const);
     this.down.forEach((t, i) => t.setSize(...sizes[i]!));
     this.up.forEach((t, i) => t.setSize(...sizes[i]!));
@@ -180,7 +224,10 @@ export class Post {
     this.encode.value = target === null ? 1 : 0;
 
     renderer.setRenderTarget(this.scene);
+    const clear = renderer.getClearAlpha();
+    if (this.drawn) renderer.setClearAlpha(PAPER);
     renderer.render(scene, camera);
+    renderer.setClearAlpha(clear);
     this.downQuads.forEach((q, i) => {
       renderer.setRenderTarget(this.down[i]!);
       q.render(renderer);
@@ -190,7 +237,7 @@ export class Post {
       q.render(renderer);
     });
     renderer.setRenderTarget(target);
-    this.final.render(renderer);
+    (this.drawn ? (this.drawing ??= quad(this.draw())) : this.final).render(renderer);
     renderer.outputColorSpace = space;
   }
 }

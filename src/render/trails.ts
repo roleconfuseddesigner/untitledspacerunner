@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, color, exp, float, Fn, max, mix, sin, smoothstep, uniform, vec3, vec4 } from 'three/tsl';
+import { abs, attribute, color, exp, float, Fn, length, max, mix, positionLocal, sin, smoothstep, texture, time, uniform, vec2, vec3, vec4 } from 'three/tsl';
 import type { Vec3 } from '../sim/track';
 import { PALETTE } from './look';
+import { noiseTexture } from './noise';
 
 const POINTS = 30;
 /** Half the ribbon's width in metres. It widens from the engine to the far end. */
@@ -24,8 +25,11 @@ export class Trail {
   /** Metres flown, so the streaks run only when the ship does. */
   private readonly flown = uniform(0);
   private last: Vec3 | null = null;
+  /** Where the flame leaves the engine. */
+  private readonly from = uniform(new THREE.Vector3());
 
-  constructor() {
+  /** `drawn` is torn painted flame instead of a clean beam. */
+  constructor(private readonly drawn = false) {
     const geometry = new THREE.BufferGeometry();
     const place = new Float32Array(POINTS * 4);
     const index: number[] = [];
@@ -38,7 +42,7 @@ export class Trail {
     geometry.setAttribute('position', this.position);
     geometry.setAttribute('place', new THREE.BufferAttribute(place, 2));
     geometry.setIndex(index);
-    const mesh = new THREE.Mesh(geometry, this.material());
+    const mesh = new THREE.Mesh(geometry, drawn ? this.flame() : this.material());
     mesh.frustumCulled = false;
     mesh.renderOrder = 1;
     this.group.add(mesh);
@@ -47,18 +51,39 @@ export class Trail {
   update(points: readonly TrailPoint[], origin: Vec3): void {
     const a = this.position.array as Float32Array;
     points.forEach(({ centre, right }, i) => {
-      const w = width(i / (POINTS - 1));
+      const w = width(i / (POINTS - 1)) * (this.drawn ? 1.7 : 1);
       for (let k = 0; k < 3; k++) {
         a[i * 6 + k] = centre[k]! - origin[k]! - right[k]! * w;
         a[i * 6 + 3 + k] = centre[k]! - origin[k]! + right[k]! * w;
       }
     });
     this.position.needsUpdate = true;
+    const from = points[0]!.centre;
+    (this.from.value as THREE.Vector3).set(from[0] - origin[0], from[1] - origin[1], from[2] - origin[2]);
     const l = this.last ?? origin;
     // Slower than the ship really flies: at full speed the streaks would strobe.
     const moved = Math.hypot(origin[0] - l[0], origin[1] - l[1], origin[2] - l[2]);
     this.flown.value = (this.flown.value + Math.min(moved, 5) * 0.12) % 1000;
     this.last = [...origin];
+  }
+
+  private flame(): THREE.Material {
+    const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    m.colorNode = Fn(() => {
+      // Real metres across and behind the engine, so the tears keep their size at any speed.
+      const place = attribute<'vec2'>('place', 'vec2'), x = place.x.mul(1.05), back = length(positionLocal.sub(this.from)), run = time.mul(3.1);
+      const lick = texture(noiseTexture(), vec2(x.mul(0.13).add(0.3), back.mul(0.036).sub(run.mul(0.5)))) as unknown as ReturnType<typeof vec4>;
+      const fine = texture(noiseTexture(), vec2(x.mul(0.34), back.mul(0.09).sub(run))) as unknown as ReturnType<typeof vec4>;
+      const half = smoothstep(0, 16, back).mul(0.95).add(0.24), torn = lick.r.sub(0.5).mul(2).add(fine.r.sub(0.5).mul(1.2)).mul(smoothstep(0.5, 7, back));
+      // How far in from the ragged edge. Three flat colours, each cut clean.
+      const inside = half.sub(abs(x)).div(half).add(torn), cooling = exp(back.mul(-0.42));
+      const body = smoothstep(0.02, 0.1, inside), mid = smoothstep(0.42, 0.48, inside), core = smoothstep(0.8, 0.86, inside.add(cooling.mul(0.4)));
+      const paint = mix(mix(color(0xcf6470), color(0xff9c90), mid), mix(color(0xffc8b8), vec3(1.7, 1.35, 1.2), cooling), core);
+      const glow = exp(max(abs(x).sub(0.2), 0).mul(-4)).mul(cooling).mul(0.5);
+      const gone = smoothstep(14, 34, back.add(lick.r.sub(0.5).mul(16))).oneMinus();
+      return vec4(paint, max(body.mul(gone).mul(0.9), glow));
+    })();
+    return m;
   }
 
   private material(): THREE.Material {

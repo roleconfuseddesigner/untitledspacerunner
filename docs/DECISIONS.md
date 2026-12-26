@@ -412,3 +412,22 @@ Replaces "Loud" and "The base, first slice" above, where they disagree.
 - **Ships are three pieces**: hull, wings, engine. Four sets, free to mix, with a bonus for a full set.
 - **Old saves carry over.**
 - **Gone: Molt and the Liar.** The tone is far-future collapse with nature taking over.
+
+## The drawn look (trial)
+
+The owner pointed at Sable and similar games, then sent a picture of the Long March, then said the
+first try was "too child like". It is a trial: "Look" under More goes back to the painted one.
+
+- **Sable gives the line and the haze. The owner's picture gives the weight.** Thin pen lines and clean
+  steps of light, but dark and muted, near-black up close, with worn plates, dark water and amber edges.
+- **Why the first try looked childish:** candy colours, big empty flat shapes, and one thick outline on
+  everything. Fine wear and thin parts (railings, masts, chains) are what make things look huge.
+- **Lines cost no second drawing.** Every solid surface leaves its angle and distance in the picture's
+  spare fourth channel, and one pass draws the line where that jumps. Lines fade with distance.
+- **Walking machines stand where the old arches were.** Scenery for now: they can't be hit and don't
+  walk. The rules of the Long March come next.
+- **The flame stays coral**, as in the owner's picture, but paler, so only danger is a true red.
+- **What you dodge is bone-pale and turns red on your line**, as before.
+- **Cost:** 40 to 42 draw calls and 55k to 69k triangles, fewer than the painted look, but about 20%
+  more work per pixel on a software renderer. `node scripts/look-cost.mjs` compares the two.
+- **Web link for now, TestFlight later.** An app around the same web view would not draw any faster.

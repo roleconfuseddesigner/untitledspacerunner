@@ -237,6 +237,14 @@ async function offline() {
   await page.reload();
   await until(page, () => document.body.dataset.ready);
   await until(page, () => window.__voyage?.stage === 'city');
+  // The other look, chosen under More, needs a fresh start. It has to work offline, and be kept.
+  const { drawn } = await page.evaluate(() => ({ drawn: window.__view.drawn }));
+  await page.locator('#more').tap({ force: true });
+  await page.locator('#look').tap({ force: true });
+  await until(page, (was) => document.body.dataset.ready && window.__voyage?.stage === 'city' && window.__view.drawn === !was, drawn);
+  await page.reload();
+  await until(page, () => document.body.dataset.ready && window.__voyage?.stage === 'city');
+  assert.equal(await page.evaluate(() => window.__view.drawn), !drawn);
   await page.locator('#go').tap({ force: true });
   await until(page, () => window.__game?.time > 0.5);
   console.log('offline: ok');

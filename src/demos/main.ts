@@ -46,6 +46,10 @@ const DOUBLE_MS = 330;
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
 const params = new URLSearchParams(location.search);
+/** Which of the two looks to draw. A link can ask for one; otherwise the switch under More decides. */
+const LOOK = 'untitled-flight:look';
+let drawn = true;
+try { drawn = (params.get('look') ?? localStorage.getItem(LOOK)) !== 'painted'; } catch { /* Private browsing. */ }
 const store = new SaveStore(() => window.localStorage);
 const sound = new Sound(store.data);
 const cues = new DemoCues();
@@ -288,6 +292,7 @@ function screens(): void {
   app.classList.toggle('choosing', p === 'choosing' || p === 'paused');
   $('end').hidden = current < 0 || !(p === 'paused' || (!mine && (p === 'won' || p === 'lost')));
   $('swap').textContent = mine ? 'Fly home' : 'Back to the city';
+  $('look').textContent = drawn ? 'Look: drawn' : 'Look: painted';
   $('mute').textContent = $('hush').textContent = store.data.sounds ? 'Sound: on' : 'Sound: off';
   city();
   if (!game) return;
@@ -322,7 +327,7 @@ function begin(i: number): void {
     current = i;
     game = DEMOS[i]!.make();
     if (game instanceof Wake) game.kept = loadKept();
-    view = views[i] ??= new View(graphics.renderer, post, DEMOS[i]!.id, i === 0);
+    view = views[i] ??= new View(graphics.renderer, post, DEMOS[i]!.id, i === 0, i === 0 && drawn);
     view.voyage = i === 0 ? voyage : null;
     fit();
   }
@@ -466,6 +471,13 @@ pressed($('more'), () => {
   leaveThem();
   aside = true;
   screens();
+});
+pressed($('look'), () => {
+  const next = drawn ? 'painted' : 'drawn', to = new URL(location.href);
+  to.searchParams.delete('look');
+  try { localStorage.setItem(LOOK, next); } catch { to.searchParams.set('look', next); }
+  // Shaders are made once, at the start, so the other look needs a fresh start too.
+  location.replace(to);
 });
 pressed($('back'), () => {
   aside = false;

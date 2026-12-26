@@ -39,10 +39,10 @@
 .demos section button strong { display: block; font-size: 22px; font-weight: 800; line-height: 1.25; }
 .demos section button span { display: block; margin-top: 2px; font-size: 17px; font-weight: 500; line-height: 1.35; }
 .demos section a { min-height: 44px; padding: 8px 16px; }
-.demos section a, .demos #mute { background: none; border-left-color: transparent; }
+.demos section a, .demos #mute, .demos #look { background: none; border-left-color: transparent; }
 .demos #again { background: #fff; color: #2a1c40; border: 0; text-align: center; font-size: 22px; font-weight: 800; }
 .demos #swap { text-align: center; border: 0; }
-.demos #mute { text-align: center; }
+.demos #mute, .demos #look { text-align: center; }
 
 /* The tail as a line, front to back. Every gap is a place to press. */
 .demos #ask.line > div { gap: 0; align-items: center; }

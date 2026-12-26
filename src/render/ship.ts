@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
 import {
   abs, attribute, cameraPosition, clamp, color, dot, exp, float, Fn, length, mix, normalize, normalWorld, positionGeometry,
-  positionWorld, smoothstep, time, uniform, vec3, vec4,
+  positionWorld, smoothstep, texture, time, uniform, vec2, vec3, vec4,
 } from 'three/tsl';
 import { PLAIN, type SetId, type Worn } from '../demos/frames';
+import { stoneTexture } from '../roam/stone';
 import { PALETTE, paint } from './look';
 
 export const CRIMSON = PALETTE.crimson;
@@ -298,7 +299,7 @@ export class Ship {
 
   private readonly hull: THREE.Mesh;
   private worn = '';
-  constructor() {
+  constructor(private readonly drawn = false) {
     this.hull = new THREE.Mesh(buildShip(PLAIN), this.hullMaterial());
     this.group.add(this.hull, buildCores(this.coreMaterial()));
   }
@@ -330,6 +331,17 @@ export class Ship {
       const engine = vec3(ENGINE.x, ENGINE.y, ENGINE.z);
       const near = exp(length(vec3(abs(positionGeometry.x), positionGeometry.yz).sub(engine)).mul(-4)).mul(this.power);
       const lit = painted.mul(tint.rgb).add(color(PALETTE.glow).mul(edge).mul(0.4)).add(color(CRIMSON).mul(near).mul(0.4));
+      if (this.drawn) {
+        // Worn bone plate over dark iron, keeping a breath of each set's own colour.
+        const p = positionGeometry, value = dot(tint.rgb, vec3(0.33)), plate = smoothstep(0.0081, 0.0086, value);
+        const wear = texture(stoneTexture(), vec2(p.x.mul(0.21), p.z.mul(0.17).add(p.y.mul(0.3)))) as unknown as ReturnType<typeof vec4>;
+        const bone = mix(vec3(0.78, 0.66, 0.56), tint.rgb.pow(0.5), 0.3), iron = vec3(0.055, 0.042, 0.06);
+        const facing = dot(n, vec3(-0.6, 0.76, 0.2)).add(wear.r.sub(0.5).mul(0.2));
+        const tone = mix(vec3(0.2, 0.15, 0.24), mix(vec3(0.6, 0.5, 0.52), vec3(1.12, 1.02, 0.94), smoothstep(0.42, 0.45, facing)), smoothstep(0.0, 0.03, facing));
+        const chips = smoothstep(0.5, 0.56, wear.b).mul(0.6).max(smoothstep(0.62, 0.7, wear.a).mul(0.2)).oneMinus();
+        const flat = mix(iron, bone, plate).mul(tone).mul(chips).add(color(PALETTE.glow).mul(edge).mul(0.35)).add(color(CRIMSON).mul(near).mul(0.35));
+        return mix(mix(flat, tint.rgb.mul(1.15), tint.a), color(0xe8e4f4), this.pale.mul(0.45));
+      }
       return mix(mix(lit, tint.rgb.mul(1.15), tint.a), color(0xd9d3e6), this.pale.mul(0.8));
     })();
     return m;

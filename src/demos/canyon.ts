@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { abs, attribute, cameraPosition, clamp, dot, float, Fn, fract, length, max, mix, normalize, normalView, normalWorld, positionLocal, positionView, positionWorld, screenCoordinate, sin, smoothstep, step, texture, time, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { band } from '../render/ink';
 import type { Shader } from '../render/look';
 import { noiseTexture } from '../render/noise';
 import type { Pose } from '../render/parts';
@@ -8,7 +9,9 @@ import { Rng } from '../sim/rng';
 import type { Vec3 } from '../sim/track';
 import type { Flight } from './flight';
 import { leaves, mist, skyline } from './paint';
+import { Mason, roll } from './mason';
 import type { Mood } from './route';
+import { STRIDE, walker } from './walker';
 
 // The painted look. The same route, dressed: dark rock up close, three layers
 // of haze, no ground, old arches overhead and leaves on every ledge. Nothing
@@ -30,63 +33,22 @@ export const PALETTES: Palette[] = [
   { zenith: 0x0f4a5c, high: 0x3b9aa0, haze: 0x4fa9a8, glow: 0xb8f4dc, sun: 0xf0ffe8, dark: 0x08202a, rock: 0x25605f, edge: 0x9cf0d8, leaf: 0x52205e, bloom: 0xd05a9c, cloud: 0xb4e8dc, shade: 0x4a8f94, carved: 0x86aaa6 },
   { zenith: 0x2c1c52, high: 0x6c4690, haze: 0x8a5ea6, glow: 0xffc0c8, sun: 0xffe6d8, dark: 0x150b26, rock: 0x4c3064, edge: 0xe0a4f0, leaf: 0x7a2c18, bloom: 0xff9a4a, cloud: 0xd8b0dc, shade: 0x6d4a8c, carved: 0x9d8cae },
 ];
+/**
+ * The same lands in the drawn look. Here `rock` is stone in the sun and `dark`
+ * is stone in the shade, both seen as flat colour, so they are far lighter.
+ */
+export const DRAWN: Palette[] = [
+  { zenith: 0x3d3557, high: 0x7d6484, haze: 0xa9788a, glow: 0xe8a184, sun: 0xffdfb8, dark: 0x1a121d, rock: 0x9a7468, edge: 0xffa45c, leaf: 0x4a1220, bloom: 0xa8302e, cloud: 0xd9aeb0, shade: 0x2a2233, carved: 0xd6c2b2 },
+  { zenith: 0x232f4c, high: 0x51708e, haze: 0x7c9db2, glow: 0xd3dcd8, sun: 0xf6f2e4, dark: 0x0e1622, rock: 0x6d8494, edge: 0xffc48a, leaf: 0x1e2848, bloom: 0x4e62a4, cloud: 0xc3d3dc, shade: 0x1a2636, carved: 0xcfd6d6 },
+  { zenith: 0x17333c, high: 0x477a78, haze: 0x779c8c, glow: 0xdcd8a4, sun: 0xfaf4d0, dark: 0x0b1a1c, rock: 0x68796a, edge: 0xffcf7c, leaf: 0x3a1636, bloom: 0x96406c, cloud: 0xc0d2c0, shade: 0x142a2e, carved: 0xd4d0bc },
+  { zenith: 0x2c2244, high: 0x6c4c74, haze: 0xa2767c, glow: 0xecb070, sun: 0xffe2b0, dark: 0x170f1c, rock: 0x967450, edge: 0xffb050, leaf: 0x54220e, bloom: 0xb8602a, cloud: 0xd4b0a8, shade: 0x2a1f30, carved: 0xd8c6ac },
+];
+const DRAWN_DUSK: Palette = { zenith: 0x110e20, high: 0x3a2a48, haze: 0x5e3c50, glow: 0xd8693c, sun: 0xffa868, dark: 0x0a070e, rock: 0x4e3a40, edge: 0xff8a40, leaf: 0x260a16, bloom: 0x6e1c24, cloud: 0x8c6070, shade: 0x140f1c, carved: 0xa8948e };
 const DUSK: Palette = { zenith: 0x100c2c, high: 0x3a2456, haze: 0x5c3456, glow: 0xff7a4c, sun: 0xff9a60, dark: 0x0c0716, rock: 0x4a2636, edge: 0xff8858, leaf: 0x3c0818, bloom: 0x9a2434, cloud: 0xa8687c, shade: 0x3e264c, carved: 0x8c7088 };
 /** The plain colours the route's own stones and lights use. */
 export const moodOf = (p: Palette): Mood => ({ sky: p.high, high: p.zenith, sun: p.sun, near: p.haze, rock: p.carved, dark: p.dark, floor: p.shade, glint: p.sun });
 
-const roll = (n: number): number => {
-  const v = Math.sin(n * 91.345) * 47453.5453;
-  return v - Math.floor(v);
-};
-
 // ---- Shapes ----
-
-/** Collects flat faces. `mark` is how light a face is, and whether leaves may grow on it. */
-class Mason {
-  private readonly position: number[] = [];
-  private readonly normal: number[] = [];
-  private readonly mark: number[] = [];
-  constructor(readonly rng: Rng) {}
-  face(a: Vec3, b: Vec3, c: Vec3, heart: Vec3, tone: number, grow: number): void {
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const, v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]] as const;
-    let n: Vec3 = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const l = Math.hypot(...n);
-    if (l < 1e-6) return;
-    const out = n[0] * (a[0] - heart[0]) + n[1] * (a[1] - heart[1]) + n[2] * (a[2] - heart[2]) > 0;
-    n = n.map((k) => (k / l) * (out ? 1 : -1)) as Vec3;
-    for (const p of out ? [a, b, c] : [a, c, b]) {
-      this.position.push(...p);
-      this.normal.push(...n);
-      this.mark.push(tone, grow);
-    }
-  }
-  /** Stacked slices of broken stone, from the bottom up: height and width of each. */
-  column(x: number, z: number, r: number, slices: readonly (readonly [y: number, wide: number])[], { sides = 6, rough = 0.16, flat = 1, grow = 1 } = {}): this {
-    const { rng } = this, turn = rng.range(0, 6), cut = Array.from({ length: sides }, () => 1 - rng.next() * rough * 1.6), tone = rng.range(0.75, 1.15), lean = rng.range(-1, 1);
-    const rings = slices.map(([y, wide], j) => Array.from({ length: sides }, (_, i): Vec3 => {
-      const a = turn + (i / sides) * Math.PI * 2, k = r * wide * cut[i]! * (1 - rng.next() * rough * 0.4), top = j === slices.length - 1 ? Math.cos(a) * lean * r * 0.1 : 0;
-      return [x + Math.cos(a) * k, y + top, z + Math.sin(a) * k * flat];
-    }));
-    for (let j = 1; j < rings.length; j++) {
-      const a = rings[j - 1]!, b = rings[j]!, heart: Vec3 = [x, (slices[j - 1]![0] + slices[j]![0]) / 2, z];
-      for (let i = 0; i < sides; i++) {
-        const n = (i + 1) % sides, own = tone * (0.86 + 0.28 * roll(i * 3.7 + j * 1.9 + x));
-        this.face(a[i]!, a[n]!, b[n]!, heart, own, grow);
-        this.face(a[i]!, b[n]!, b[i]!, heart, own, grow);
-      }
-    }
-    for (const [ring, y] of [[rings.at(-1)!, -1e3], [rings[0]!, 1e3]] as const) for (let i = 1; i < sides - 1; i++) this.face(ring[0]!, ring[i]!, ring[i + 1]!, [x, y, z], tone, y < 0 ? grow : 0);
-    return this;
-  }
-  geometry(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.position, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normal, 3));
-    g.setAttribute('mark', new THREE.Float32BufferAttribute(this.mark, 2));
-    g.computeBoundingBox();
-    return g;
-  }
-}
 
 /** A cliff of split columns that steps down towards the way through (-x). */
 function crag(seed: number, tall: number): THREE.BufferGeometry {
@@ -248,6 +210,8 @@ export class Canyon {
   private readonly shelf: Crowd;
   private readonly spire: Crowd;
   private readonly arch: Crowd;
+  /** The machines of the march, in the drawn look only. */
+  private readonly walker: Crowd | null;
   private readonly boulder: Crowd;
   private readonly trunk: Crowd;
   private readonly terrace: Crowd;
@@ -261,7 +225,7 @@ export class Canyon {
   private shown = -1e9;
   private gone = 0;
 
-  constructor(scene: THREE.Scene, warned: Shader, alarm: Shader) {
+  constructor(scene: THREE.Scene, warned: Shader, alarm: Shader, private readonly drawn = false) {
     this.rock = this.rockLook();
     this.geyser = new Crowd(scene, plume(), this.waterLook(warned, alarm, true), 16, 560);
     this.curtain = new Crowd(scene, new THREE.PlaneGeometry(1, 1, 10, 6).translate(0, 0.5, 0), this.waterLook(warned, alarm, false), 6, 700);
@@ -271,6 +235,7 @@ export class Canyon {
     this.shelf = new Crowd(scene, shelf(), this.rock, 30, 560);
     this.spire = new Crowd(scene, spire(), this.rock, 30, 900);
     this.arch = new Crowd(scene, arch(), this.rock, 8, 1000);
+    this.walker = this.drawn ? new Crowd(scene, walker(), this.ironLook(), 7, 1300) : null;
     this.boulder = new Crowd(scene, boulder(), this.rock, 60, 480);
     this.trunk = new Crowd(scene, trunk(), this.rock, 60, 380);
     this.terrace = new Crowd(scene, new Mason(new Rng(41)).column(0, 0, 13.5, [[-34, 0.7], [-9, 0.92], [-3, 0.9], [-2.4, 1.04], [0, 1]], { sides: 8, rough: 0.1 }).geometry(), this.rock, 190, 460);
@@ -303,7 +268,8 @@ export class Canyon {
   /** Haze by distance, and thicker the lower you look: the canyon has no floor, only cloud. */
   private hazed(paint: Shader, near = 48, far = CLEAR): Shader {
     const to = positionWorld.sub(cameraPosition) as Shader, away = length(to) as Shader;
-    const deep = smoothstep(near, far, away).pow(0.8) as Shader, sunk = smoothstep(4, SEA, positionWorld.y) as Shader, low = sunk.mul(sunk).mul(smoothstep(10, 150, away).mul(0.6).add(0.4)) as Shader;
+    // Drawn, the haze is what tells near from far, so it starts sooner.
+    const deep = (this.drawn ? smoothstep(near * 0.7, far, away).pow(0.72).mul(0.95) : smoothstep(near, far, away).pow(0.8)) as Shader, sunk = smoothstep(4, SEA, positionWorld.y) as Shader, low = sunk.mul(sunk).mul(smoothstep(10, 150, away).mul(0.6).add(0.4)).mul(this.drawn ? smoothstep(60, 420, away).mul(0.8) : 1) as Shader;
     return mix(paint, mix(this.air(to), this.tint.cloud, low.mul(0.3)), clamp(max(deep, low), 0, 1)) as Shader;
   }
   private rockLook(): THREE.Material {
@@ -316,6 +282,23 @@ export class Canyon {
       const flat = step(0.72, abs(n.y)) as Shader, side = normalize(vec2(n.z, n.x.negate()).add(vec2(1e-4, 0))) as Shader;
       const at = mix(vec2(dot(p.xz, side).div(30), p.y.div(40)), p.xz.div(34), flat) as Shader;
       const big: Shader = texture(stoneTexture(), at), fine: Shader = texture(stoneTexture(), at.mul(3.3).add(0.37));
+      if (this.drawn) {
+        const away = length(p.sub(cameraPosition)) as Shader, pen = away.mul(0.0016).add(0.02) as Shader;
+        // Shade, a narrow half tone, then light: each cut clean, along the broken plates.
+        const facing = dot(n, this.key).add(big.r.sub(0.5).mul(0.42)).add(fine.r.sub(0.5).mul(0.2)) as Shader, half = mix(dark, rock, 0.42) as Shader;
+        const lit = band(band(mix(dark, haze, 0.05) as Shader, half, facing, 0.02), rock, facing, 0.3) as Shader;
+        // Worn plates: no two quite alike, chipped along their edges, with streaks running down from the ledges.
+        const plate = big.r.mul(0.6).add(fine.r.mul(0.4)).mul(5).floor().div(5).mul(0.5).add(0.76) as Shader, chip = smoothstep(0.5, 0.56, fine.b) as Shader, crack = smoothstep(0.62, 0.7, big.b) as Shader;
+        const run: Shader = texture(stoneTexture(), vec2(dot(p.xz, side).div(9), p.y.div(130))), rust = smoothstep(0.6, 0.72, run.a).mul(float(1).sub(flat)) as Shader;
+        const layer = p.y.add(dot(p.xz, side).mul(0.09).sin().mul(1.3)).add(big.a.mul(1.6)).div(4.6) as Shader, off = abs(fract(layer).sub(0.5)).mul(4.6) as Shader, stroke = smoothstep(pen.mul(1.6), pen, off).mul(float(1).sub(flat)) as Shader;
+        const seen = smoothstep(420, 70, away) as Shader;
+        let stone = lit.mul(mix(float(1), plate, seen)).mul(mark.x.sub(1).mul(0.4).add(1)) as Shader;
+        stone = stone.mul(max(max(chip.mul(0.5), crack.mul(0.62)), max(rust.mul(0.26), stroke.mul(0.5))).mul(seen).mul(-1).add(1)) as Shader;
+        // The low sun catches the upper lip of every plate.
+        stone = stone.add(edge.mul(smoothstep(0.3, 0.42, big.g.add(fine.g.mul(0.5)))).mul(smoothstep(0, 0.3, facing)).mul(seen).mul(0.2)) as Shader;
+        const grown = smoothstep(0.6, 0.62, n.y.mul(mark.y).add(big.r.sub(0.5).mul(0.5)).add(fine.r.sub(0.5).mul(0.25))) as Shader;
+        return mix(stone, band(leaf, bloom, fine.a.mul(0.5).add(big.r.mul(0.5)), 0.5), grown) as Shader;
+      }
       const tone = big.r.mul(0.62).add(fine.r.mul(0.38)) as Shader, lit = dot(n, this.key) as Shader;
       const sunny = smoothstep(0.02, 0.62, lit.add(tone.sub(0.45).mul(0.7))) as Shader;
       let paint = mix(dark.mul(tone.mul(1.5).add(0.55)), rock.mul(tone.mul(1.25).add(0.45)), sunny).mul(mark.x) as Shader;
@@ -327,14 +310,38 @@ export class Canyon {
       const grown = smoothstep(0.5, 0.74, n.y.mul(mark.y).add(tone.sub(0.5).mul(0.35))) as Shader;
       return mix(paint, mix(leaf, bloom, smoothstep(0.3, 0.75, fine.a.mul(0.6).add(tone.mul(0.5)))).mul(0.8), grown) as Shader;
   }
+  /** Worn machines: pale plate, dark iron, lamps, cloth and brass. The second mark says which. */
+  private ironLook(): THREE.Material {
+    const m = new THREE.MeshBasicNodeMaterial({ fog: false });
+    m.colorNode = Fn(() => {
+      const { dark, haze, carved, edge, bloom, leaf, sun } = this.tint, mark: Shader = attribute('mark', 'vec2'), n = normalize(normalWorld) as Shader, p = positionWorld as Shader, away = length(p.sub(cameraPosition)) as Shader;
+      const is = (k: number): Shader => step(abs(mark.y.sub(k)), 0.5) as Shader, side = normalize(vec2(n.z, n.x.negate()).add(vec2(1e-4, 0))) as Shader, flat = step(0.72, abs(n.y)) as Shader;
+      const at = mix(vec2(dot(p.xz, side), p.y), p.xz, flat) as Shader, big: Shader = texture(stoneTexture(), at.div(34)), fine: Shader = texture(stoneTexture(), at.div(13).add(0.4)), run: Shader = texture(stoneTexture(), vec2(at.x.div(11), at.y.div(120)));
+      const facing = dot(n, this.key).add(big.r.sub(0.5).mul(0.34)) as Shader, seen = smoothstep(520, 90, away) as Shader;
+      // Riveted sheets, laid like brick.
+      const size = mix(vec2(17, 12.5), vec2(9, 60), is(1)) as Shader, sheet = at.div(size) as Shader, row = sheet.y.floor() as Shader, cell = fract(vec2(sheet.x.add(row.mul(0.37)), sheet.y)) as Shader, pen = away.mul(0.0014).add(0.03) as Shader;
+      const gap = vec2(0.5).sub(abs(cell.sub(0.5))).mul(size) as Shader, seam = smoothstep(pen.mul(1.7), pen, gap.x.min(gap.y)) as Shader, luck = fract(sin(dot(vec2(sheet.x.add(row.mul(0.37)).floor(), row), vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader;
+      const wear = max(max(smoothstep(0.72, 0.76, fine.b).mul(0.55), seam.mul(0.55)), smoothstep(0.6, 0.72, run.a).mul(mix(float(0.24), float(0.08), is(1)))) as Shader, clean = wear.mul(seen).mul(-1).add(1) as Shader;
+      const bone = carved.mul(0.72) as Shader, plate = band(band(mix(dark, bone, 0.12) as Shader, bone.mul(0.42) as Shader, facing, 0.02), bone, facing, 0.26).mul(mix(float(1), luck.mul(0.3).add(0.8), seen)).mul(clean) as Shader;
+      const iron = band(mix(dark.mul(0.5), haze, 0.025) as Shader, mix(dark, vec3(0.42, 0.4, 0.46), 0.13) as Shader, facing, 0.24).mul(clean) as Shader;
+      const cloth = band(leaf, bloom, facing.add(big.a.sub(0.5).mul(0.5)), 0.08) as Shader, brass = band(band(vec3(0.02, 0.011, 0.012), vec3(0.085, 0.043, 0.026), facing.add(fine.a.sub(0.5).mul(0.3)), 0.02), vec3(0.27, 0.13, 0.055), facing.add(fine.a.sub(0.5).mul(0.4)), 0.5).add(edge.mul(smoothstep(0.6, 0.7, facing)).mul(0.4)) as Shader;
+      const worn = mix(mix(mix(plate, iron, is(1)), cloth, is(3)), brass, is(4)).mul(mix(mark.x, float(1), is(3))) as Shader;
+      const lamps = mix(edge, sun, 0.12).mul(1.25) as Shader;
+      return mix(this.hazed(worn, 70, 1150), lamps, is(2).mul(smoothstep(1100, 200, away).mul(0.8).add(0.2)));
+    })();
+    return m;
+  }
   private leafLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false, side: THREE.DoubleSide }), own: Shader = attribute('own', 'vec4');
     // Leaves stir. The higher on the card, the more.
     const swing = (time as Shader).mul(1.7).add(own.z.mul(40)).sin().mul(0.022) as Shader;
     m.positionNode = (positionLocal as Shader).add(vec3(swing.mul(uv().y), 0, 0));
-    const paint: Shader = texture(leaves(), uv().mul(0.5).add(own.xy));
+    // Drawn leaves are simple clumps: a softer copy of the picture, cut clean.
+    const at = uv().mul(0.5).add(own.xy), paint: Shader = this.drawn ? (texture(leaves(), at) as Shader).bias(2) : texture(leaves(), at);
     const { leaf, bloom, edge } = this.tint;
-    m.colorNode = Fn(() => this.hazed(mix(leaf.mul(0.55), mix(leaf, bloom, smoothstep(0.32, 0.8, paint.r)), smoothstep(0.06, 0.4, paint.r)).mul(own.w.mul(0.5).add(0.75)).add(edge.mul(smoothstep(0.76, 1, paint.r).mul(0.3))), 40, 760))();
+    // One flat surface each, or every leaf would get its own outline.
+    m.userData.pen = 0.2;
+    m.colorNode = this.drawn ? Fn(() => this.hazed(band(leaf.mul(0.5) as Shader, band(leaf, mix(bloom, edge, own.w.mul(0.12)) as Shader, paint.r, 0.62), paint.r, 0.3), 40, 760))() : Fn(() => this.hazed(mix(leaf.mul(0.55), mix(leaf, bloom, smoothstep(0.32, 0.8, paint.r)), smoothstep(0.06, 0.4, paint.r)).mul(own.w.mul(0.5).add(0.75)).add(edge.mul(smoothstep(0.76, 1, paint.r).mul(0.3))), 40, 760))();
     m.opacityNode = paint.a;
     m.alphaTest = 0.42;
     return m;
@@ -344,7 +351,7 @@ export class Canyon {
     m.colorNode = Fn(() => {
       const at = uv() as Shader, drop = float(1).sub(at.y).pow(0.8) as Shader;
       const rope: Shader = texture(stoneTexture(), vec2(at.x.mul(0.16).add(own.z), drop.mul(0.13).sub(time.mul(0.3)))), broad: Shader = texture(noiseTexture(), vec2(at.x.mul(0.3).add(own.z), drop.mul(0.3).sub(time.mul(0.24))));
-      const white = smoothstep(0.34, 0.68, rope.a.mul(0.6).add(broad.r.mul(0.45))) as Shader, side = smoothstep(1, 0.6, abs(at.x.sub(0.5)).mul(2).add(broad.r.sub(0.5).mul(0.5))) as Shader;
+      const cut = this.drawn ? [0.5, 0.53] as const : [0.34, 0.68] as const, white = smoothstep(cut[0], cut[1], rope.a.mul(0.6).add(broad.r.mul(0.45))) as Shader, side = smoothstep(1, 0.6, abs(at.x.sub(0.5)).mul(2).add(broad.r.sub(0.5).mul(0.5))) as Shader;
       return vec4(this.hazed(mix(this.tint.shade, this.tint.cloud.mul(1.06), white)), side.mul(white.mul(0.5).add(0.42)).mul(smoothstep(0, 0.12, at.y)).mul(smoothstep(12, 45, length(positionWorld.sub(cameraPosition)))));
     })();
     return m;
@@ -356,17 +363,33 @@ export class Canyon {
       const paint: Shader = texture(mist(), uv()), away = length(positionWorld.sub(cameraPosition)) as Shader;
       const tone = mix(this.tint.shade, this.tint.cloud, smoothstep(0.25, 0.8, paint.r)) as Shader;
       // Gone before it reaches you, so it never blinds you.
-      return vec4(mix(tone, this.air(positionWorld.sub(cameraPosition)), smoothstep(60, 420, away).mul(0.7)), paint.a.mul(own.w).mul(smoothstep(24, 80, away)));
+      // Over water it has to end softly, or the surface cuts it off in a straight line.
+      const rest = this.drawn ? smoothstep(SEA + 0.5, SEA + 9, positionWorld.y).mul(0.6) : float(1);
+      return vec4(mix(tone, this.air(positionWorld.sub(cameraPosition)), smoothstep(60, 420, away).mul(0.7)), paint.a.mul(own.w).mul(rest).mul(smoothstep(24, 80, away)));
     })();
     return m;
   }
   private seaLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false });
+    m.userData.pen = 0.9;
     m.colorNode = Fn(() => {
       const p = positionWorld.xz as Shader, to = positionWorld.sub(cameraPosition) as Shader, away = length(to) as Shader, drift = vec2(time.mul(0.004), time.mul(0.0024)) as Shader;
       const at = p.div(330).add(drift) as Shader, small = p.div(96).sub(drift.mul(1.7)) as Shader;
       const heap = (o: number): Shader => (texture(noiseTexture(), at.add(o)) as Shader).r.mul(0.66).add((texture(noiseTexture(), small.add(o * 2.2)) as Shader).r.mul(0.34)) as Shader;
       const h = heap(0), lit = h.sub(heap(0.012)).mul(6).add(0.5) as Shader;
+      if (this.drawn) {
+        // Dark water. It holds the sky far off, and close by it is nearly black, so the ship and its fire stand out.
+        const look = to.div(away) as Shader, graze = float(1).sub(look.y.negate()).clamp(0, 1).pow(3.2) as Shader;
+        const ripple: Shader = texture(noiseTexture(), vec2(p.x.div(26), p.y.div(190)).add(drift.mul(5))), swell: Shader = texture(noiseTexture(), vec2(p.x.div(120), p.y.div(420)).sub(drift.mul(2)));
+        let paint = mix(mix(this.tint.shade, this.tint.high, 0.1), mix(this.tint.high, this.air(to), 0.55).mul(0.8), graze.mul(0.9).add(ripple.r.sub(0.5).mul(0.3)).clamp(0, 1)) as Shader;
+        // Long broken reflections of the light ahead.
+        const shine = smoothstep(0.57, 0.6, ripple.r.mul(0.7).add(swell.b.mul(0.36))) as Shader;
+        paint = mix(paint, mix(this.tint.haze, this.tint.glow, swell.r), shine.mul(smoothstep(0.35, 0.75, graze)).mul(0.5));
+        // Foam, torn into streaks along the way you fly.
+        const foam: Shader = texture(stoneTexture(), vec2(p.x.div(150), p.y.div(480))), fleck = smoothstep(0.6, 0.7, foam.a.mul(0.5).add(swell.r.mul(0.5)).add(ripple.r.mul(0.08))) as Shader;
+        paint = mix(paint, this.tint.cloud.mul(0.82), fleck.mul(0.42).mul(smoothstep(8, 60, away).mul(0.6).add(0.4)));
+        return mix(paint, this.air(to), smoothstep(120, 720, away).pow(0.8));
+      }
       const deep = mix(this.tint.shade.mul(0.7), mix(this.tint.shade, this.tint.haze, 0.5), smoothstep(0.2, 0.55, h)) as Shader;
       const paint = mix(deep, this.tint.cloud, smoothstep(0.24, 0.74, h.mul(0.62).add(lit.mul(0.42)))) as Shader;
       return mix(paint, this.air(to), smoothstep(40, 640, away).pow(0.8));
@@ -375,17 +398,24 @@ export class Canyon {
   }
   private skyLook(): THREE.Material {
     const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, fog: false, depthWrite: false });
+    m.userData.pen = 'glow';
     m.colorNode = Fn(() => {
       const d = normalize(positionLocal) as Shader, sun = normalize(this.sunAt) as Shader, near = max(dot(d, sun), 0) as Shader, { high, zenith, glow, cloud } = this.tint;
       let paint = mix(this.air(d), mix(high, zenith, smoothstep(0.22, 0.8, d.y)), smoothstep(0, 0.4, d.y)) as Shader;
       paint = mix(paint, glow, near.pow(9).mul(0.6));
       // Thin painted cloud, drawn out along the horizon.
       const at = vec2(d.x.div(d.y.add(0.35)).mul(0.24), d.y.mul(1.05)) as Shader, streak: Shader = texture(noiseTexture(), at.add(vec2(time.mul(0.0008), 0)));
-      const band = smoothstep(0.5, 0.74, streak.r.mul(0.7).add(streak.b.mul(0.34))).mul(smoothstep(0.04, 0.14, d.y)).mul(smoothstep(0.75, 0.3, d.y)) as Shader;
-      paint = mix(paint, cloud, band.mul(near.pow(3).mul(0.4).add(0.3)));
+      const wisp = streak.r.mul(0.7).add(streak.b.mul(0.34)) as Shader, streaks = (this.drawn ? smoothstep(0.56, 0.575, wisp) : smoothstep(0.5, 0.74, wisp)).mul(smoothstep(0.04, 0.14, d.y)).mul(smoothstep(0.75, 0.3, d.y)) as Shader;
+      paint = mix(paint, cloud, streaks.mul(near.pow(3).mul(0.4).add(0.3)));
       // The old moon stands over the city, day and night, with what is left of its rings.
-      const moonAt = normalize(vec3(0.4, 0.4, -1)) as Shader, moon = max(dot(d, moonAt), 0) as Shader, face: Shader = texture(noiseTexture(), d.xy.mul(2.6));
+      const moonAt = normalize(vec3(0.4, 0.4, -1)) as Shader, moon = max(dot(d, moonAt), 0) as Shader, sun0 = this.tint.sun.mul(1.5) as Shader, face: Shader = texture(noiseTexture(), d.xy.mul(2.6));
       const shine = smoothstep(-0.1, 0.13, d.x.sub(moonAt.x).negate().add(d.y.sub(moonAt.y).mul(0.5)).add(0.07)) as Shader;
+      if (this.drawn) {
+        // A small black sun behind the moon: one hard ring of light.
+        const gap = moon.oneMinus().mul(2).sqrt() as Shader;
+        paint = mix(paint, this.tint.zenith.mul(0.5), smoothstep(0.064, 0.0625, gap));
+        return mix(paint.add(glow.mul(smoothstep(0.2, 0.062, gap).pow(3).mul(step(0.0625, gap)).mul(0.55))), sun0, smoothstep(0.0035, 0.0015, gap.sub(0.064).abs()).mul(smoothstep(-0.05, 0.05, moonAt.x.sub(d.x).add(0.03))));
+      }
       paint = mix(paint, mix(high, cloud, face.r.mul(0.35).add(0.62)), smoothstep(0.98955, 0.98985, moon).mul(shine.mul(0.62).add(0.1)));
       const tilt = d.sub(moonAt) as Shader, across = tilt.x.mul(0.86).add(tilt.y.mul(0.5)) as Shader, up2 = tilt.y.mul(0.86).sub(tilt.x.mul(0.5)) as Shader, orbit = length(vec2(across, up2.mul(4.4))) as Shader;
       const band2 = smoothstep(0.235, 0.24, orbit).mul(smoothstep(0.275, 0.27, orbit)).add(smoothstep(0.285, 0.288, orbit).mul(smoothstep(0.3, 0.297, orbit)).mul(0.6)) as Shader;
@@ -412,7 +442,7 @@ export class Canyon {
   }
   day(k: number): void {
     const t = Math.max(0, Math.min(1, (k - 0.3) / 0.7)), dusk = t * t * (3 - 2 * t), to = new THREE.Color();
-    for (const key of Object.keys(DUSK) as (keyof Palette)[]) ((this.tint[key] as unknown as { value: THREE.Color }).value).set(this.palette[key]).lerp(to.set(DUSK[key]), dusk * 0.85);
+    for (const key of Object.keys(DUSK) as (keyof Palette)[]) ((this.tint[key] as unknown as { value: THREE.Color }).value).set(this.palette[key]).lerp(to.set((this.drawn ? DRAWN_DUSK : DUSK)[key]), dusk * 0.85);
     this.sunAt.value.y = 0.27 - 0.3 * k;
     this.lamps.value = 0.75 + k * 0.7;
   }
@@ -420,7 +450,7 @@ export class Canyon {
   // ---- Planting ----
 
   build(g: Flight, pose: (s: number, x: number, y: number) => Pose): void {
-    const all = [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], end = g.length + 950;
+    const all = [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain], end = g.length + 950;
     // Each layer has its own dice. By the city they always fall the same way, so you come home to the place you left.
     const town = g.verge(0) > 0, seed = town ? 5 : g.leg * 77 + 5;
     let layer = 0, rng = new Rng(seed);
@@ -437,11 +467,20 @@ export class Canyon {
       this.trunk.add(s, pose(s, x, y), [0, 0, 0], way > 0 ? 0 : Math.PI, [k, k, k]);
       for (const [dx, dy, w, h] of [[-3.4, 4.2, 11, 6.4], [0.4, 5.2, 13, 8], [3, 6, 9, 5.6]] as const) sprig(s, [x + dx * k * way, y + dy * k - h * k * 0.25, rng.range(-1.4, 1.4) * k], w * k * rng.range(0.9, 1.25), h * k, rng.next() < 0.5 ? 'a' : 'b', rng.range(-0.3, 0.3));
     };
+    // The machines go first, as the cliffs stand back for them. They walk in a line, evenly spaced.
+    const march: number[] = [];
+    if (this.walker) for (let s = town ? 640 : 210; s < end; s += 300) {
+      if ([-70, -35, 0, 35, 70].some((d) => g.inCave(s + d) > 0) || g.verge(s) > 4) continue;
+      const k = (edge(s) + 2) / STRIDE;
+      march.push(s);
+      this.walker.add(s, pose(s, 0, SEA), [0, 0, 0], march.length % 2 ? 0 : Math.PI, [k, k, k]);
+    }
+    const open = (s: number, by = 62): boolean => march.some((o) => Math.abs(o - s) < by);
     for (const side of [-1, 1]) {
       const turn = side > 0 ? 0 : Math.PI;
       // The near cliffs: dark, broken, and never quite touching where you fly.
       for (let s = from(-50); s < end; s += rng.range(23, 31)) {
-        if (g.inCave(s) > 0.02) continue;
+        if (g.inCave(s) > 0.02 || open(s, 96)) continue;
         const pick = Math.floor(rng.next() * 3), k = rng.range(0.85, 1.2), tall = rng.range(0.7, 1.25), x = side * (edge(s) + this.reach[pick]! * k + rng.range(0, 3)), top = [30, 44, 60][pick]! * tall;
         this.crags[pick]!.add(s, pose(s, x, 0), [0, 0, 0], turn + rng.range(-0.1, 0.1), [k, tall, k]);
         const lip = side * (edge(s) + 3.5);
@@ -456,25 +495,25 @@ export class Canyon {
       }
       // The next row back, taller and paler, seen through the gaps.
       for (let s = from(-20); s < end; s += rng.range(48, 74)) {
-        if (g.inCave(s) > 0.02) continue;
+        if (g.inCave(s) > 0.02 || open(s, 80)) continue;
         const pick = 1 + Math.floor(rng.next() * 2), k = rng.range(1.5, 2.2), x = side * (edge(s) + 46 + rng.range(0, 36));
         this.crags[pick]!.add(s, pose(s, x, 0), [0, 0, 0], turn + rng.range(-0.5, 0.5), [k, rng.range(1.5, 2.3), k]);
       }
       for (let s = from(40); s < end; s += rng.range(90, 150)) this.spire.add(s, pose(s, side * (edge(s) + rng.range(75, 210)), 0), [0, 0, 0], rng.range(0, 6), [1.2, rng.range(1, 1.7), 1.2]);
       // Ledges that hang out over the way, well above the highest you can fly.
       for (let s = from(130); s < end; s += rng.range(120, 210)) {
-        if (g.inCave(s) > 0 || g.inCave(s + 30) > 0 || g.inCave(s - 30) > 0) continue;
+        if (this.drawn || g.inCave(s) > 0 || g.inCave(s + 30) > 0 || g.inCave(s - 30) > 0) continue;
         const y = rng.range(72, 86), x = side * (edge(s) + rng.range(-2, 5)), k = rng.range(0.9, 1.3);
         this.shelf.add(s, pose(s, x, y), [0, 0, 0], turn, [k * 1.3, k, k]);
         tree(s, x + side * -3, y, rng.range(1.2, 1.9));
         for (let i = 0; i < 4; i++) sprig(s, [x - side * rng.range(0, 13), y - 12.4, rng.range(-6, 10)], 9, 13, 'vine');
       }
       for (let s = from(60); s < end; s += rng.range(34, 60)) {
-        if (g.inCave(s) > 0) continue;
+        if (this.drawn || g.inCave(s) > 0) continue;
         const big = rng.range(0.8, 3.4);
         this.boulder.add(s, pose(s, side * (edge(s) + rng.range(2, 40)), rng.range(56, 100)), [0, 0, 0], rng.range(0, 6), [big, big * rng.range(1, 1.7), big], [0, 0, 0, 0], rng.range(-0.5, 0.5));
       }
-      for (let s = from(30); s < end; s += rng.range(26, 44)) if (g.inCave(s) === 0) this.mist.add(s, pose(s, side * (edge(s) + rng.range(-7, 12)), rng.range(-24, -14)), [0, 0, 0], 0, [rng.range(38, 72), rng.range(18, 34), 1], [0, 0, rng.next(), rng.range(0.45, 0.85)]);
+      for (let s = from(30); s < end; s += rng.range(26, 44)) if (g.inCave(s) === 0) this.mist.add(s, pose(s, side * (edge(s) + rng.range(-7, 12)), rng.range(-24, -14) - (this.drawn ? 8 : 0)), [0, 0, 0], 0, [rng.range(38, 72), rng.range(18, 34), 1], [0, 0, rng.next(), rng.range(0.45, 0.85)]);
     }
     rng = new Rng(seed + 77777);
     // Leaves on what you can hit, too. They soften the top and the underside, and never hide an edge.
@@ -510,7 +549,7 @@ export class Canyon {
     }
     // Sunken rock under your flight. It never comes near the lowest you can fly, and it makes speed easy to feel.
     for (let s = from(-30); s < end; s += rng.range(9, 17)) {
-      if (g.inCave(s) > 0.02 || g.verge(s) > 4) continue;
+      if (this.drawn || g.inCave(s) > 0.02 || g.verge(s) > 4) continue;
       const w = g.half(s), x = rng.range(-w - 4, w + 4), out = Math.abs(x) / w, top = rng.range(-14, -8.5) + out * rng.range(1, 4), k = rng.range(0.25, 0.8);
       this.sunk.add(s, pose(s, x, 0), [0, top, 0], rng.range(0, 6), [k, 1, k * rng.range(0.8, 1.4)]);
     }
@@ -526,7 +565,7 @@ export class Canyon {
     from(700);
     for (let s = town ? -860 : 700; s < end; s += rng.range(520, 860)) {
       // Not over the city: it has its own.
-      if (town && s > -330 && s < 560) continue;
+      if (this.drawn || (town && s > -330 && s < 560)) continue;
       if ([-60, -20, 0, 20, 60].some((d) => g.inCave(s + d) > 0)) continue;
       const w = edge(s) + 10;
       this.arch.add(s, pose(s, 0, 74 - w * 0.6), [0, 0, 0], rng.range(-0.12, 0.12), [w, w * 0.72, w]);
@@ -544,7 +583,7 @@ export class Canyon {
     if (Math.abs(s - this.shown) < 12 && gone.size === this.gone) return;
     this.shown = s;
     this.gone = gone.size;
-    for (const c of [...this.crags, this.shelf, this.spire, this.arch, this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain]) c.show(s, gone);
+    for (const c of [...this.crags, this.shelf, this.spire, this.arch, ...(this.walker ? [this.walker] : []), this.boulder, this.trunk, this.leaf, this.fall, this.mist, this.terrace, this.sunk, this.geyser, this.curtain]) c.show(s, gone);
   }
   /**
    * What you can hit. It is the land's own rock, a little paler, with one thing
@@ -555,12 +594,20 @@ export class Canyon {
     const m = new THREE.MeshBasicNodeMaterial({ fog: false });
     m.colorNode = Fn(() => {
       const own: Shader = attribute('hit', 'vec2'), brush: Shader = texture(stoneTexture(), positionWorld.xy.add(positionWorld.z).div(9)), hot = smoothstep(0.6, 0.4, own.y.sub(warned).abs()).mul(alarm) as Shader;
+      if (this.drawn) {
+        // Bone plate over dark iron: nothing in the scenery is this pale, so this is what you dodge.
+        const n = normalize(normalWorld) as Shader, at = positionWorld.xy.add(positionWorld.z).div(11) as Shader, big: Shader = texture(stoneTexture(), at), facing = dot(n, this.key).add(big.r.sub(0.5).mul(0.3)) as Shader;
+        const bone = band(mix(this.tint.dark, this.tint.carved, 0.34) as Shader, this.tint.carved, facing, 0.12).mul(big.r.mul(4).floor().div(4).mul(0.3).add(0.8)) as Shader;
+        const worn = bone.mul(max(smoothstep(0.66, 0.72, big.b).mul(0.5), smoothstep(0.62, 0.7, brush.a).mul(0.22)).mul(-1).add(1)) as Shader, rim = smoothstep(0.24, 0.2, own.x) as Shader;
+        return this.hazed(mix(mix(worn, this.tint.sun, rim.mul(0.55)), mix(worn.mul(vec3(0.75, 0.13, 0.12)), vec3(2.6, 0.3, 0.16), rim), hot), 90, 1000);
+      }
       const body = mix(this.stoneColour(), this.tint.carved, 0.16) as Shader, line = smoothstep(0.44, 0.12, own.x.add(brush.r.sub(0.5).mul(0.42))) as Shader;
       const red = mix(body.mul(vec3(1.1, 0.3, 0.34)).add(vec3(0.3, 0.004, 0.02)), vec3(3, 0.14, 0.2), line) as Shader;
       return this.hazed(mix(mix(body, mix(this.tint.edge, this.tint.sun, 0.62), line.mul(0.88)), red, hot), 80, 860);
     })();
     // Stone between you and the camera thins out, so it never hides the ship.
-    m.opacityNode = smoothstep(back * 0.3, back * 0.85, positionView.z.negate()).sub((fract(sin(dot(screenCoordinate.xy, vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader).mul(0.98)).add(0.5);
+    // Drawn, it is cut clean instead: speckle would turn into dots of ink.
+    m.opacityNode = this.drawn ? step(back * 0.6, positionView.z.negate()) : smoothstep(back * 0.3, back * 0.85, positionView.z.negate()).sub((fract(sin(dot(screenCoordinate.xy, vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader).mul(0.98)).add(0.5);
     m.alphaTest = 0.5;
     return m;
   }
@@ -576,7 +623,7 @@ export class Canyon {
     m.colorNode = Fn(() => {
       const hot = smoothstep(0.6, 0.4, own.z.sub(warned).abs()).mul(alarm) as Shader, run = (up ? at.y.mul(HIGH / 46).sub(t) : at.y.mul(HIGH / 46).add(t)) as Shader, x = at.x.mul(own.w).add(own.y.mul(7)) as Shader;
       const rope: Shader = texture(stoneTexture(), vec2(x.mul(0.21), run.mul(0.34))), broad: Shader = texture(noiseTexture(), vec2(x.mul(0.12), run.mul(0.5)));
-      const white = smoothstep(0.3, 0.7, rope.a.mul(0.55).add(broad.r.mul(0.5))) as Shader;
+      const cut = this.drawn ? [0.48, 0.51] as const : [0.3, 0.7] as const, white = smoothstep(cut[0], cut[1], rope.a.mul(0.55).add(broad.r.mul(0.5))) as Shader;
       const rim = (up ? smoothstep(0.62, 0.22, abs(normalView.z)) : smoothstep(0.35, 0.12, float(0.5).sub(abs(at.x.sub(0.5))).mul(own.w))) as Shader;
       const { shade, haze, cloud, sun } = this.tint;
       const body = mix(mix(shade, haze, 0.35).mul(0.82), cloud.mul(1.05), white) as Shader;
@@ -586,7 +633,7 @@ export class Canyon {
     const tear: Shader = texture(noiseTexture(), vec2(at.x.mul(up ? 1 : 0.5).add(own.y), at.y.mul(1.4).add(up ? t.negate() : t)));
     const whole = (up ? smoothstep(1, 0.8, at.y.add(tear.r.sub(0.5).mul(0.3))).add(0.02) : float(1)) as Shader, speck = (fract(sin(dot(screenCoordinate.xy, vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader).mul(0.98) as Shader;
     // Close to the camera it breaks into spray, so it never hides the ship.
-    m.opacityNode = whole.mul(step(speck, smoothstep(5, 17, positionView.z.negate())));
+    m.opacityNode = whole.mul(this.drawn ? step(11, positionView.z.negate()) : step(speck, smoothstep(5, 17, positionView.z.negate())));
     m.alphaTest = 0.4;
     return m;
   }
@@ -601,8 +648,9 @@ export class Canyon {
       const n = normalize(normalWorld) as Shader, p = positionWorld as Shader, { edge, haze, sun } = this.tint, flat = step(0.72, abs(n.y)) as Shader;
       const at = mix(vec2(p.x.add(p.z).div(17), p.y.div(21)), p.xz.div(15), flat) as Shader, big: Shader = texture(stoneTexture(), at), fine: Shader = texture(stoneTexture(), at.mul(3.1).add(0.3));
       const grain = big.r.mul(0.6).add(fine.r.mul(0.4)) as Shader, lit = dot(n, this.key) as Shader, sunny = smoothstep(-0.05, 0.6, lit.add(grain.sub(0.45).mul(0.55))) as Shader;
-      let paint = own.rgb.mul(mix(mix(vec3(0.34, 0.25, 0.4), haze, 0.16) as Shader, mix(vec3(1.05), sun, 0.5) as Shader, sunny)).mul(grain.mul(0.7).add(0.66)) as Shader;
-      paint = paint.add(edge.mul(big.g.mul(0.3).add(fine.g.mul(0.16))).mul(smoothstep(-0.1, 0.6, lit)).mul(0.6)).mul(float(1).sub(big.b.mul(0.4)));
+      const drawn = own.rgb.mul(band(vec3(0.2, 0.16, 0.24), vec3(0.8, 0.66, 0.6), lit.add(grain.sub(0.45).mul(0.4)), 0.12)).mul(grain.mul(5).floor().div(5).mul(0.6).add(0.7)).mul(smoothstep(0.55, 0.62, fine.b).mul(-0.45).add(1)) as Shader;
+      let paint = this.drawn ? drawn : own.rgb.mul(mix(mix(vec3(0.34, 0.25, 0.4), haze, 0.16) as Shader, mix(vec3(1.05), sun, 0.5) as Shader, sunny)).mul(grain.mul(0.7).add(0.66)) as Shader;
+      if (!this.drawn) paint = paint.add(edge.mul(big.g.mul(0.3).add(fine.g.mul(0.16))).mul(smoothstep(-0.1, 0.6, lit)).mul(0.6)).mul(float(1).sub(big.b.mul(0.4)));
       // Windows: a few are lit, and the rest are dark glass.
       const room = win.xy.div(vec2(2.3, 3.3)) as Shader, id = room.floor() as Shader, f = fract(room) as Shader, luck = fract(sin(dot(id.add(win.w.mul(7)), vec2(12.99, 78.23)) as Shader).mul(43758.5)) as Shader;
       const pane = step(0.3, f.x).mul(step(f.x, 0.7)).mul(step(0.24, f.y)).mul(step(f.y, 0.76)).mul(step(0.01, win.z)) as Shader, home = step(luck, win.z).mul(pane) as Shader;

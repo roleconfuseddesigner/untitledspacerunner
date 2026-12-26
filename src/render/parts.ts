@@ -250,14 +250,16 @@ const FAR = PALETTE.mid;
  * Dark crystal with hard light and a warm outline. The extra number is a white
  * hit flash above 0, and a fade into the distance below 0.
  */
-export function shellMaterial(): THREE.Material {
+/** `drawn` is darker and drier: worn metal instead of candy. */
+export function shellMaterial(drawn = false): THREE.Material {
   const m = new THREE.MeshBasicNodeMaterial();
   const look: Shader = attribute('look', 'vec4');
   const tint: Shader = attribute('tint', 'vec4');
   const lit = dot(normalize(normalWorld), key);
-  const base = look.rgb.mul(tint.rgb);
-  const dusk = base.mul(mix(vec3(0.6, 0.52, 0.95), vec3(1.25, 1.02, 1.2), smoothstep(-0.55, 0.45, lit)));
-  const sun = base.mul(vec3(2.3, 1.55, 1.35)).add(vec3(0.07, 0.025, 0.03));
+  const own0 = look.rgb.mul(tint.rgb);
+  const base = drawn ? mix(vec3(dot(own0, vec3(0.3, 0.5, 0.2))), own0, 0.72) : own0;
+  const dusk = drawn ? base.mul(mix(vec3(0.16, 0.13, 0.18), vec3(0.5, 0.42, 0.46), smoothstep(-0.03, 0, lit))) : base.mul(mix(vec3(0.6, 0.52, 0.95), vec3(1.25, 1.02, 1.2), smoothstep(-0.55, 0.45, lit)));
+  const sun = drawn ? base.mul(vec3(1.25, 1.06, 0.92)) : base.mul(vec3(2.3, 1.55, 1.35)).add(vec3(0.07, 0.025, 0.03));
   const body = mix(dusk, sun, smoothstep(0.42, 0.48, lit));
   const edge = look.rgb.mul(mix(float(0.42), float(1.15), smoothstep(-0.5, 0.45, lit)));
   const own = mix(mix(body, edge, step(0.5, look.a)), look.rgb, step(1.5, look.a));

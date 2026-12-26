@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Carver, joint, lightMaterial, newPose, Parts, shellMaterial, type Pose } from '../render/parts';
+import { ink } from '../render/ink';
 import { Post } from '../render/post';
 import { Quality } from '../render/quality';
 import { ENGINE, Ship } from '../render/ship';
@@ -7,7 +8,7 @@ import { Trail, type TrailPoint } from '../render/trails';
 import { CARD, light, STREAK, type Fire } from '../roam/fire';
 import { approach, clamp, lerp } from '../sim/maths';
 import type { Vec3 } from '../sim/track';
-import { PALETTES } from './canyon';
+import { DRAWN, PALETTES } from './canyon';
 import { POWERS } from './cards';
 import { Core, LANDS, PICKUPS, TOWN_LONG } from './core';
 import { Flight, TRAITS } from './flight';
@@ -150,8 +151,8 @@ export class View {
   readonly route: Route;
   readonly sparks: Sparks;
   private readonly scene = new THREE.Scene();
-  private readonly ship = new Ship();
-  private readonly trails = [new Trail(), new Trail()] as const;
+  private readonly ship: Ship;
+  private readonly trails: readonly [Trail, Trail];
   private readonly quality = new Quality();
   private readonly parts: Record<Shape, Parts>;
   private readonly portals: Portals | null;
@@ -186,11 +187,14 @@ export class View {
   private rise: { high: number; to: number } | null = null;
   private hour = 0.62;
 
-  constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string, private readonly painted = false) {
+  constructor(private readonly renderer: THREE.WebGPURenderer, private readonly post: Post, name: string, private readonly painted = false, private readonly drawn = false) {
     this.look = LOOKS[name]!;
-    this.route = new Route(this.scene, this.look.mood, this.look.back, painted);
+    this.ship = new Ship(drawn);
+    this.trails = [new Trail(drawn), new Trail(drawn)];
+    this.route = new Route(this.scene, this.look.mood, this.look.back, painted, drawn);
     this.portals = this.route.rock && new Portals(this.scene, this.route.rock);
-    const shell = shellMaterial(), glow = lightMaterial();
+    const shell = shellMaterial(drawn), glow = lightMaterial();
+    glow.userData.pen = 'glow';
     this.parts = Object.fromEntries((Object.keys(SHAPES) as Shape[]).map((k) => [k, new Parts(this.scene, MANY[k], along(k, ((painted && MACHINES[k]) || SHAPES[k])().geometry()), shell)])) as Record<Shape, Parts>;
     this.lamp = new Parts(this.scene, 420, C().crystal([[-1, 0, 0], [0, 1, 1], [1, 0, 0]], { sides: 6, colour: PALE, rim: 0, glow: true }).geometry(), glow);
     this.hoop = new Parts(this.scene, 60, hoop(), glow);
@@ -200,6 +204,7 @@ export class View {
     this.water.geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(40 * 6 * 6 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     this.water.frustumCulled = false;
     this.scene.add(this.water, this.ship.group, ...this.trails.map((t) => t.group));
+    if (drawn) ink(this.scene);
   }
 
   resize(w: number, h: number): void {
@@ -213,10 +218,11 @@ export class View {
   reset(g: Flight): void {
     if (g instanceof Core) {
       this.ship.wear(g.worn);
-      if (this.painted) this.route.dress(PALETTES[g.land]!);
+      if (this.painted) this.route.dress((this.drawn ? DRAWN : PALETTES)[g.land]!);
       else this.route.paint(MOODS[g.land]!);
     }
     this.route.build(g);
+    if (this.drawn) ink(this.scene);
     if (g instanceof Core && g.verge(0) > 0) this.settle(g.town);
     this.leg = g.leg;
     this.sparks.reset();
@@ -242,6 +248,7 @@ export class View {
       this.city = new THREE.Mesh(made, painter.cityLook());
       this.city.frustumCulled = false;
       this.scene.add(this.city);
+      if (this.drawn) ink(this.city);
     }
     if (!fresh) return;
     painter.rising.part.value = partOf(fresh);
@@ -257,6 +264,7 @@ export class View {
       this.crowd = new THREE.InstancedMesh(card, painter.personLook(figures()), ORDER.length);
       this.crowd.frustumCulled = false;
       this.scene.add(this.crowd);
+      if (this.drawn) ink(this.crowd);
     }
     this.crowd.visible = on && this.here.length > 0;
     if (!this.crowd.visible) return;
@@ -384,6 +392,7 @@ export class View {
     mood.danger = Math.max(edge, this.danger);
     mood.cloud = voyage?.cloud ?? 0;
     if (chase < 1) for (const k of ['lines', 'danger', 'rush'] as const) mood[k] *= chase;
+    this.post.drawn = this.drawn;
     this.post.render(this.scene, camera);
   }
   /** Dust off the stone as you come and go, and smoke when you come back hurt. */

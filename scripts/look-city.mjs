@@ -9,7 +9,7 @@ mkdirSync(out, { recursive: true });
 setTimeout(() => { console.log('Gave up'); process.exit(1); }, 110000).unref();
 const server = await preview({ preview: { port, strictPort: true } });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
-const ctx = await browser.newContext({ viewport: { width: Number(process.env.WIDE ?? 430), height: Number(process.env.TALL ?? 932) }, hasTouch: true, isMobile: true, deviceScaleFactor: 1, serviceWorkers: 'block' });
+const ctx = await browser.newContext({ viewport: { width: Number(process.env.WIDE ?? 430), height: Number(process.env.TALL ?? 932) }, hasTouch: true, isMobile: true, deviceScaleFactor: Number(process.env.SHARP ?? 1), serviceWorkers: 'block' });
 const page = await ctx.newPage();
 page.setDefaultTimeout(9000);
 page.on('console', (m) => ['error', 'warning'].includes(m.type()) && !/ReadPixels|registration blocked/.test(m.text()) && console.log(m.text()));
