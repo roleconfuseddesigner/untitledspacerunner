@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <title>Untitled Flight: harbour test</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#3a2350" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Harbour test" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/png" href="%BASE_URL%icon-192.png" />
+    <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+  </head>
+  <body class="demos harbour">
+    <div id="app" class="core">
+      <div id="stage" aria-hidden="true"></div>
+      <div id="tags" aria-hidden="true"></div>
+      <svg id="ring" viewBox="-140 -140 280 280" aria-hidden="true"></svg>
+      <div id="play" class="off">
+        <div id="way" aria-hidden="true"><i></i></div>
+        <div id="hold"><i class="coin"></i><b>0</b></div>
+        <div id="fps"></div>
+        <button id="pause" type="button" aria-label="Pause"><i></i><i></i></button>
+        <p id="say" aria-live="polite"></p>
+        <p id="hint"></p>
+      </div>
+      <div id="yard" hidden>
+        <header>
+          <div id="purse"><i class="coin"></i><b>0</b></div>
+          <button id="more" type="button">More</button>
+        </header>
+        <div id="came" aria-live="polite" hidden></div>
+        <footer>
+          <div id="tower"></div>
+          <div id="builds"></div>
+          <div id="routes"></div>
+        </footer>
+      </div>
+      <section id="menu" hidden>
+        <h2>Harbour test</h2>
+        <p id="lead"></p>
+        <button id="copy" type="button">Copy how it went</button>
+        <button id="hush" type="button"></button>
+        <button id="restart" type="button"></button>
+        <a href="%BASE_URL%demos/">The current game</a>
+        <button id="back" class="main" type="button">Back</button>
+      </section>
+      <section id="end" hidden>
+        <h2>Paused</h2>
+        <p></p>
+        <button id="again" class="main" type="button">Carry on</button>
+        <button id="home" type="button">Turn back now</button>
+        <button id="mute" type="button"></button>
+      </section>
+      <div id="turn">Turn your phone upright</div>
+    </div>
+    <script type="module" src="/src/harbour/main.ts"></script>
+  </body>
+</html>

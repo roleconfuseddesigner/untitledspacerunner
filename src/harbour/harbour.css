@@ -1,0 +1,72 @@
+/* Plain boxes, on purpose. This page tests whether the harbour is worth running, not how it looks. */
+.harbour { --warm: #ffc864; --box: rgb(38 27 58 / 92%); }
+.harbour .coin { display: inline-block; flex: none; width: 0.72em; height: 0.72em; border-radius: 50%; background: var(--warm); box-shadow: inset 0 0 0 0.12em rgb(120 70 20 / 55%); }
+.harbour .core #way, .harbour #app.core #way { display: block; right: calc(var(--right) + 66px); }
+.harbour #way i { background: var(--warm); }
+.harbour #hold { position: absolute; left: calc(var(--left) + 20px); top: calc(var(--top) + 36px); display: flex; align-items: center; gap: 7px; font-size: 26px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums lining-nums; }
+
+.harbour #yard { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: calc(var(--top) + 10px) calc(var(--right) + 10px) calc(var(--bottom) + 10px) calc(var(--left) + 10px); font-size: 16px; line-height: 1.15; }
+.harbour #yard[hidden] { display: none; }
+.harbour #yard header { display: flex; justify-content: space-between; align-items: center; }
+.harbour #purse { display: flex; align-items: center; gap: 8px; padding: 6px 14px 7px; background: var(--box); border-radius: 8px; font-size: 30px; font-weight: 800; font-variant-numeric: tabular-nums lining-nums; }
+.harbour #yard button { font-family: inherit; }
+.harbour #more { min-width: 64px; min-height: 44px; background: var(--box); border-radius: 8px; font-size: 17px; font-weight: 500; }
+.harbour #yard footer { display: flex; flex-direction: column; gap: 6px; }
+
+/* What came in, line by line. */
+.harbour #came { position: absolute; z-index: 2; top: calc(var(--top) + 64px); left: 50%; transform: translateX(-50%); width: min(100% - 20px, 330px); box-shadow: 0 2px 14px rgb(20 10 34 / 45%); padding: 12px 16px; background: var(--box); border-radius: 8px; font-size: 19px; }
+.harbour #came p { color: #fff; text-shadow: none; display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 3px 0; animation: in 0.25s calc(var(--i) * 0.32s) backwards ease-out; }
+.harbour #came p b { margin-left: auto; font-weight: 800; font-variant-numeric: tabular-nums lining-nums; }
+.harbour #came small { font-size: 15px; opacity: 0.78; }
+.harbour #came .news, .harbour .can em.price { color: var(--warm); font-weight: 800; }
+@keyframes in { from { opacity: 0; transform: translateY(8px); } }
+
+/* A price tag fills up as you get closer to affording it. */
+.harbour .buy { position: relative; overflow: hidden; border-radius: 8px; background: var(--box); color: #fff; text-align: left; }
+.harbour .buy::before { content: ''; position: absolute; inset: 0; background: rgb(255 200 100 / 17%); transform: scaleX(var(--k)); transform-origin: left; }
+.harbour .buy > * { position: relative; }
+.harbour .buy.can { box-shadow: inset 0 0 0 2px var(--warm); }
+.harbour .buy.sure { background: var(--warm); color: #2a1c40; }
+.harbour .buy.sure::before { display: none; }
+.harbour em.price { display: inline-flex; flex: none; padding: 0; background: none; clip-path: none; color: inherit; font: inherit; font-style: normal; align-items: center; gap: 4px; font-weight: 800; font-variant-numeric: tabular-nums lining-nums; white-space: nowrap; }
+.harbour .buy.sure .coin { background: #2a1c40; box-shadow: none; }
+
+.harbour #tower .buy, .harbour #tower .lit { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 44px; padding: 6px 12px; font-size: 18px; font-weight: 800; }
+.harbour .lit { border-radius: 8px; background: var(--warm); color: #2a1c40; }
+.harbour #builds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.harbour #builds > * { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-height: 56px; padding: 5px 10px 6px; }
+.harbour #builds strong { display: flex; justify-content: space-between; gap: 6px; font-size: 17px; font-weight: 800; }
+.harbour #builds span { font-size: 15px; font-weight: 500; line-height: 1.12; }
+.harbour #builds .buy:not(.can):not(.sure) { color: rgb(255 255 255 / 78%); }
+
+.harbour #routes { display: flex; flex-direction: column; gap: 6px; }
+.harbour .route { display: grid; grid-template-columns: 1fr 1.12fr 70px; gap: 6px; min-height: 58px; }
+.harbour .route > * { min-height: 58px; padding: 5px 10px; border-radius: 8px; }
+.harbour .way { display: flex; flex-direction: column; justify-content: center; background: var(--box); }
+.harbour .way strong { font-size: 17px; font-weight: 800; }
+.harbour .way span, .harbour .route .buy span, .harbour .route .hired span { display: block; font-size: 15px; font-weight: 500; }
+.harbour .way .wanted { color: var(--warm); font-weight: 800; }
+.harbour .route .hired { display: flex; flex-direction: column; justify-content: center; background: #6a4a78; }
+.harbour .route .hired strong, .harbour .route .buy strong { display: flex; justify-content: space-between; font-size: 17px; font-weight: 800; }
+.harbour .route .none { background: rgb(38 27 58 / 55%); }
+.harbour .route .fly { padding: 0; background: #e2473f; color: #fff; font-size: 21px; font-weight: 800; }
+.harbour .route.shut { grid-template-columns: 1fr; }
+.harbour .route.shut, .harbour .route.shut > * { min-height: 36px; }
+.harbour .route.shut .way { flex-direction: row; justify-content: space-between; align-items: center; opacity: 0.85; }
+
+.harbour section h2 { background: none; color: #fff; padding: 0; font: 800 32px/1.1 Plain, sans-serif; }
+.harbour section h2::before { display: none; }
+.harbour section p { white-space: pre-line; text-shadow: none; }
+.harbour #menu, .harbour #end { background: rgb(38 27 58 / 94%); }
+.harbour section button, .harbour section a { border: 0; border-radius: 8px; min-height: 50px; text-align: center; background: rgb(255 255 255 / 12%); font: 500 19px/1.2 Plain, sans-serif; color: #fff; text-decoration: none; }
+.harbour section .main { background: #e2473f; font-weight: 800; }
+@media (max-height: 720px) {
+  .harbour #builds > * { min-height: 48px; padding: 3px 8px 4px; }
+  .harbour #builds span { font-size: 14px; }
+  .harbour .route, .harbour .route > * { min-height: 50px; }
+  .harbour .way strong, .harbour .route .hired strong, .harbour .route .buy strong, .harbour #builds strong { font-size: 16px; }
+  .harbour .way span, .harbour .route .buy span, .harbour .route .hired span { font-size: 14px; }
+  .harbour .route > * { padding: 4px 8px; }
+  .harbour #tower .buy, .harbour #tower .lit { min-height: 38px; }
+  .harbour .route.shut, .harbour .route.shut > * { min-height: 32px; }
+}

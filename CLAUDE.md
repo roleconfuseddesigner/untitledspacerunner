@@ -18,6 +18,11 @@ from the art team's drawings. The owner approved the drawn look ("looks better")
 Next, only after feedback: more to find after run 20, the walkers and the Bellwether modelled the same way,
 new worlds, the app.
 
+**Now being tested instead: the harbour**, at `/harbour/` (`src/harbour/`). On 27 December the owner called the
+game "kinda mid" and chose a plain-box test of a new idea: fly a route once, then a pilot repeats your best trip
+every time you fly. Read the last section of `docs/DECISIONS.md`. Until the owner has played it over a few days,
+don't add to it, and don't build more of the older game.
+
 ## Stack
 Three.js, TypeScript, Vite. WebGPU with a WebGL2 fallback, plus a URL option
 to force WebGL2. Hosted on GitHub Pages.
@@ -32,6 +37,7 @@ to force WebGL2. Hosted on GitHub Pages.
 - `npm run check:roam`: play free flight in headless Chrome, all versions
 - `npm run check:demos`: play the game, the city and the four rough demos. To run one part, add
   `core-webgl2`, `core-webgpu`, `city-webgl2`, `city-webgpu`, `saves-webgl2`, `saves-webgpu`, `old-webgl2`, `old-webgpu` or `offline`
+- `node scripts/harbour-check.mjs`: play the harbour test. Add `webgl2`, `webgpu` or `offline` for one part
 - `node scripts/careers.mjs 6 30 casual`: plays whole careers and prints what was new in each run
 - `python scripts/models/ships.py`, `enemies.py` and `bosses.py` (`kit.py` is what they share): rebuild the models. Needs Python 3.13 with `bpy`,
   and the art team's sheets, which are not in the repo

@@ -476,3 +476,32 @@ worlds at first, nothing that feels earned by grinding, and a drawn look that is
   Storm. They play the same, so nothing has to be learned twice.
 - **Flames fade near the camera** and hardly rise when you dive, so they never hide
   the way ahead. The owner asked for this.
+
+## The harbour test (27 December)
+
+The owner found the whole game "kinda mid", and gave a longer list of games they love.
+Nearly all are about owning a place that grows. An outside review (Astra) agreed, and
+argued that our first plan, a harbour with no flying, would have become an idle game.
+
+**The one question:** does a short flight become something you want to repeat, because
+of what you mean to do with the money?
+
+- **The flight is the existing one, cut to about a minute.** No cards, no boss. What you
+  fly with was bought before you left.
+- **Pilots repeat your best trip, but only while you fly.** So hiring never replaces
+  flying: flying better raises what every pilot brings. Turn back early or crash, and
+  they turn back too. This is our answer to "paying to stop playing the fun part".
+- **Nothing is handed out.** The city behind the boxes wakes only by what you pay for.
+- **Three things compete for money:** pilots, the ship, and new routes. The review's own
+  paper version had only pilots and decoration, where buying pilots first is always right,
+  so there would have been nothing to decide.
+- **One route pays double each day**, so where to fly is a decision too.
+- **No clocks.** Nothing happens while you are away.
+- **Prices come from flying each route with automated pilots.** Five kinds of owner all
+  finish in about 20 to 30 trips. That shows balance, not fun.
+- **Notes stay on the phone** and leave only if the owner copies them: sittings, trips,
+  crashes, and what was bought.
+
+**It passes if** the owner reopens it unasked on another day, weighs up what to buy, and
+flies routes a pilot already covers. **It fails if** they wish they could skip the flying
+or stop caring once the pilots are hired. If it fails, don't add to it. Test the Crew idea.

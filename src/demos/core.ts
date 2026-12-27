@@ -735,7 +735,7 @@ export class Core extends Flight {
   }
 
   /** Sunset. Whatever is chasing you gives up, and the road leads home. */
-  private goHome(): void {
+  protected goHome(): void {
     this.homeward = true;
     this.parting = null;
     this.over = 0;
