@@ -135,8 +135,8 @@ async function saves(name) {
   await tap('[data-test="4"]');
   await until(page, () => document.querySelector('[data-place="tower"]'));
   assert.equal((await kept('untitled-flight:home:test')).freed.length, 20);
-  // The signs slide into place first.
-  await page.waitForTimeout(500);
+  // A sign has no place until the new city is first drawn, which is slow without a graphics card.
+  await until(page, () => document.querySelector('[data-place="tower"]').style.transform !== '');
   await tap('[data-place="tower"]');
   await tap('[data-sky="1"]');
   await until(page, () => window.__state().home.sky === 1);
