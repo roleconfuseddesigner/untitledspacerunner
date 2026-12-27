@@ -1,5 +1,5 @@
 // Plays the harbour test from the production build in headless Chrome.
-// Usage: npm run build && node scripts/harbour-check.mjs [webgl2 | webgpu | offline]   (needs Playwright)
+// Usage: npm run build && node scripts/harbour-check.mjs [webgl2-1 to webgl2-3 | webgpu-1 to webgpu-3 | offline]   (needs Playwright)
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const GPU = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=vulkan', '--use-vulkan=swiftshader', '--enable-features=Vulkan', '--disable-vulkan-surface'];
 mkdirSync('artifacts', { recursive: true });
 const port = Number(process.env.PORT ?? 4310), url = `http://localhost:${port}/untitledspacerunner/`, problems = [], requests = [];
-setTimeout(() => { console.log('Gave up after 110 s'); process.exit(1); }, 110_000).unref();
+setTimeout(() => { console.log('Gave up'); process.exit(1); }, process.argv[2] ? 110_000 : 600_000).unref();
 const server = await preview({ preview: { port, strictPort: true } });
 const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 40_000, polling: 40 });
 const watch = (page) => {
@@ -18,7 +18,8 @@ const watch = (page) => {
   page.on('request', (r) => requests.push(r.url()));
 };
 
-async function play(name) {
+/** Three independent parts, as drawing without a graphics card is slow. */
+async function play(name, part) {
   const browser = await chromium.launch({ args: name === 'webgpu' ? GPU : ['--enable-unsafe-swiftshader'] });
   const page = await (await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 0.5, serviceWorkers: 'block' })).newPage();
   watch(page);
@@ -28,6 +29,7 @@ async function play(name) {
   await page.goto(`${url}harbour/?debug&seed=7${name === 'webgpu' ? '' : '&webgl2'}`);
   await until(page, () => document.body.dataset.ready);
   await city();
+  if (part === 1) {
   assert.equal(await page.locator('[data-fly]').count(), 1);
   await shot('1-empty');
 
@@ -54,13 +56,14 @@ async function play(name) {
   assert.equal((await books()).hired[0], false);
   await tap('[data-buy="pilot0"]');
   assert.equal((await books()).hired[0], true);
-  const best = b.best[0];
   await page.reload();
   await until(page, () => document.body.dataset.ready);
   assert.equal((await books()).hired[0], true);
-  await page.evaluate(() => window.__set({ coins: 700 }));
+  }
+  if (part === 2) {
+  await page.evaluate(() => window.__set({ coins: 700, best: [130, 0, 0], hired: [true, false, false], day: 1 }));
   for (const what of ['drones', 'dry', 'dock']) for (let i = 0; i < 2; i++) await tap(`[data-buy="${what}"]`);
-  b = await books();
+  const b = await books(), best = 130;
   assert.deepEqual([b.coins, b.built.length, b.wanted], [30, 3, 1]);
   await shot('4-built');
 
@@ -86,6 +89,9 @@ async function play(name) {
   await city();
   assert.equal(await page.evaluate(() => window.__diary().crashes), 1);
 
+  assert.match(await page.evaluate(() => { document.getElementById('more').click(); return document.getElementById('lead').textContent; }), /2 trips, 1 crash, 1 turned back/);
+  }
+  if (part === 3) {
   // The end, and the notes.
   await page.evaluate(() => window.__set({ coins: 11000, built: ['dock', 'drones', 'market', 'dry', 'yard', 'rockets', 'light', 'bank'], best: [90, 200, 380], hired: [true, true, true] }));
   await shot('6-late');
@@ -94,13 +100,13 @@ async function play(name) {
   await tap('#more');
   await page.waitForTimeout(100);
   await shot('7-notes');
-  assert.match(await page.locator('#lead').textContent(), /3 trips, 1 crash, 1 turned back/);
   await tap('#back');
   await tap('[data-fly="2"]');
   await until(page, () => window.__voyage.stage === 'run' && window.__game.time > 1.5);
   await shot('8-storm');
+  }
   await browser.close();
-  console.log(`${name}: ok`);
+  console.log(`${name} part ${part}: ok`);
 }
 async function offline() {
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] }), context = await browser.newContext({ viewport: { width: 430, height: 932 }, hasTouch: true, isMobile: true, deviceScaleFactor: 0.5 }), page = await context.newPage();
@@ -115,7 +121,7 @@ async function offline() {
   await browser.close();
   console.log('offline: ok');
 }
-for (const one of process.argv[2] ? [process.argv[2]] : ['webgl2', 'webgpu', 'offline']) await (one === 'offline' ? offline() : play(one));
+for (const one of process.argv[2] ? [process.argv[2]] : ['webgl2-1', 'webgl2-2', 'webgl2-3', 'webgpu-1', 'webgpu-2', 'webgpu-3', 'offline']) await (one === 'offline' ? offline() : play(one.split('-')[0], Number(one.split('-')[1])));
 await server.close();
 const outside = requests.filter((r) => !r.startsWith(url) && !/^(data|blob):/.test(r));
 console.log('Requests to other addresses:', outside.length, 'console problems:', [...new Set(problems)].map((p) => p.slice(0, 300)));

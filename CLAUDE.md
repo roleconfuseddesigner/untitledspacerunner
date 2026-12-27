@@ -37,7 +37,7 @@ to force WebGL2. Hosted on GitHub Pages.
 - `npm run check:roam`: play free flight in headless Chrome, all versions
 - `npm run check:demos`: play the game, the city and the four rough demos. To run one part, add
   `core-webgl2`, `core-webgpu`, `city-webgl2`, `city-webgpu`, `saves-webgl2`, `saves-webgpu`, `old-webgl2`, `old-webgpu` or `offline`
-- `node scripts/harbour-check.mjs`: play the harbour test. Add `webgl2`, `webgpu` or `offline` for one part
+- `node scripts/harbour-check.mjs`: play the harbour test. Add `webgl2-1` to `webgl2-3`, `webgpu-1` to `webgpu-3` or `offline` for one part
 - `node scripts/careers.mjs 6 30 casual`: plays whole careers and prints what was new in each run
 - `python scripts/models/ships.py`, `enemies.py` and `bosses.py` (`kit.py` is what they share): rebuild the models. Needs Python 3.13 with `bpy`,
   and the art team's sheets, which are not in the repo

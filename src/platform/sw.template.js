@@ -29,8 +29,8 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
-      // Free flight and the demos have their own pages. Every other address is the first game.
-      const own = /\/(roam|demos)\/?(index\.html)?$/.exec(new URL(request.url).pathname), page = own ? `./${own[1]}/` : './';
+      // Free flight, the demos and the harbour have their own pages. Every other address is the first game.
+      const own = /\/(roam|demos|harbour)\/?(index\.html)?$/.exec(new URL(request.url).pathname), page = own ? `./${own[1]}/` : './';
       const saved = await cache.match(request.mode === 'navigate' ? page : request, { ignoreSearch: true, ignoreVary: true });
       return saved ?? fetch(request);
     }),
